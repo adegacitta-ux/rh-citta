@@ -295,8 +295,8 @@ function activeAgendaTemplate(){
  <form id="shiftForm" class="goal-form"><div class="goal-fields">
  <div class="shift-employee-field"><span class="field-label">Escolha o freelancer</span><input type="hidden" id="shiftEmployee" name="shiftEmployee" required><div id="shiftEmployeeButtons" class="employee-choice-buttons"><p class="muted">Carregando equipe...</p></div></div>
  <label>Data<input id="shiftDate" type="date" required></label>
- <label>Horário de início<input id="shiftStart" type="time" required></label>
- <label>Horário de término<input id="shiftEnd" type="time" required></label>
+ <label>Horário de início (opcional)<input id="shiftStart" type="time"></label>
+ <label>Horário de término (opcional)<input id="shiftEnd" type="time"></label>
  <label>Função / observação<input id="shiftRole" maxlength="100" placeholder="Ex.: salão, cozinha, bar"></label>
  </div><p class="form-error" id="shiftError" role="alert"></p><button class="btn btn-dark" id="saveShiftBtn" type="submit">Adicionar à agenda</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PROGRAMAÇÃO</div><h2>Escalas cadastradas</h2></div><button class="btn btn-dark" id="refreshAgenda">Atualizar</button></div><div id="shiftList"><p class="muted">Carregando escalas...</p></div></div>
@@ -435,8 +435,8 @@ async function runGoogleCalendarSync(){
   for(const shift of shifts){
    if(shift.status==="cancelled"||!shift.date)continue;
    const employee=employeeById.get(shift.uid);
-   if(!employee||!shift.start||!shift.end)continue;
-   addLine(shift.date,"shifts",{name:employee.fullName||"Freelancer",start:shift.start,end:shift.end,role:shift.role||""});
+   if(!employee)continue;
+   addLine(shift.date,"shifts",{name:employee.fullName||"Freelancer",start:shift.start||"",end:shift.end||"",role:shift.role||""});
   }
   for(const item of availability){
    if(item.status==="cancelled"||!item.date)continue;
@@ -450,7 +450,7 @@ async function runGoogleCalendarSync(){
    data.availability.sort((a,b)=>a.name.localeCompare(b.name));
    const lines=["EQUIPE CITTA — "+date,"","ESCALAS"];
    if(data.shifts.length){
-    for(const item of data.shifts)lines.push("• "+item.name+" — "+item.start+" às "+item.end+(item.role?" — "+item.role:""));
+    for(const item of data.shifts)lines.push("• "+item.name+(item.start&&item.end?" — "+item.start+" às "+item.end:" — Horário não definido")+(item.role?" — "+item.role:""));
    }else lines.push("Nenhuma escala cadastrada.");
    lines.push("","INDISPONIBILIDADES");
    if(data.availability.length){
@@ -513,7 +513,7 @@ async function loadActiveAgenda(){
   const shiftRows=shifts.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   const names=Object.fromEntries(active.map(e=>[e.id,e.fullName||e.email||"Freelancer"]));
   const list=document.getElementById("shiftList");
-  list.innerHTML=shiftRows.length?shiftRows.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)} • ${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(s.start||"")} às ${escapeHtml(s.end||"")} ${s.role?"• "+escapeHtml(s.role):""}</small></div><span class="agenda-tag">Escalado</span></article>`).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
+  list.innerHTML=shiftRows.length?shiftRows.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)} • ${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small></div><span class="agenda-tag">Escalado</span></article>`).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
   const unavailableList=document.getElementById("unavailableList");
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   unavailableList.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)} • ${escapeHtml(names[u.uid]||"Freelancer")}</b><small>${escapeHtml(u.reason||"Sem observação")}</small></div><span class="agenda-tag unavailable-tag">Indisponível</span></article>`).join(""):'<p class="muted">Nenhuma indisponibilidade informada.</p>';
@@ -522,7 +522,7 @@ async function loadActiveAgenda(){
 async function saveShift(event){
  event.preventDefault();const form=event.currentTarget,button=document.getElementById("saveShiftBtn"),err=document.getElementById("shiftError");
  const uid=document.getElementById("shiftEmployee").value,date=form.shiftDate.value,start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
- if(!uid||!date||!start||!end||end<=start){err.textContent="Escolha um freelancer e informe data e horários válidos. O término deve ser depois do início.";return;}
+ if(!uid||!date||((start&&!end)||(!start&&end))||(start&&end&&end<=start)){err.textContent="Escolha um freelancer e informe a data. Os dois horários são opcionais, mas, se preencher um, informe também o outro e deixe o término depois do início.";return;}
  button.disabled=true;button.textContent="Salvando...";
  try{const ref=doc(collection(db,"shifts"));await setDoc(ref,{uid,date,start,end,role,status:"scheduled",createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();err.textContent="";await loadActiveAgenda();}
  catch(error){console.error(error);err.textContent="Não foi possível salvar a escala. Confira as regras do Firestore.";}
