@@ -34,3 +34,23 @@
 .employee-goal-panel{margin-top:22px}
 .employee-goal-panel h2{font:600 20px "Playfair Display",Georgia,serif;margin:0}
 @media(max-width:700px){.goal-fields{grid-template-columns:1fr}.goal-numbers{gap:8px}.goal-numbers strong{font-size:14px}}
+
+
+/* RH Città - agenda de freelancers */
+.agenda-editor{margin-bottom:16px}
+.agenda-columns{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:24px}
+.agenda-columns h3{font-size:11px;margin:0 0 10px;color:#55554d}
+.agenda-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 2px;border-bottom:1px solid var(--line)}
+.agenda-row:last-child{border-bottom:0}
+.agenda-row b,.agenda-row small{display:block}
+.agenda-row b{font-size:11px}
+.agenda-row small{font-size:10px;color:#85847b;margin-top:4px}
+.agenda-tag{font-size:9px;color:#53724e;background:#eef4eb;border:1px solid #dce8d7;border-radius:20px;padding:5px 8px;white-space:nowrap}
+.unavailable-tag{color:#98743e;background:#f5efe3;border-color:#e9ddc7}
+.employee-agenda-panel{margin-top:18px}
+.employee-agenda-panel h2{font:600 20px "Playfair Display",Georgia,serif;margin:0}
+.employee-agenda-panel .goal-fields{align-items:end}
+.employee-agenda-panel .goal-fields label{margin:0}
+.employee-agenda-panel .goal-fields input{margin-top:7px}
+.employee-agenda-panel .goal-fields button{width:100%;padding:12px}
+@media(max-width:700px){.agenda-columns{grid-template-columns:1fr;gap:18px}.agenda-row{align-items:flex-start}}
