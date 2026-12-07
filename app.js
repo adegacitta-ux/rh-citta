@@ -21,6 +21,7 @@ let currentAdmin=false;
 function escapeHtml(value=""){
   return String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 }
+function todayKey(){return new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"});}
 function setToday(){
   const el=document.getElementById("todayLabel");
   if(el)el.textContent=new Intl.DateTimeFormat("pt-BR",{weekday:"short",day:"2-digit",month:"short"}).format(new Date());
@@ -132,7 +133,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <div class="panel employee-agenda-panel" id="employeeAgendaPanel">
         <div class="eyebrow">MINHA AGENDA</div><h2>Disponibilidade e escalas</h2>
         <form id="unavailableForm" class="goal-form">
-          <div class="goal-fields"><label>Dia em que não posso trabalhar<input id="unavailableDate" type="date" required min="2026-12-07"></label><label>Motivo (opcional)<input id="unavailableReason" maxlength="120" placeholder="Ex.: compromisso pessoal"></label><div><button class="btn btn-dark" type="submit">Informar indisponibilidade</button></div></div>
+          <div class="goal-fields"><label>Dia em que não posso trabalhar<input id="unavailableDate" type="date" required min="${todayKey()}"></label><label>Motivo (opcional)<input id="unavailableReason" maxlength="120" placeholder="Ex.: compromisso pessoal"></label><div><button class="btn btn-dark" type="submit">Informar indisponibilidade</button></div></div>
           <p class="form-error" id="unavailableError" role="alert"></p>
         </form>
         <div class="agenda-columns"><div><h3>Minhas próximas escalas</h3><div id="myShifts"><p class="muted">Carregando...</p></div></div><div><h3>Indisponibilidades informadas</h3><div id="myUnavailable"><p class="muted">Carregando...</p></div></div></div>
@@ -685,7 +686,7 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
    getDocs(query(collection(db,"shifts"),where("uid","==",employeeId))),
    getDocs(query(collection(db,"availability"),where("uid","==",employeeId)))
   ]);
-  const today=new Date().toISOString().slice(0,10);
+  const today=todayKey();
   const future=shifts.docs.map(d=>d.data()).filter(s=>(s.date||"")>=today).sort((a,b)=>a.date.localeCompare(b.date));
   shiftsTarget.innerHTML=future.length?future.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small></div></article>`).join(""):'<p class="muted">Você ainda não possui escalas futuras.</p>';
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
@@ -909,7 +910,7 @@ async function loadMonthlyPayrollSummary(){
  }catch(error){console.error("Erro no resumo mensal:",error);target.innerHTML='<p class="form-error">Não foi possível calcular o resumo mensal. Confira as permissões do Firestore.</p>';}
 }
 function bindPayroll(){
- const monthInput=document.getElementById("payrollMonth");if(monthInput){monthInput.value=new Date().toISOString().slice(0,7);monthInput.addEventListener("change",loadMonthlyPayrollSummary);document.getElementById("reloadMonthlySummary").addEventListener("click",loadMonthlyPayrollSummary);loadMonthlyPayrollSummary();}
+ const monthInput=document.getElementById("payrollMonth");if(monthInput){monthInput.value=todayKey().slice(0,7);monthInput.addEventListener("change",loadMonthlyPayrollSummary);document.getElementById("reloadMonthlySummary").addEventListener("click",loadMonthlyPayrollSummary);loadMonthlyPayrollSummary();}
  document.getElementById("reloadTimeClock").addEventListener("click",loadTimeClockAdmin);
   loadTimeClockAdmin();
   document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
