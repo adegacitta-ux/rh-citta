@@ -7,3 +7,30 @@
 
 /* RH Città - cadastro e aprovação de freelancers */
 .employee-form{margin-top:18px}.employee-form input{margin-bottom:2px}.optional-label{font-weight:400;color:#999}.form-error{color:#9a3932;font-size:11px;line-height:1.5;margin:10px 0}.status-panel{display:flex;align-items:center;gap:12px;background:#f5f2ea;border:1px solid #e8e0cf;border-radius:7px;padding:14px;margin:22px 0 8px}.status-panel b,.status-panel small{display:block}.status-panel b{font-size:12px}.status-panel small{font-size:10px;color:#858277;margin-top:4px}.status-dot{width:9px;height:9px;border-radius:50%;background:#b28b4f;flex-shrink:0}.status-panel.approved{background:#eff4ed;border-color:#dce8d7}.status-panel.approved .status-dot{background:#65875e}.employee-list{margin-top:16px}.employee-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 2px;border-bottom:1px solid var(--line)}.employee-row:last-child{border-bottom:0}.employee-info{min-width:0}.employee-info b,.employee-info small{display:block}.employee-info b{font-size:12px}.employee-info small{font-size:10px;color:#85847b;margin-top:5px;overflow-wrap:anywhere}.employee-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}.employee-status{font-size:9px;color:#98743e;background:#f5efe3;border:1px solid #e9ddc7;padding:6px 8px;border-radius:20px}.employee-status.is-active{color:#53724e;background:#eef4eb;border-color:#dce8d7}.employee-status.is-rejected{color:#914b43;background:#f8eeec;border-color:#ead8d4}.approved-label{font-size:10px;color:#5c7856}@media(max-width:600px){.auth-card{padding:25px 22px}.employee-row{align-items:flex-start;flex-direction:column}.employee-actions{width:100%;justify-content:space-between}}
+
+
+/* RH Città - metas coletivas */
+.goal-editor,.goal-current-panel,.goal-history-panel{margin-bottom:16px}
+.goal-form{margin-top:18px}
+.goal-fields{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+.goal-fields label{display:block;font-size:10px;font-weight:600;color:#68685f}
+.goal-fields input{display:block;width:100%;margin-top:7px;border:1px solid #dedbd2;border-radius:5px;padding:11px;font:13px "DM Sans",Arial,sans-serif;color:var(--ink);background:#fff}
+.goal-fields input:focus{outline:2px solid #c7b58d;border-color:#a38c62}
+.goal-numbers{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}
+.goal-numbers small,.goal-numbers strong{display:block}
+.goal-numbers small{font-size:10px;color:#85847b;margin-bottom:5px}
+.goal-numbers strong{font:600 18px "Playfair Display",Georgia,serif}
+.goal-progress-track{height:10px;background:#eeece5;border-radius:20px;overflow:hidden}
+.goal-progress-track span{display:block;height:100%;background:#8b7956;border-radius:20px;transition:width .2s ease}
+.goal-percent{display:flex;align-items:baseline;gap:8px;margin-top:9px}
+.goal-percent b{font:600 22px "Playfair Display",Georgia,serif}
+.goal-percent span{font-size:10px;color:#85847b}
+.goal-history-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 2px;border-bottom:1px solid var(--line)}
+.goal-history-row:last-child{border-bottom:0}
+.goal-history-row b,.goal-history-row small{display:block}
+.goal-history-row b{font-size:11px}
+.goal-history-row small{font-size:10px;color:#85847b;margin-top:4px}
+.goal-history-row>strong{font:600 15px "Playfair Display",Georgia,serif;color:#746443}
+.employee-goal-panel{margin-top:22px}
+.employee-goal-panel h2{font:600 20px "Playfair Display",Georgia,serif;margin:0}
+@media(max-width:700px){.goal-fields{grid-template-columns:1fr}.goal-numbers{gap:8px}.goal-numbers strong{font-size:14px}}
