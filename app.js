@@ -572,7 +572,7 @@ async function removeAvailability(id,user=null){
  if(!window.confirm(message))return;
  try{
   await deleteDoc(doc(db,"availability",id));
-  if(user)await loadEmployeeAgenda(user);else await loadActiveAgenda();
+  if(user)await loadEmployeeAgenda(user,user.employeeId||user.uid);else await loadActiveAgenda();
  }catch(error){
   console.error("Erro ao remover indisponibilidade:",error);
   window.alert("Não foi possível remover. Verifique sua conexão e as permissões.");
