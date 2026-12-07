@@ -233,7 +233,7 @@ async function saveGoal(event){
   const targetAmount=Number(document.getElementById("goalTarget").value);
   const realizedAmount=Number(document.getElementById("goalRealized").value);
   const errorEl=document.getElementById("goalError"),button=document.getElementById("saveGoalBtn");
-  if(!/^\\d{4}-\\d{2}$/.test(month)||!Number.isFinite(targetAmount)||targetAmount<=0||!Number.isFinite(realizedAmount)||realizedAmount<0){errorEl.textContent="Informe o mês, uma meta maior que zero e um valor realizado igual ou maior que zero.";return;}
+  if(!/^\d{4}-\d{2}$/.test(month)||!Number.isFinite(targetAmount)||targetAmount<=0||!Number.isFinite(realizedAmount)||realizedAmount<0){errorEl.textContent="Informe o mês, uma meta maior que zero e um valor realizado igual ou maior que zero.";return;}
   if(!currentAdmin||!auth.currentUser){errorEl.textContent="Somente o administrador pode atualizar as metas.";return;}
   button.disabled=true;button.textContent="Salvando...";
   try{
