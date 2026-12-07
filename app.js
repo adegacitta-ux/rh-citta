@@ -11,10 +11,10 @@ import {
 
 const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Disponibilidade",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
 const shell=document.querySelector(".app-shell");
-const content=document.getElementById("appContent");
-const breadcrumb=document.getElementById("breadcrumbCurrent");
-const today=document.getElementById("todayLabel");
-today.textContent=new Intl.DateTimeFormat("pt-BR",{weekday:"short",day:"2-digit",month:"short"}).format(new Date());
+function setToday(){
+  const el=document.getElementById("todayLabel");
+  if(el)el.textContent=new Intl.DateTimeFormat("pt-BR",{weekday:"short",day:"2-digit",month:"short"}).format(new Date());
+}
 
 function renderLogin(message="Acesse com seu telefone para continuar.") {
   shell.innerHTML = `
@@ -33,6 +33,7 @@ function renderLogin(message="Acesse com seu telefone para continuar.") {
           <label for="codeInput">Código recebido por SMS</label>
           <input id="codeInput" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required>
           <button class="btn btn-dark auth-submit" type="submit">Confirmar e entrar</button>
+          <button class="text-button" type="button" id="changePhoneBtn">← Trocar número / reenviar código</button>
         </form>
         <div id="recaptcha-container"></div>
         <p class="auth-foot">Acesso exclusivo à equipe do Città. Novos usuários precisam de aprovação administrativa.</p>
@@ -40,6 +41,14 @@ function renderLogin(message="Acesse com seu telefone para continuar.") {
     </main>`;
   document.getElementById("phoneForm").addEventListener("submit",sendCode);
   document.getElementById("codeForm").addEventListener("submit",verifyCode);
+  document.getElementById("changePhoneBtn").addEventListener("click",changePhone);
+}
+function changePhone(){
+  confirmation=null;
+  document.getElementById("codeInput").value="";
+  document.getElementById("codeForm").hidden=true;
+  document.getElementById("phoneForm").hidden=false;
+  document.getElementById("authMessage").textContent="Informe o celular e solicite um novo código.";
 }
 
 let recaptcha=null;
@@ -99,13 +108,13 @@ async function verifyCode(event){
 }
 function authError(error){
   const map={
-    "auth/invalid-phone-number":"Telefone inválido. Use o formato internacional, por exemplo +5519999999999.",
+    "auth/invalid-phone-number":"Telefone inválido. Informe um celular brasileiro com DDD, por exemplo (19) 99999-9999.",
     "auth/too-many-requests":"Muitas tentativas. Aguarde antes de solicitar outro SMS.",
     "auth/quota-exceeded":"A cota diária de SMS do projeto foi atingida. Tente novamente amanhã.",
     "auth/captcha-check-failed":"O Firebase recusou a validação reCAPTCHA. Atualize a página e tente novamente.",
     "auth/unauthorized-domain":"Este domínio não está autorizado no Firebase Authentication. Confira adegacitta-ux.github.io em Domínios autorizados.",
     "auth/operation-not-allowed":"O provedor Telefone não está ativado no Firebase Authentication.",
-    "auth/missing-phone-number":"Informe o telefone com código do país.",
+    "auth/missing-phone-number":"Informe o celular com DDD.",
     "auth/invalid-app-credential":"A credencial reCAPTCHA não foi aceita. Verifique o domínio autorizado e tente sem extensões que bloqueiam scripts.",
     "auth/network-request-failed":"Falha de rede. Verifique a conexão e desative temporariamente bloqueadores de anúncios/privacidade para este site.",
     "auth/internal-error":"O Firebase apresentou um erro interno ao validar o telefone. Tente novamente e confira o console."
@@ -116,12 +125,30 @@ function renderPending(uid){
   shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">CADASTRO EM VERIFICAÇÃO</div><h1>Acesso ainda não liberado</h1><p class="muted">Seu telefone foi autenticado, mas esta conta ainda não recebeu autorização administrativa. Peça ao responsável pelo RH Città para aprovar seu acesso.</p><p class="uid-label">Identificador da conta (UID)</p><code class="uid-value">${uid}</code><button class="btn btn-dark auth-submit" id="logoutBtn">Sair</button></section></main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
 }
+let navListenerAttached=false;
+function renderError(user){
+  shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">FALHA DE CONEXÃO</div><h1>Não foi possível verificar o acesso</h1><p class="muted">Houve um problema ao consultar a autorização da sua conta. Verifique a internet e tente novamente. Isso não significa que seu acesso foi removido.</p><button class="btn btn-dark auth-submit" id="retryBtn">Tentar novamente</button><button class="text-button" id="logoutBtn">Sair</button></section></main>`;
+  document.getElementById("retryBtn").addEventListener("click",()=>checkAccess(user));
+  document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
+}
+async function checkAccess(user){
+  try{
+    const adminSnap=await getDoc(doc(db,"admins",user.uid));
+    if(adminSnap.exists()&&adminSnap.data().active===true){renderAdmin();}
+    else{renderPending(user.uid);}
+  }catch(error){
+    console.error("RH Città - erro ao verificar acesso:",error);
+    if(error.code==="permission-denied"){renderPending(user.uid);}
+    else{renderError(user);}
+  }
+}
 function renderAdmin(){
   shell.innerHTML=`<aside class="sidebar" id="sidebar"><a class="brand" href="#" data-view="dashboard"><span class="brand-mark">C</span><span><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></span></a><div class="side-label">GESTÃO</div><nav class="main-nav" aria-label="Navegação principal"><button class="nav-item active" data-view="dashboard">◫　Visão geral</button><button class="nav-item" data-view="employees">♙　Funcionários</button><button class="nav-item" data-view="goals">◎　Metas coletivas</button><button class="nav-item" data-view="availability">▦　Disponibilidade</button><button class="nav-item" data-view="feedback">♡　Sugestões e reclamações</button><button class="nav-item" data-view="payroll">▤　Ponto e pagamentos</button></nav><div class="sidebar-bottom"><div class="side-label">SISTEMA</div><div class="security-note"><span class="lock-dot"></span><span><b>Administrador autenticado</b><small>Acesso autorizado pelo Firebase</small></span></div><button class="text-button" id="logoutBtn">Sair da conta</button><div class="sidebar-foot">RH Città • versão inicial</div></div></aside><main class="main-area"><header class="topbar"><button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button><div class="breadcrumb">Città <span>/</span> <b id="breadcrumbCurrent">Visão geral</b></div><div class="top-actions"><span class="today" id="todayLabel"></span><div class="avatar">RC</div></div></header><section class="content" id="appContent"></section><footer class="footer">CITTÀ BOTECO DE VINHOS • RH CITTÀ</footer></main><div class="mobile-overlay" id="mobileOverlay"></div>`;
   const c=document.getElementById("appContent");
   c.innerHTML=dashboardTemplate();
+  setToday();
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
-  document.addEventListener("click",handleNavigation);
+  if(!navListenerAttached){document.addEventListener("click",handleNavigation);navListenerAttached=true;}
   document.getElementById("menuToggle").addEventListener("click",()=>{document.getElementById("sidebar").classList.add("open");document.getElementById("mobileOverlay").classList.add("show")});
   document.getElementById("mobileOverlay").addEventListener("click",closeMenu);
 }
@@ -140,13 +167,7 @@ function pageTemplate(view){
 function navigate(view){if(!viewNames[view])return;document.getElementById("appContent").innerHTML=pageTemplate(view);document.getElementById("breadcrumbCurrent").textContent=viewNames[view];document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===view));closeMenu();window.scrollTo({top:0,behavior:"smooth"});}
 function handleNavigation(e){const t=e.target.closest("[data-view]");if(t){e.preventDefault();navigate(t.dataset.view);}}
 function closeMenu(){document.getElementById("sidebar")?.classList.remove("open");document.getElementById("mobileOverlay")?.classList.remove("show");}
-onAuthStateChanged(auth,async user=>{
+onAuthStateChanged(auth,user=>{
  if(!user){renderLogin();return;}
- try{
-  const adminSnap=await getDoc(doc(db,"admins",user.uid));
-  if(adminSnap.exists()&&adminSnap.data().active===true){renderAdmin();}
-  else{renderPending(user.uid);}
- }catch(error){
-  renderPending(user.uid);
- }
+ checkAccess(user);
 });
