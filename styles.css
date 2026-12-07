@@ -224,3 +224,20 @@ body{background:var(--paper);color:var(--ink)}
 @media(max-width:700px){.recruitment-toolbar{grid-template-columns:1fr}.recruitment-toolbar input{grid-column:auto}}
 
 .candidate-source{font-size:11px;color:#7b8493;margin:-7px 0 10px;}
+
+
+/* Edição de cadastro de colaboradores */
+.employee-modal-backdrop{position:fixed;inset:0;z-index:100;background:#17203380;display:grid;place-items:center;padding:18px;overflow:auto}
+.employee-modal{width:min(680px,100%);max-height:calc(100vh - 36px);overflow:auto;background:#fff;border:1px solid #e3e7ed;border-radius:12px;box-shadow:0 24px 70px #17203335;padding:24px}
+.employee-modal-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;margin-bottom:18px}
+.employee-modal-heading h2{margin:0;font-size:21px}
+.employee-modal-heading .muted{margin-top:5px}
+.employee-modal-close{border:0;background:#f2f3f6;color:#50596a;border-radius:7px;width:36px;height:36px;font-size:24px;cursor:pointer}
+.employee-edit-fields{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.employee-edit-fields label{display:grid;gap:7px;font-size:13px;font-weight:600;color:#596273}
+.employee-edit-fields input{width:100%;min-width:0;border:1px solid #dce1e9;border-radius:6px;padding:11px 12px;font:14px "DM Sans",Arial,sans-serif;color:#303644;background:#fff}
+.employee-edit-fields input:focus{outline:2px solid #e2daf6;border-color:#8064cf}
+.employee-edit-fields input:disabled{background:#f1f2f5;color:#818898}
+.employee-edit-note{font-size:12px;line-height:1.5;color:#79643b;background:#faf6ec;border:1px solid #eee2c8;border-radius:6px;padding:10px 12px}
+.employee-modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
+@media(max-width:600px){.employee-modal{padding:19px}.employee-edit-fields{grid-template-columns:1fr}.employee-modal-actions{flex-direction:column-reverse}.employee-modal-actions button{width:100%}}
