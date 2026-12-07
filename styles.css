@@ -54,3 +54,50 @@
 .employee-agenda-panel .goal-fields input{margin-top:7px}
 .employee-agenda-panel .goal-fields button{width:100%;padding:12px}
 @media(max-width:700px){.agenda-columns{grid-template-columns:1fr;gap:18px}.agenda-row{align-items:flex-start}}
+
+
+/* Ajuste de acessibilidade: tipografia maior e mais confortável */
+body{font-size:16px}
+.nav-item{font-size:14px}
+.breadcrumb{font-size:13px}
+.today{font-size:12px}
+.side-label,.eyebrow{font-size:11px}
+.muted{font-size:14px;line-height:1.55}
+.stat-top{font-size:12px}
+.stat-card small{font-size:11px}
+.panel h2{font-size:20px}
+.empty-state b{font-size:13px}
+.empty-state p{font-size:12px;line-height:1.65}
+.quick-link b{font-size:12px}
+.quick-link small{font-size:11px;line-height:1.5}
+.footer{font-size:10px}
+.auth-card label{font-size:13px}
+.auth-foot{font-size:12px}
+.employee-info b,.employee-row .employee-info b{font-size:14px}
+.employee-info small{font-size:12px}
+.employee-status{font-size:11px}
+.goal-fields label{font-size:12px}
+.goal-numbers small,.goal-percent span{font-size:12px}
+.goal-history-row b{font-size:13px}
+.goal-history-row small{font-size:12px}
+.agenda-columns h3{font-size:13px}
+.agenda-row b{font-size:13px}
+.agenda-row small{font-size:12px;line-height:1.5}
+.agenda-tag{font-size:11px}
+.btn{font-size:12px}
+.text-button{font-size:12px}
+@media(max-width:700px){
+ body{font-size:16px}
+ .nav-item{font-size:15px;padding:14px 12px}
+ .today{font-size:11px}
+ .content{padding-top:22px}
+ .welcome-row h1{font-size:29px}
+ .stat-top{font-size:11px}
+ .stat-card small{font-size:11px}
+ .quick-link b{font-size:12px}
+ .quick-link small{font-size:11px}
+ .agenda-row b{font-size:14px}
+ .agenda-row small{font-size:12px}
+ .employee-info b{font-size:14px}
+ .employee-info small{font-size:12px}
+}
