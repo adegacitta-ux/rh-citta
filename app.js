@@ -121,6 +121,14 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <div class="eyebrow">ACESSO LIBERADO</div><h1>Bem-vindo(a), ${escapeHtml(profile.fullName||user.displayName||"")}</h1>
       <p class="muted">Seu cadastro foi aprovado. Os módulos destinados à equipe serão disponibilizados neste painel conforme forem ativados.</p>
       <div class="status-panel approved"><span class="status-dot"></span><div><b>Cadastro aprovado</b><small>Você já faz parte da equipe cadastrada do Città.</small></div></div>
+      <div class="panel employee-clock-panel" id="employeeClockPanel">
+        <div class="eyebrow">MEU PONTO</div><h2>Entrada e saída</h2>
+        <p class="muted">Registre o início e o fim do seu trabalho no Città. O horário é gravado automaticamente.</p>
+        <div id="employeeClockStatus"><p class="muted">Consultando seu registro...</p></div>
+        <div id="employeeClockActions"></div>
+        <p class="form-error" id="employeeClockError" role="alert"></p>
+        <div class="employee-clock-history"><h3>Meus últimos registros</h3><div id="employeeClockHistory"><p class="muted">Carregando...</p></div></div>
+      </div>
       <div class="panel employee-agenda-panel" id="employeeAgendaPanel">
         <div class="eyebrow">MINHA AGENDA</div><h2>Disponibilidade e escalas</h2>
         <form id="unavailableForm" class="goal-form">
@@ -133,7 +141,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <button class="btn btn-dark auth-submit" id="logoutBtn">Sair da conta</button>
     </section></main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
-  loadEmployeeGoalSummary(user,profile,employeeId);
+  loadEmployeeClock(employeeId);\n  loadEmployeeGoalSummary(user,profile,employeeId);
   loadEmployeeAgenda(user,employeeId);
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{
@@ -145,6 +153,48 @@ function renderError(user){
   shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">FALHA DE CONEXÃO</div><h1>Não foi possível verificar o acesso</h1><p class="muted">Houve um problema ao consultar a autorização da sua conta. Verifique a internet e tente novamente. Isso não significa que seu acesso foi removido.</p><button class="btn btn-dark auth-submit" id="retryBtn">Tentar novamente</button><button class="text-button" id="logoutBtn">Sair</button></section></main>`;
   document.getElementById("retryBtn").addEventListener("click",()=>checkAccess(user));
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
+}
+function clockDateLabel(value){
+ const date=value?.toDate?value.toDate():value instanceof Date?value:null;
+ return date?new Intl.DateTimeFormat("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric"}).format(date):"—";
+}
+function clockTimeLabel(value){
+ const date=value?.toDate?value.toDate():value instanceof Date?value:null;
+ return date?new Intl.DateTimeFormat("pt-BR",{hour:"2-digit",minute:"2-digit"}).format(date):"—";
+}
+async function loadEmployeeClock(employeeId){
+ const status=document.getElementById("employeeClockStatus"),actions=document.getElementById("employeeClockActions"),history=document.getElementById("employeeClockHistory");
+ if(!status||!actions||!history)return;
+ try{
+  const snap=await getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId)));
+  const entries=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.entryAt?.toMillis?.()||0)-(a.entryAt?.toMillis?.()||0));
+  const open=entries.find(e=>!e.exitAt);
+  status.innerHTML=open?'<div class="clock-status is-open"><span></span><div><b>Expediente em andamento</b><small>Entrada registrada hoje às '+clockTimeLabel(open.entryAt)+'</small></div></div>':'<div class="clock-status"><span></span><div><b>Nenhum expediente em andamento</b><small>Registre sua entrada quando começar a trabalhar</small></div></div>';
+  actions.innerHTML=open?'<button class="btn btn-dark" id="clockExitBtn" type="button">Registrar saída</button>':'<button class="btn btn-dark" id="clockEntryBtn" type="button">Registrar entrada</button>';
+  document.getElementById(open?"clockExitBtn":"clockEntryBtn").addEventListener("click",()=>registerClockAction(employeeId,open?.id||null));
+  history.innerHTML=entries.length?entries.slice(0,10).map(e=>'<article class="clock-history-row"><div><b>'+clockDateLabel(e.entryAt)+'</b><small>Entrada '+clockTimeLabel(e.entryAt)+' • Saída '+(e.exitAt?clockTimeLabel(e.exitAt):"em aberto")+'</small></div><strong>'+(e.exitAt?clockDuration(e.entryAt,e.exitAt):"Em andamento")+'</strong></article>').join(""):'<p class="muted">Nenhum registro de ponto até agora.</p>';
+ }catch(error){console.error("Erro ao carregar ponto:",error);status.innerHTML='<p class="form-error">Não foi possível consultar seu ponto. Tente novamente.</p>';actions.innerHTML='<button class="btn btn-outline" id="reloadEmployeeClock" type="button">Tentar novamente</button>';document.getElementById("reloadEmployeeClock").addEventListener("click",()=>loadEmployeeClock(employeeId));}
+}
+function clockDuration(start,end){
+ const a=start?.toMillis?.(),b=end?.toMillis?.();if(!a||!b||b<a)return "—";
+ const mins=Math.floor((b-a)/60000);return Math.floor(mins/60)+"h "+String(mins%60).padStart(2,"0")+"min";
+}
+async function registerClockAction(employeeId,openEntryId){
+ const error=document.getElementById("employeeClockError"),buttons=document.querySelectorAll("#employeeClockActions button");
+ buttons.forEach(b=>b.disabled=true);if(error)error.textContent="";
+ try{
+  if(openEntryId){
+   const ref=doc(db,"time_entries",openEntryId),snap=await getDoc(ref);
+   if(!snap.exists()||snap.data().exitAt)throw new Error("Este registro já foi encerrado. Atualize a tela.");
+   await updateDoc(ref,{exitAt:serverTimestamp(),updatedAt:serverTimestamp()});
+  }else{
+   const existing=await getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId)));
+   if(existing.docs.some(d=>!d.data().exitAt))throw new Error("Já existe uma entrada em aberto. Atualize a tela.");
+   const employee=await getDoc(doc(db,"employees",employeeId));
+   await setDoc(doc(collection(db,"time_entries")),{employeeId,uid:employeeId,employeeName:employee.exists()?(employee.data().fullName||""):"",entryAt:serverTimestamp(),exitAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"employee"});
+  }
+  await loadEmployeeClock(employeeId);
+ }catch(err){console.error(err);if(error)error.textContent=err.message||"Não foi possível registrar. Tente novamente.";buttons.forEach(b=>b.disabled=false);}
 }
 async function linkEmployeeByEmail(user){
  const email=String(user.email||"").trim().toLowerCase();
@@ -687,6 +737,23 @@ function bindRecruitment(){
 
 
 let serviceTeam=[];
+function timeClockAdminTemplate(){
+ return '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">REGISTROS DA EQUIPE</div><h2>Ponto pelo celular</h2></div><button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button></div><div id="timeClockAdminList"><p class="muted">Carregando registros...</p></div></div>';
+}
+async function loadTimeClockAdmin(){
+ const target=document.getElementById("timeClockAdminList");if(!target)return;
+ try{
+  const snap=await getDocs(collection(db,"time_entries"));
+  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.entryAt?.toMillis?.()||0)-(a.entryAt?.toMillis?.()||0));
+  target.innerHTML=rows.length?rows.map(e=>'<article class="clock-history-row"><div><b>'+escapeHtml(e.employeeName||"Freelancer")+' • '+clockDateLabel(e.entryAt)+'</b><small>Entrada '+clockTimeLabel(e.entryAt)+' • Saída '+(e.exitAt?clockTimeLabel(e.exitAt):"em aberto")+(e.corrected?' • Ajustado pelo RH':'')+'</small></div><div class="clock-admin-actions"><strong>'+(e.exitAt?clockDuration(e.entryAt,e.exitAt):"Em andamento")+'</strong>'+(e.exitAt?'':'<button class="btn btn-outline" type="button" data-close-clock="'+escapeHtml(e.id)+'">Encerrar registro</button>')+'</div></article>').join(""):'<p class="muted">Nenhum registro de ponto encontrado.</p>';
+  target.querySelectorAll("[data-close-clock]").forEach(btn=>btn.addEventListener("click",async()=>{
+   const reason=prompt("Informe o motivo para encerrar este registro aberto:");
+   if(!reason||!reason.trim())return;
+   try{await updateDoc(doc(db,"time_entries",btn.dataset.closeClock),{exitAt:serverTimestamp(),updatedAt:serverTimestamp(),corrected:true,correctionReason:reason.trim(),correctedBy:auth.currentUser.uid,correctedAt:serverTimestamp()});await loadTimeClockAdmin();}
+   catch(err){alert("Não foi possível encerrar o registro. Verifique as regras do Firestore.");console.error(err);}
+  }));
+ }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar os registros. Verifique as regras do Firestore.</p>';}
+}
 function payrollTemplate(){
  return `<div class="welcome-row"><div><div class="eyebrow">FECHAMENTO DA EQUIPE</div><h1>Ponto e pagamentos</h1><p class="muted">Registre a taxa de serviço de cada noite e faça o rateio entre quem trabalhou.</p></div><span class="demo-tag">RATEIO IGUALITÁRIO</span></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">RESUMO MENSAL</div><h2>Prévia do fechamento por freelancer</h2></div><button class="btn btn-dark" id="reloadMonthlySummary" type="button">Atualizar</button></div><div class="goal-fields"><label>Competência<input id="payrollMonth" type="month"></label></div><div id="monthlyPayrollSummary"><p class="muted">Carregando resumo mensal...</p></div><p class="muted">Prévia calculada com lançamentos manuais de horas e rateios de taxa de serviço registrados no sistema. Ainda não representa confirmação de pagamento.</p></div>
@@ -700,7 +767,7 @@ function payrollTemplate(){
  <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit">Salvar fechamento da noite</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">REGISTROS ANTERIORES</div><h2>Histórico de taxa de serviço</h2></div><button class="btn btn-dark" id="reloadServiceHistory" type="button">Atualizar</button></div><div id="serviceHistory"><p class="muted">Carregando histórico...</p></div></div>
  <div class="panel"><div class="eyebrow">VALOR DA HORA</div><h2>Configurar remuneração por freelancer</h2><p class="muted">Defina o valor combinado por hora. O sistema guardará uma cópia desse valor em cada lançamento, para não alterar pagamentos antigos.</p><div id="payrollRates"><p class="muted">Carregando equipe...</p></div></div>
- <div class="panel"><div class="eyebrow">LANÇAMENTO MANUAL DE PONTO</div><h2>Registrar horas trabalhadas</h2><form id="hoursForm" class="goal-form"><div class="goal-fields">
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO PELO CELULAR</div><h2>Registros de entrada e saída</h2></div><button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button></div><div id="timeClockAdminList"><p class="muted">Carregando registros...</p></div></div>\n <div class="panel"><div class="eyebrow">LANÇAMENTO MANUAL DE PONTO</div><h2>Registrar horas trabalhadas</h2><form id="hoursForm" class="goal-form"><div class="goal-fields">
  <label>Data do turno<input id="hoursDate" type="date" required></label><label>Freelancer<select id="hoursWorker" required><option value="">Selecione</option></select></label><label>Hora de entrada<input id="hoursStart" type="time" required></label><label>Hora de saída<input id="hoursEnd" type="time" required></label>
  </div><div id="hoursPreview" class="service-preview"><p class="muted">Selecione o freelancer e informe as horas para calcular.</p></div><p class="form-error" id="hoursError" role="alert"></p><button class="btn btn-dark" id="saveHoursBtn" type="submit">Salvar lançamento de horas</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">APURAÇÃO MANUAL</div><h2>Horas e valores registrados</h2></div><button class="btn btn-dark" id="reloadHoursHistory" type="button">Atualizar</button></div><div id="hoursHistory"><p class="muted">Carregando lançamentos...</p></div></div>
@@ -811,7 +878,7 @@ async function loadMonthlyPayrollSummary(){
 }
 function bindPayroll(){
  const monthInput=document.getElementById("payrollMonth");if(monthInput){monthInput.value=new Date().toISOString().slice(0,7);monthInput.addEventListener("change",loadMonthlyPayrollSummary);document.getElementById("reloadMonthlySummary").addEventListener("click",loadMonthlyPayrollSummary);loadMonthlyPayrollSummary();}
- document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
+ document.getElementById("reloadTimeClock").addEventListener("click",loadTimeClockAdmin);loadTimeClockAdmin();\n document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
  document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
  document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
  document.getElementById("hoursWorker").addEventListener("change",updateHoursPreview);
