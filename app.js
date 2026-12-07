@@ -408,6 +408,62 @@ function bindRecruitment(){
  loadRecruitment();
 }
 
+
+let serviceTeam=[];
+function payrollTemplate(){
+ return `<div class="welcome-row"><div><div class="eyebrow">FECHAMENTO DA EQUIPE</div><h1>Ponto e pagamentos</h1><p class="muted">Registre a taxa de serviço de cada noite e faça o rateio entre quem trabalhou.</p></div><span class="demo-tag">RATEIO IGUALITÁRIO</span></div>
+ <div class="panel"><div class="eyebrow">TAXA DE SERVIÇO • 10%</div><h2>Fechamento da noite</h2>
+ <form id="serviceForm" class="goal-form"><div class="goal-fields service-fields">
+ <label>Data da noite<input id="serviceDate" type="date" required></label>
+ <label>Total captado em 10% (R$)<input id="serviceAmount" type="number" min="0.01" step="0.01" placeholder="0,00" required></label>
+ </div><div class="service-team-heading"><b>Quem trabalhou nesta noite?</b><span id="serviceSelectedCount">0 selecionados</span></div>
+ <div id="serviceTeamButtons" class="employee-choice-buttons"><p class="muted">Carregando equipe ativa...</p></div>
+ <div class="service-preview" id="servicePreview"><p class="muted">Informe o valor e selecione os freelancers para visualizar o rateio.</p></div>
+ <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit">Salvar fechamento da noite</button></form></div>
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">REGISTROS ANTERIORES</div><h2>Histórico de taxa de serviço</h2></div><button class="btn btn-dark" id="reloadServiceHistory" type="button">Atualizar</button></div><div id="serviceHistory"><p class="muted">Carregando histórico...</p></div></div>
+ <div class="panel payroll-next"><div class="eyebrow">PRÓXIMAS ENTREGAS</div><h2>Importação do relógio de ponto</h2><p class="muted">A importação do XML será adicionada quando o relógio chegar e tivermos um arquivo real para validar. Até lá, o fechamento da taxa de serviço já pode ser utilizado.</p></div>`;
+}
+function selectedServiceWorkers(){return [...document.querySelectorAll(".service-worker.selected")].map(b=>({uid:b.dataset.uid,name:b.dataset.name}));}
+function updateServicePreview(){
+ const amount=Number(document.getElementById("serviceAmount")?.value)||0,workers=selectedServiceWorkers(),preview=document.getElementById("servicePreview"),count=document.getElementById("serviceSelectedCount");
+ if(!preview)return;if(count)count.textContent=workers.length+` selecionado${workers.length===1?"":"s"}`;
+ if(!amount||!workers.length){preview.innerHTML='<p class="muted">Informe o valor e selecione os freelancers para visualizar o rateio.</p>';return;}
+ const share=amount/workers.length;
+ preview.innerHTML=`<div class="service-total"><span>Total captado</span><b>${money(amount)}</b></div><div class="service-total"><span>${workers.length} participantes • parcela igual para cada um</span><b>${money(share)}</b></div><div class="service-shares">${workers.map(w=>`<div><span>${escapeHtml(w.name)}</span><b>${money(share)}</b></div>`).join("")}</div>`;
+}
+async function loadServiceTeam(){
+ const target=document.getElementById("serviceTeamButtons");if(!target)return;
+ try{const snap=await getDocs(collection(db,"employees"));serviceTeam=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(p=>p.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
+ target.innerHTML=serviceTeam.length?serviceTeam.map(p=>`<button type="button" class="employee-choice service-worker" data-uid="${escapeHtml(p.uid)}" data-name="${escapeHtml(p.fullName||"Freelancer")}">${escapeHtml(p.fullName||"Freelancer")}</button>`).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';
+ target.addEventListener("click",event=>{const btn=event.target.closest(".service-worker");if(!btn)return;btn.classList.toggle("selected");updateServicePreview();});
+ }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar a equipe ativa.</p>';}
+}
+async function saveServiceNight(event){
+ event.preventDefault();const button=document.getElementById("saveServiceBtn"),error=document.getElementById("serviceError"),date=document.getElementById("serviceDate").value,amount=Number(document.getElementById("serviceAmount").value),workers=selectedServiceWorkers();
+ if(!date||!Number.isFinite(amount)||amount<=0||!workers.length){error.textContent="Informe a data, um valor maior que zero e selecione quem trabalhou.";return;}
+ if(!confirm("Salvar o fechamento desta noite? Depois de salvo, ele ficará registrado no histórico."))return;
+ button.disabled=true;button.textContent="Salvando...";
+ try{
+  const share=Number((amount/workers.length).toFixed(2)),shares=workers.map((w,i)=>({...w,amount:i===workers.length-1?Number((amount-share*(workers.length-1)).toFixed(2)):share}));
+  const ref=doc(collection(db,"service_nights"));
+  await setDoc(ref,{date,totalAmount:Number(amount.toFixed(2)),distributionMethod:"equal",participantCount:workers.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
+  document.getElementById("serviceForm").reset();document.querySelectorAll(".service-worker").forEach(b=>b.classList.remove("selected"));updateServicePreview();await loadServiceHistory();
+ }catch(err){console.error(err);error.textContent="Não foi possível salvar. Verifique as regras do Firestore.";}
+ finally{button.disabled=false;button.textContent="Salvar fechamento da noite";}
+}
+async function loadServiceHistory(){
+ const target=document.getElementById("serviceHistory");if(!target)return;
+ try{const snap=await getDocs(collection(db,"service_nights"));const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+ target.innerHTML=rows.length?rows.map(n=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(n.date)}</b><small>${n.participantCount||n.participants?.length||0} participantes • Rateio igualitário</small></div><strong>${money(n.totalAmount)}</strong></div><div class="service-shares">${(n.participants||[]).map(p=>`<div><span>${escapeHtml(p.name)}</span><b>${money(p.amount)}</b></div>`).join("")}</div></article>`).join(""):'<p class="muted">Nenhum fechamento registrado ainda.</p>';
+ }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar o histórico.</p>';}
+}
+function bindPayroll(){
+ document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
+ document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
+ document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
+ loadServiceTeam();loadServiceHistory();
+}
+
 function pageTemplate(view){
  const pages={
   goals:["ACOMPANHAMENTO COLETIVO","Metas coletivas","Painel geral para toda a equipe acompanhar o objetivo do Città.",""],
@@ -419,6 +475,7 @@ function pageTemplate(view){
  const p=pages[view]||pages.goals;
  if(view==="availability")return activeAgendaTemplate();
  if(view==="recruitment")return recruitmentTemplate();
+ if(view==="payroll")return payrollTemplate();
  return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
 function employeesTemplate(){
@@ -471,6 +528,7 @@ function navigate(view){
   loadGoalForMonth();loadGoalHistory();
  }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;document.getElementById("shiftEmployee").value=choice.dataset.employeeId;document.querySelectorAll(".employee-choice").forEach(b=>b.classList.toggle("selected",b===choice));document.getElementById("shiftError").textContent="";});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);loadActiveAgenda();
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
+ }else if(view==="payroll"){content.innerHTML=pageTemplate(view);bindPayroll();
  }else{content.innerHTML=pageTemplate(view);}
 }
 function handleNavigation(event){const target=event.target.closest("[data-view]");if(target){event.preventDefault();navigate(target.dataset.view);}}
