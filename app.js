@@ -910,7 +910,9 @@ async function loadMonthlyPayrollSummary(){
 }
 function bindPayroll(){
  const monthInput=document.getElementById("payrollMonth");if(monthInput){monthInput.value=new Date().toISOString().slice(0,7);monthInput.addEventListener("change",loadMonthlyPayrollSummary);document.getElementById("reloadMonthlySummary").addEventListener("click",loadMonthlyPayrollSummary);loadMonthlyPayrollSummary();}
- document.getElementById("reloadTimeClock").addEventListener("click",loadTimeClockAdmin);loadTimeClockAdmin();\n document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
+ document.getElementById("reloadTimeClock").addEventListener("click",loadTimeClockAdmin);
+  loadTimeClockAdmin();
+  document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
  document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
  document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
  document.getElementById("hoursWorker").addEventListener("change",updateHoursPreview);
