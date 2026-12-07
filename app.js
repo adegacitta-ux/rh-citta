@@ -638,6 +638,7 @@ function bindRecruitment(){
 let serviceTeam=[];
 function payrollTemplate(){
  return `<div class="welcome-row"><div><div class="eyebrow">FECHAMENTO DA EQUIPE</div><h1>Ponto e pagamentos</h1><p class="muted">Registre a taxa de serviço de cada noite e faça o rateio entre quem trabalhou.</p></div><span class="demo-tag">RATEIO IGUALITÁRIO</span></div>
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">RESUMO MENSAL</div><h2>Prévia do fechamento por freelancer</h2></div><button class="btn btn-dark" id="reloadMonthlySummary" type="button">Atualizar</button></div><div class="goal-fields"><label>Competência<input id="payrollMonth" type="month"></label></div><div id="monthlyPayrollSummary"><p class="muted">Carregando resumo mensal...</p></div><p class="muted">Prévia calculada com lançamentos manuais de horas e rateios de taxa de serviço registrados no sistema. Ainda não representa confirmação de pagamento.</p></div>
  <div class="panel"><div class="eyebrow">TAXA DE SERVIÇO • 10%</div><h2>Fechamento da noite</h2>
  <form id="serviceForm" class="goal-form"><div class="goal-fields service-fields">
  <label>Data da noite<input id="serviceDate" type="date" required></label>
@@ -739,7 +740,26 @@ async function loadHoursHistory(){
  target.innerHTML=rows.length?rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(x.date)} • ${escapeHtml(x.employeeName)}</b><small>${x.startTime&&x.endTime?`Entrada ${escapeHtml(x.startTime)} • Saída ${escapeHtml(x.endTime)} • `:""}${Number(x.hours).toLocaleString("pt-BR")} horas × ${money(x.hourlyRate)} por hora</small></div><strong>${money(x.totalAmount)}</strong></div><small class="muted">PIX: ${escapeHtml(x.pixKey||"Não informado")}</small></article>`).join(""):'<p class="muted">Nenhum lançamento de horas registrado.</p>';
  }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar os lançamentos.</p>';}
 }
+async function loadMonthlyPayrollSummary(){
+ const target=document.getElementById("monthlyPayrollSummary"),monthInput=document.getElementById("payrollMonth");
+ if(!target||!monthInput)return;
+ const month=monthInput.value;
+ if(!/^\\d{4}-\\d{2}$/.test(month)){target.innerHTML='<p class="muted">Selecione uma competência para visualizar o resumo.</p>';return;}
+ target.innerHTML='<p class="muted">Calculando fechamento...</p>';
+ try{
+  const [hoursSnap,serviceSnap]=await Promise.all([getDocs(collection(db,"payroll_entries")),getDocs(collection(db,"service_nights"))]);
+  const totals=new Map();
+  const getRow=(uid,name)=>{if(!totals.has(uid))totals.set(uid,{uid,name,hours:0,hourAmount:0,serviceAmount:0,entries:0,nights:0});return totals.get(uid);};
+  hoursSnap.docs.forEach(d=>{const x=d.data();if(!(x.date||"").startsWith(month))return;const row=getRow(x.uid,x.employeeName||"Freelancer");row.hours+=Number(x.hours)||0;row.hourAmount+=Number(x.totalAmount)||0;row.entries++;});
+  serviceSnap.docs.forEach(d=>{const n=d.data();if(!(n.date||"").startsWith(month))return;(n.participants||[]).forEach(p=>{const row=getRow(p.uid,p.name||"Freelancer");row.serviceAmount+=Number(p.amount)||0;row.nights++;});});
+  const rows=[...totals.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
+  if(!rows.length){target.innerHTML='<p class="muted">Nenhum lançamento de horas ou rateio de taxa de serviço nesta competência.</p>';return;}
+  const totalHours=rows.reduce((s,x)=>s+x.hours,0),totalHourly=rows.reduce((s,x)=>s+x.hourAmount,0),totalService=rows.reduce((s,x)=>s+x.serviceAmount,0);
+  target.innerHTML=`<div class="recruitment-summary"><div class="summary-card"><span>Horas registradas</span><b>${totalHours.toLocaleString("pt-BR",{maximumFractionDigits:2})} h</b></div><div class="summary-card"><span>Remuneração por hora</span><b>${money(totalHourly)}</b></div><div class="summary-card"><span>Taxa de serviço rateada</span><b>${money(totalService)}</b></div><div class="summary-card"><span>Total previsto</span><b>${money(totalHourly+totalService)}</b></div></div><div class="candidate-grid">${rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${escapeHtml(x.name)}</b><small>${x.hours.toLocaleString("pt-BR",{maximumFractionDigits:2})} horas • ${x.entries} lançamento(s) • ${x.nights} rateio(s)</small></div><strong>${money(x.hourAmount+x.serviceAmount)}</strong></div><div class="service-shares"><div><span>Horas trabalhadas</span><b>${money(x.hourAmount)}</b></div><div><span>Taxa de serviço</span><b>${money(x.serviceAmount)}</b></div></div></article>`).join("")}</div>`;
+ }catch(error){console.error("Erro no resumo mensal:",error);target.innerHTML='<p class="form-error">Não foi possível calcular o resumo mensal. Confira as permissões do Firestore.</p>';}
+}
 function bindPayroll(){
+ const monthInput=document.getElementById("payrollMonth");if(monthInput){monthInput.value=new Date().toISOString().slice(0,7);monthInput.addEventListener("change",loadMonthlyPayrollSummary);document.getElementById("reloadMonthlySummary").addEventListener("click",loadMonthlyPayrollSummary);loadMonthlyPayrollSummary();}
  document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
  document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
  document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
