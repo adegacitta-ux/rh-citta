@@ -385,7 +385,7 @@ async function runGoogleCalendarSync(){
   }
   let created=0,updatedGoogle=0,updatedRh=0,imported=0;
   for(const shift of shifts){
-   const event=eventByShift.get(shift.id);
+   const event=eventByShift.get(shift.id)||events.find(item=>item.id===shift.googleEventId);
    if(shift.status==="cancelled")continue;
    const employee=employeeById.get(shift.uid);
    if(!employee||!shift.date||!shift.start||!shift.end)continue;
