@@ -11,7 +11,7 @@ import {
   GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, query, where
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, query, where, runTransaction
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Agenda de freelancers ativos",recruitment:"Agenda de captação",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
@@ -146,15 +146,67 @@ function renderError(user){
   document.getElementById("retryBtn").addEventListener("click",()=>checkAccess(user));
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
 }
+function makeInviteToken(){
+ const bytes=new Uint8Array(32);crypto.getRandomValues(bytes);
+ return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function createEmployeeInvite(employeeId,button){
+ if(!currentAdmin||!employeeId)return;
+ const original=button.textContent;button.disabled=true;button.textContent='Gerando...';
+ try{
+  const employeeSnap=await getDoc(doc(db,'employees',employeeId));
+  if(!employeeSnap.exists())throw new Error('Cadastro não encontrado.');
+  const employee=employeeSnap.data();
+  if(employee.status!=='active'||employee.linkedUid)throw new Error('Cadastro inativo ou já vinculado.');
+  const token=makeInviteToken();
+  await setDoc(doc(db,'employee_invites',token),{employeeId:employeeId,employeeName:employee.fullName||'Freelancer',employeeStatus:'active',createdAt:serverTimestamp(),createdBy:auth.currentUser.uid,expiresAt:new Date(Date.now()+7*24*60*60*1000),used:false});
+  const link=new URL(window.location.href);link.search='';link.hash='';link.searchParams.set('convite',token);
+  const phone=String(employee.phone||'').replace(/\D/g,'');
+  const msg='Olá, '+(employee.fullName||'')+'. Este é seu convite individual para vincular seu cadastro ao RH Città. Abra o link, entre com sua conta Google e confirme o vínculo: '+link.toString()+' (válido por 7 dias e uso único).';
+  if(phone){window.open('https://wa.me/55'+phone+'?text='+encodeURIComponent(msg),'_blank','noopener');}
+  else{await navigator.clipboard.writeText(link.toString());alert('Link copiado. Envie ao freelancer pelo WhatsApp.');}
+  await loadEmployees();
+ }catch(error){console.error(error);alert(error.message||'Não foi possível gerar o convite.');}
+ finally{button.disabled=false;button.textContent=original;}
+}
+async function acceptEmployeeInvite(user,token){
+ const inviteRef=doc(db,'employee_invites',token);
+ try{
+  await runTransaction(db,async tx=>{
+   const inviteSnap=await tx.get(inviteRef);
+   if(!inviteSnap.exists())throw new Error('Convite inválido. Peça um novo link ao RH.');
+   const invite=inviteSnap.data();
+   if(invite.used)throw new Error('Este convite já foi utilizado.');
+   if(!invite.expiresAt||invite.expiresAt.toDate().getTime()<Date.now())throw new Error('Este convite expirou. Peça um novo link ao RH.');
+   const linkRef=doc(db,'employee_auth_links',user.uid);
+   const linkSnap=await tx.get(linkRef);
+   if(linkSnap.exists())throw new Error('Esta conta Google já está vinculada a um cadastro.');
+   const employeeRef=doc(db,'employees',invite.employeeId);
+   tx.update(employeeRef,{linkedUid:user.uid,linkedEmail:user.email||'',updatedAt:serverTimestamp()});
+   tx.set(linkRef,{employeeId:invite.employeeId,linkedAt:serverTimestamp(),inviteToken:token});
+   tx.update(inviteRef,{used:true,usedAt:serverTimestamp(),usedBy:user.uid});
+  });
+  const clean=new URL(window.location.href);clean.searchParams.delete('convite');window.history.replaceState({},'',clean.toString());
+  alert('Vínculo concluído! Seu acesso ao RH Città está liberado.');return true;
+ }catch(error){console.error(error);renderLogin(error.message||'Não foi possível concluir o vínculo.');return false;}
+}
+async function resolveEmployee(user){
+ const link=await getDoc(doc(db,'employee_auth_links',user.uid));
+ if(link.exists()){const id=link.data().employeeId;const profile=await getDoc(doc(db,'employees',id));if(profile.exists())return {id:id,profile:profile.data()};}
+ const legacy=await getDoc(doc(db,'employees',user.uid));
+ return legacy.exists()?{id:user.uid,profile:legacy.data()}:null;
+}
 async function checkAccess(user){
   try{
     const adminSnap=await getDoc(doc(db,"admins",user.uid));
     if(adminSnap.exists()&&adminSnap.data().active===true){currentAdmin=true;renderAdmin();return;}
     currentAdmin=false;
-    const employeeSnap=await getDoc(doc(db,"employees",user.uid));
-    if(!employeeSnap.exists()){renderRegistration(user);return;}
-    const profile=employeeSnap.data();
-    if(profile.status==="active"){renderEmployeeHome(user,profile);}
+    const inviteToken=new URLSearchParams(window.location.search).get('convite');
+    if(inviteToken){const accepted=await acceptEmployeeInvite(user,inviteToken);if(!accepted)return;}
+    const employee=await resolveEmployee(user);
+    if(!employee){renderRegistration(user);return;}
+    const profile=employee.profile;
+    if(profile.status==='active'){renderEmployeeHome(user,profile,employee.id);}
     else{renderPending(user,profile);}
   }catch(error){
     console.error("RH Città - erro ao verificar acesso:",error);
@@ -822,7 +874,8 @@ async function loadEmployees(){
  const target=document.getElementById("employeeList");if(!target)return;target.innerHTML="<p class='muted'>Carregando cadastros...</p>";
  try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||((a.fullName||"").localeCompare(b.fullName||"","pt-BR")));
-  target.innerHTML=rows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+escapeHtml(p.phone||"Telefone não informado")+"</small><small>Admissão: "+escapeHtml(admission)+" • Aniversário: "+escapeHtml(birthday)+"</small><small>"+source+(p.pixKey?" • PIX informado":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":p.status==="active"?"<span class='approved-label'>Ativo na equipe</span>":"")+"</div></article>";}).join("");
+  target.innerHTML=rows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo",invite=p.status==="active"?(p.linkedUid?"<span class='approved-label'>Conta Google vinculada</span>":"<button class='btn btn-outline invite-btn' data-employee-id='"+escapeHtml(p.id)+"'>Gerar convite</button>"):"";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+escapeHtml(p.phone||"Telefone não informado")+"</small><small>Admissão: "+escapeHtml(admission)+" • Aniversário: "+escapeHtml(birthday)+"</small><small>"+source+(p.pixKey?" • PIX informado":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":invite)+"</div></article>";}).join("");
+  target.querySelectorAll('.invite-btn').forEach(btn=>btn.addEventListener('click',()=>createEmployeeInvite(btn.dataset.employeeId,btn)));
   target.querySelectorAll(".approve-btn").forEach(btn=>btn.addEventListener("click",()=>approveEmployee(btn.dataset.uid,btn)));
  }catch(error){console.error(error);target.innerHTML="<p class='form-error'>Não foi possível carregar os cadastros. Verifique as regras do Firestore.</p>";}
 }
