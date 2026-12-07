@@ -74,9 +74,15 @@ service cloud.firestore {
       allow get: if isAdmin()
         || (signedIn() && request.auth.uid == uid)
         || (signedIn()
+          && request.auth.token.email_verified == true
+          && request.auth.token.email == resource.data.email)
+        || (signedIn()
           && exists(/databases/$(database)/documents/employee_auth_links/$(request.auth.uid))
           && get(/databases/$(database)/documents/employee_auth_links/$(request.auth.uid)).data.employeeId == uid);
-      allow list: if isAdmin();
+      // A consulta pública só pode retornar o cadastro correspondente ao e-mail verificado.
+      allow list: if isAdmin() || (signedIn()
+        && request.auth.token.email_verified == true
+        && resource.data.email == request.auth.token.email);
       allow create: if signedIn()
         && request.auth.uid == uid
         && validEmployeeProfile(uid);
@@ -147,7 +153,7 @@ service cloud.firestore {
     // Indisponibilidades: colaborador registra e consulta as próprias; RH consulta todas.
     match /availability/{requestId} {
       allow read: if isAdmin() || (isActiveEmployee()
-        && resource.data.uid == request.auth.uid);
+        && resource.data.uid == employeeIdForAuth());
       allow create: if isActiveEmployee()
         && request.resource.data.uid == employeeIdForAuth()
         && request.resource.data.date is string
@@ -156,7 +162,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
       allow update: if isAdmin();
       allow delete: if isAdmin() || (isActiveEmployee()
-        && resource.data.uid == request.auth.uid);
+        && resource.data.uid == employeeIdForAuth());
     }
 
 
