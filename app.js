@@ -46,20 +46,33 @@ let recaptcha=null;
 let confirmation=null;
 async function sendCode(event){
   event.preventDefault();
-  const phone=document.getElementById("phoneInput").value.trim();
+  const phone=document.getElementById("phoneInput").value.trim().replace(/[\\s()-]/g,"");
   const message=document.getElementById("authMessage");
   const button=event.submitter;
   button.disabled=true;
+  message.textContent="Solicitando código SMS...";
   try{
-    if(!recaptcha) recaptcha=new RecaptchaVerifier(auth,"recaptcha-container",{size:"normal"});
-    await recaptcha.render();
+    // O SDK executa a verificação do reCAPTCHA dentro de signInWithPhoneNumber.
+    // Não chamamos render() manualmente antes do envio.
+    if(!recaptcha){
+      recaptcha=new RecaptchaVerifier(auth,"recaptcha-container",{
+        size:"normal",
+        "expired-callback":()=>{message.textContent="A validação expirou. Resolva o reCAPTCHA novamente.";},
+        "error-callback":()=>{message.textContent="A validação reCAPTCHA falhou. Verifique bloqueadores e tente novamente."; }
+      });
+    }
     confirmation=await signInWithPhoneNumber(auth,phone,recaptcha);
     document.getElementById("phoneForm").hidden=true;
     document.getElementById("codeForm").hidden=false;
-    message.textContent="Enviamos um código. Digite-o para confirmar seu telefone.";
+    message.textContent="Enviamos um código por SMS. Digite-o para confirmar seu telefone.";
   }catch(error){
-    message.textContent=authError(error);
-    if(recaptcha){try{await recaptcha.clear()}catch{} recaptcha=null;}
+    console.error("RH Città - erro ao enviar SMS:",error);
+    const detail=authError(error);
+    message.textContent=detail;
+    if(recaptcha){
+      try{await recaptcha.clear();}catch(clearError){console.warn("Falha ao limpar reCAPTCHA:",clearError);}
+      recaptcha=null;
+    }
   }finally{button.disabled=false;}
 }
 async function verifyCode(event){
@@ -74,12 +87,18 @@ async function verifyCode(event){
 }
 function authError(error){
   const map={
-    "auth/invalid-phone-number":"Confira o telefone e use o formato internacional, por exemplo +5519999999999.",
+    "auth/invalid-phone-number":"Telefone inválido. Use o formato internacional, por exemplo +5519999999999.",
     "auth/too-many-requests":"Muitas tentativas. Aguarde antes de solicitar outro SMS.",
     "auth/quota-exceeded":"A cota diária de SMS do projeto foi atingida. Tente novamente amanhã.",
-    "auth/captcha-check-failed":"A validação de segurança falhou. Atualize a página e tente novamente."
+    "auth/captcha-check-failed":"O Firebase recusou a validação reCAPTCHA. Atualize a página e tente novamente.",
+    "auth/unauthorized-domain":"Este domínio não está autorizado no Firebase Authentication. Confira adegacitta-ux.github.io em Domínios autorizados.",
+    "auth/operation-not-allowed":"O provedor Telefone não está ativado no Firebase Authentication.",
+    "auth/missing-phone-number":"Informe o telefone com código do país.",
+    "auth/invalid-app-credential":"A credencial reCAPTCHA não foi aceita. Verifique o domínio autorizado e tente sem extensões que bloqueiam scripts.",
+    "auth/network-request-failed":"Falha de rede. Verifique a conexão e desative temporariamente bloqueadores de anúncios/privacidade para este site.",
+    "auth/internal-error":"O Firebase apresentou um erro interno ao validar o telefone. Tente novamente e confira o console."
   };
-  return map[error.code]||"Não foi possível concluir o acesso. Confira os dados e tente novamente.";
+  return map[error.code]||("Falha no envio: "+(error.code||"erro desconhecido")+". "+(error.message||"Confira o console do navegador para mais detalhes."));
 }
 function renderPending(uid){
   shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">CADASTRO EM VERIFICAÇÃO</div><h1>Acesso ainda não liberado</h1><p class="muted">Seu telefone foi autenticado, mas esta conta ainda não recebeu autorização administrativa. Peça ao responsável pelo RH Città para aprovar seu acesso.</p><p class="uid-label">Identificador da conta (UID)</p><code class="uid-value">${uid}</code><button class="btn btn-dark auth-submit" id="logoutBtn">Sair</button></section></main>`;
