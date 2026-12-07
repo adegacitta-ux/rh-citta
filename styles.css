@@ -217,3 +217,8 @@ body{background:var(--paper);color:var(--ink)}
 
 /* RH Città — conexão com Google Calendar */
 .calendar-sync-panel{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:16px}.calendar-sync-panel h2{margin:0 0 6px}.calendar-sync-panel .muted{margin:0;max-width:650px}.calendar-sync-actions{display:flex;gap:9px;flex-wrap:wrap;flex-shrink:0}.btn-outline{border:1px solid #d9ddea;background:#fff;color:#51418c;border-radius:6px;padding:9px 14px;font:600 12px "DM Sans",sans-serif;cursor:pointer}.btn-outline:hover{background:#f5f2fc;border-color:#8064cf}.calendar-sync-status{font-size:12px;color:#667085;margin:12px 0 0;flex-basis:100%}.calendar-sync-status.error{color:#a13b35}.calendar-sync-panel{flex-wrap:wrap}.calendar-sync-panel>div:first-child{flex:1 1 400px}@media(max-width:700px){.calendar-sync-panel{align-items:flex-start}.calendar-sync-actions{width:100%}.calendar-sync-actions button{flex:1}}
+
+/* Link público do Banco de Talentos */
+.recruitment-toolbar{grid-template-columns:minmax(200px,1fr) 210px auto auto}
+@media(max-width:900px){.recruitment-toolbar{grid-template-columns:1fr 1fr}.recruitment-toolbar input{grid-column:1/-1}}
+@media(max-width:700px){.recruitment-toolbar{grid-template-columns:1fr}.recruitment-toolbar input{grid-column:auto}}
