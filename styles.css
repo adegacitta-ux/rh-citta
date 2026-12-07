@@ -269,3 +269,8 @@ body{background:var(--paper);color:var(--ink)}
 .clock-history-row>strong,.clock-admin-actions>strong{font-size:12px;white-space:nowrap}
 .clock-admin-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
 @media(max-width:600px){.clock-history-row{align-items:flex-start;flex-direction:column}.clock-admin-actions{width:100%;justify-content:space-between}}
+
+
+/* Localização do ponto eletrônico */
+.clock-gps-details{display:block;margin-top:5px;color:#64748b;font-size:12px;line-height:1.5}
+.clock-gps-details a{color:#5b45a5;text-decoration:underline;text-underline-offset:2px}
