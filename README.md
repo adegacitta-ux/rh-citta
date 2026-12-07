@@ -3,25 +3,39 @@
 Sistema interno de gestão de freelancers do Città Boteco de Vinhos.
 
 ## Estado atual
-- Login com Google (Firebase Authentication), sem custo no plano Spark.
-- Acesso liberado apenas a administradores ativos, cadastrados em `admins/{uid}` no Firestore.
-- Painel geral e navegação para funcionários, metas, disponibilidade, manifestações e pagamentos. Esses módulos ainda são telas "em implementação".
+- Login com Google pelo Firebase Authentication.
+- Autocadastro de freelancers após o primeiro login.
+- Dados iniciais: nome completo, celular/WhatsApp, data de nascimento e chave PIX opcional.
+- Novos cadastros ficam com status `pending` até aprovação administrativa.
+- Painel administrativo lista solicitações e permite aprovar cada freelancer.
+- Usuários aprovados entram em uma tela inicial da equipe; os demais módulos serão ativados por etapas.
+- Hospedagem estática pelo GitHub Pages e banco no Cloud Firestore.
 
-## Próximas etapas
-Auto cadastro e aprovação, metas coletivas, disponibilidade (Google Agenda), manifestações, importação de XML do ponto e cálculo de pagamentos.
+## Aprovação administrativa
+1. Entre com a conta Google do administrador.
+2. No Firestore, crie `admins/{UID_DO_ADMIN}` com `active: true`.
+3. Acesse Funcionários no RH Città.
+4. Clique em Aprovar no cadastro recebido.
+
+A aprovação altera o campo `status` para `active`. O acesso administrativo continua separado do cadastro de freelancer.
 
 ## Segurança
-- A configuração do Firebase em `firebase.js` é pública por natureza; a proteção está nas regras do Firestore e na autenticação.
-- Recomendado: restringir a chave de API por domínio no Google Cloud e ativar o App Check.
-- Publique as regras de `firestore.rules` no Firebase (Firestore → Regras); o arquivo no GitHub não as aplica sozinho.
-- Para liberar um administrador: após a pessoa entrar com o Google, copie o UID mostrado na tela e crie o documento `admins/{uid}` com o campo `active: true`.
+- A configuração web do Firebase em `firebase.js` contém identificadores públicos; a proteção dos dados depende das regras.
+- Publique manualmente `firestore.rules` no Firebase Console (Firestore → Regras). O commit no GitHub não publica as regras automaticamente.
+- Cada freelancer pode consultar apenas o próprio documento. A listagem e aprovação são exclusivas de administradores ativos.
+- O freelancer não pode alterar seu próprio status de aprovação.
+- A chave PIX é opcional nesta primeira etapa; restrinja o acesso administrativo e não compartilhe os dados dos funcionários.
 
 ## Publicação
-Settings → Pages → Deploy from a branch → main → /(root). O domínio publicado precisa estar em Authentication → Domínios autorizados.
+GitHub → Settings → Pages → Deploy from a branch → main → /(root).
+O domínio publicado precisa estar em Authentication → Configurações → Domínios autorizados.
+
+## Próximas etapas
+Metas coletivas, disponibilidade e Google Agenda, sugestões e reclamações, importação XML do ponto, cálculo de pagamentos e premiações.
 
 ## Arquivos
-- `index.html`: página base (tela de carregamento).
+- `index.html`: página base.
 - `styles.css`: estilos responsivos.
-- `app.js`: login, controle de acesso e navegação.
+- `app.js`: login, autocadastro, aprovação e navegação.
 - `firebase.js`: inicialização do Firebase.
 - `firestore.rules`: regras de segurança do Firestore.
