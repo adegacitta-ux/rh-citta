@@ -26,7 +26,7 @@ function renderLogin(message="Acesse com seu telefone para continuar.") {
         <p class="muted" id="authMessage">${message}</p>
         <form id="phoneForm">
           <label for="phoneInput">Telefone com código do país</label>
-          <input id="phoneInput" type="tel" autocomplete="tel" placeholder="+55 19 99999-9999" required>
+          <input id="phoneInput" type="tel" inputmode="tel" autocomplete="tel" placeholder="(19) 99999-9999" maxlength="16" required>
           <button class="btn btn-dark auth-submit" type="submit">Enviar código por SMS</button>
         </form>
         <form id="codeForm" hidden>
@@ -46,9 +46,19 @@ let recaptcha=null;
 let confirmation=null;
 async function sendCode(event){
   event.preventDefault();
-  let phone=document.getElementById("phoneInput").value.trim().replace(/[\s()-]/g,"");
-  // Aceita números colados sem o sinal +, desde que já tragam o código do país.
-  if(/^\d{10,15}$/.test(phone)) phone="+"+phone;
+  const rawPhone=document.getElementById("phoneInput").value.trim();
+  const digits=rawPhone.replace(/\D/g,"");
+  let phone="";
+  if(digits.length===10 || digits.length===11){
+    // Número brasileiro digitado com DDD: adiciona o código do país.
+    phone="+55"+digits;
+  }else if((digits.length===12 || digits.length===13) && digits.startsWith("55")){
+    // Número já contém o código do Brasil.
+    phone="+"+digits;
+  }else{
+    document.getElementById("authMessage").textContent="Informe um celular brasileiro com DDD. Exemplo: (19) 99999-9999.";
+    return;
+  }
   const message=document.getElementById("authMessage");
   const button=event.submitter;
   button.disabled=true;
