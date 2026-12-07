@@ -177,14 +177,16 @@ async function checkAccess(user){
     if(adminSnap.exists()&&adminSnap.data().active===true){currentAdmin=true;renderAdmin();return;}
     currentAdmin=false;
     const employee=await resolveEmployee(user);
-    if(!employee){
-      const linked=await linkEmployeeByEmail(user);
-      if(linked){renderEmployeeHome(user,linked.profile,linked.id);return;}
-      renderRegistration(user);return;
+    if(employee&&employee.profile.status==='active'){
+      renderEmployeeHome(user,employee.profile,employee.id);
+      return;
     }
-    const profile=employee.profile;
-    if(profile.status==='active'){renderEmployeeHome(user,profile,employee.id);}
-    else{renderPending(user,profile);}
+    // Um primeiro acesso pode ter criado um perfil provisório pendente pelo UID.
+    // Antes de exibir a pendência, tenta vincular a conta ao cadastro ativo existente pelo e-mail verificado.
+    const linked=await linkEmployeeByEmail(user);
+    if(linked){renderEmployeeHome(user,linked.profile,linked.id);return;}
+    if(employee){renderPending(user,employee.profile);return;}
+    renderRegistration(user);
   }catch(error){
     console.error("RH Città - erro ao verificar acesso:",error);
     renderError(user);
