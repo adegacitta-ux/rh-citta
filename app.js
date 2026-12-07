@@ -3,7 +3,7 @@ import {
   GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, serverTimestamp
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, writeBatch, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Disponibilidade",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
@@ -237,7 +237,11 @@ async function saveGoal(event){
   if(!currentAdmin||!auth.currentUser){errorEl.textContent="Somente o administrador pode atualizar as metas.";return;}
   button.disabled=true;button.textContent="Salvando...";
   try{
-    await setDoc(doc(db,"goals",month),{month,targetAmount,realizedAmount,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid},{merge:true});
+    const percent=targetAmount>0?(realizedAmount/targetAmount)*100:0;
+    const batch=writeBatch(db);
+    batch.set(doc(db,"goals",month),{month,targetAmount,realizedAmount,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid},{merge:true});
+    batch.set(doc(db,"goal_public",month),{month,percent:Number(percent.toFixed(1)),bar:Math.min(100,Math.max(0,percent)),updatedAt:serverTimestamp()},{merge:true});
+    await batch.commit();
     errorEl.textContent="";
     await Promise.all([loadGoalForMonth(),loadGoalHistory()]);
   }catch(error){
@@ -249,10 +253,12 @@ async function loadEmployeeGoalSummary(user){
   const target=document.getElementById("employeeGoalSummary");if(!target)return;
   const month=currentMonthKey();
   try{
-    const snap=await getDoc(doc(db,"goals",month));
-    if(!snap.exists()){target.innerHTML='<div class="eyebrow">META COLETIVA DO MÊS</div><h2>Meta ainda não cadastrada</h2><p class="muted">Assim que o administrador registrar o objetivo do mês, o resultado aparecerá aqui para toda a equipe.</p>';return;}
+    const snap=await getDoc(doc(db,"goal_public",month));
+    if(!snap.exists()){target.innerHTML='<div class="eyebrow">META COLETIVA DO MÊS</div><h2>Objetivo em preparação</h2><p class="muted">Assim que o administrador atualizar o acompanhamento, o progresso aparecerá aqui.</p>';return;}
     const goal=snap.data();
-    target.innerHTML=`<div class="eyebrow">META COLETIVA DO MÊS</div><h2>${money(goalMetrics(goal).target)} de objetivo</h2>${goalProgressMarkup(goal)}`;
+    const percent=Number(goal.percent)||0;
+    const bar=Math.min(100,Math.max(0,Number(goal.bar)||0));
+    target.innerHTML=`<div class="eyebrow">META COLETIVA DO MÊS</div><h2>${percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</h2><div class="goal-progress-track" role="progressbar" aria-valuenow="${Math.round(bar)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${bar}%"></span></div><div class="goal-percent"><span>da meta coletiva alcançada</span></div><p class="muted">Cada atendimento e cada cuidado contam. Vamos juntos!</p>`;
   }catch(error){
     console.error("RH Città - erro ao consultar meta para equipe:",error);
     target.innerHTML='<div class="eyebrow">META COLETIVA DO MÊS</div><p class="muted">Não foi possível carregar a meta agora.</p>';
