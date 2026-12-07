@@ -118,7 +118,7 @@ service cloud.firestore {
 
 
     // Banco de talentos: leitura e gestão restritas ao RH.
-    // O formulário público pode apenas criar um cadastro com campos e valores controlados.
+    // Visitantes sem login podem somente criar cadastros com campos controlados.
     match /recruitment_candidates/{candidateId} {
       allow read, update, delete: if isAdmin();
       allow create: if isAdmin() || (
@@ -147,7 +147,15 @@ service cloud.firestore {
         && request.resource.data.availability is string
         && request.resource.data.availability.size() <= 120
         && request.resource.data.contactDate is string
-        && request.resource.data.contactDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}
+        && request.resource.data.contactDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.stage == 'new'
+        && request.resource.data.notes == ''
+        && request.resource.data.source == 'public_link'
+        && request.resource.data.privacyAccepted == true
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+      );
+    }
 
     // Fechamentos da taxa de serviço e parcelas individuais: somente RH.
     match /service_nights/{nightId} {
