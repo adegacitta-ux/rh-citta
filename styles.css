@@ -183,3 +183,25 @@ body{background:var(--paper);color:var(--ink)}
 .employee-choice.selected{border-color:#6543c5;background:#eee9fb;color:#5133a8;box-shadow:0 0 0 2px #6543c51a}
 .employee-choice:focus-visible{outline:3px solid #cfc1f2;outline-offset:2px}
 @media(max-width:700px){.employee-choice{flex:1 1 135px;text-align:center}}
+
+
+/* Fechamento e rateio da taxa de serviço */
+.service-fields{grid-template-columns:repeat(2,minmax(220px,1fr));max-width:760px}
+.service-team-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:22px 0 10px;font-size:14px}
+.service-team-heading span{font-size:12px;color:#737c8b}
+.service-worker.selected{background:#eee9fb;border-color:#6543c5;color:#5133a8;box-shadow:0 0 0 2px #6543c51a}
+.service-preview{margin:18px 0;padding:16px;background:#f7f8fa;border:1px solid #e5e8ee;border-radius:8px}
+.service-total{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 0;color:#606b7b;font-size:13px}
+.service-total b{color:#303644;font-size:16px}
+.service-shares{margin-top:8px;border-top:1px solid #e4e7ed}
+.service-shares>div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #e9ecf1;font-size:13px}
+.service-shares>div:last-child{border-bottom:0}
+.service-shares b{color:#5133a8}
+.service-history-card{padding:15px 2px;border-bottom:1px solid #e5e8ee}
+.service-history-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.service-history-top b,.service-history-top small{display:block}
+.service-history-top b{font-size:14px}
+.service-history-top small{font-size:12px;color:#737c8b;margin-top:4px}
+.service-history-top>strong{font-size:17px;color:#5133a8}
+.payroll-next{margin-top:16px}
+@media(max-width:700px){.service-fields{grid-template-columns:1fr}.service-team-heading{align-items:flex-start;flex-direction:column}.service-total{align-items:flex-start}.service-history-top{align-items:flex-start}}
