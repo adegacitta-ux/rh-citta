@@ -392,15 +392,15 @@ async function runGoogleCalendarSync(){
    if(shiftId)eventByShift.set(shiftId,event);
   }
   let created=0,updatedGoogle=0,updatedRh=0,imported=0;
-  let availabilityCreated=0,availabilityUpdatedGoogle=0,availabilityUpdatedRh=0;
+  let availabilityCreated=0,availabilityUpdatedGoogle=0,availabilityUpdatedRh=0,availabilitySkipped=0;
   for(const item of availability){
    if(item.status==="cancelled"||!item.date)continue;
    const employee=employeeById.get(item.uid);
-   if(!employee)continue;
+   if(!employee){availabilitySkipped++;continue;}
    const event=events.find(e=>e.extendedProperties?.private?.rhAvailabilityId===item.id)||events.find(e=>e.id===item.googleEventId);
-   const nextDay=new Date(item.date+"T12:00:00");
-   nextDay.setDate(nextDay.getDate()+1);
-   const endDate=nextDay.toLocaleDateString("en-CA");
+   // Gera a data final em ISO sem depender da localidade do navegador.
+   const [year,month,day]=item.date.split("-").map(Number);
+   const endDate=new Date(Date.UTC(year,month-1,day+1)).toISOString().slice(0,10);
    const payload={
     summary:"Indisponível • "+(employee.fullName||"Freelancer"),
     description:[item.reason||"Indisponibilidade informada pelo freelancer","RH_CITTA_AVAILABILITY_ID:"+item.id].filter(Boolean).join("\n"),
@@ -488,7 +488,7 @@ async function runGoogleCalendarSync(){
    imported++;
   }
   await loadActiveAgenda();
-  setCalendarSyncStatus("Sincronização concluída. Escalas: "+created+" criadas no Google, "+updatedGoogle+" atualizadas no Google e "+updatedRh+" recebidas do Google. Indisponibilidades: "+availabilityCreated+" criadas no Google, "+availabilityUpdatedGoogle+" atualizadas no Google e "+availabilityUpdatedRh+" recebidas do Google. Importações: "+imported+".");
+  setCalendarSyncStatus("Sincronização concluída. Escalas: "+created+" criadas no Google, "+updatedGoogle+" atualizadas no Google e "+updatedRh+" recebidas do Google. Indisponibilidades: "+availabilityCreated+" criadas no Google, "+availabilityUpdatedGoogle+" atualizadas no Google e "+availabilityUpdatedRh+" recebidas do Google. Não sincronizadas por freelancer inativo ou não localizado: "+availabilitySkipped+". Importações: "+imported+".");
  }catch(error){
   console.error("RH Città — sincronização Google Calendar:",error);
   setCalendarSyncStatus("Falha na sincronização: "+error.message,true);
