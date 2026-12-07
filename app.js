@@ -136,6 +136,10 @@ function renderEmployeeHome(user,profile){
   loadEmployeeGoalSummary(user);
   loadEmployeeAgenda(user);
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user));
+  document.getElementById("myUnavailable").addEventListener("click",event=>{
+    const button=event.target.closest("[data-remove-my-availability]");
+    if(button)removeAvailability(button.dataset.removeMyAvailability,user);
+  });
 }
 function renderError(user){
   shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">FALHA DE CONEXÃO</div><h1>Não foi possível verificar o acesso</h1><p class="muted">Houve um problema ao consultar a autorização da sua conta. Verifique a internet e tente novamente. Isso não significa que seu acesso foi removido.</p><button class="btn btn-dark auth-submit" id="retryBtn">Tentar novamente</button><button class="text-button" id="logoutBtn">Sair</button></section></main>`;
@@ -516,7 +520,7 @@ async function loadActiveAgenda(){
   list.innerHTML=shiftRows.length?shiftRows.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)} • ${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small></div><span class="agenda-tag">Escalado</span></article>`).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
   const unavailableList=document.getElementById("unavailableList");
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>(a.date||"").localeCompare(b.date||""));
-  unavailableList.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)} • ${escapeHtml(names[u.uid]||"Freelancer")}</b><small>${escapeHtml(u.reason||"Sem observação")}</small></div><span class="agenda-tag unavailable-tag">Indisponível</span></article>`).join(""):'<p class="muted">Nenhuma indisponibilidade informada.</p>';
+  unavailableList.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)} • ${escapeHtml(names[u.uid]||"Freelancer")}</b><small>${escapeHtml(u.reason||"Sem observação")}</small></div><div class="agenda-row-actions"><span class="agenda-tag unavailable-tag">Indisponível</span><button type="button" class="text-button agenda-action" data-remove-availability="${escapeHtml(u.id)}">Remover</button></div></article>`).join(""):'<p class="muted">Nenhuma indisponibilidade informada.</p>';
  }catch(error){console.error("Erro ao carregar agenda:",error);document.getElementById("shiftList").innerHTML='<p class="form-error">Não foi possível carregar a agenda. Confira as regras do Firestore.</p>';}
 }
 async function saveShift(event){
@@ -534,6 +538,17 @@ async function submitUnavailable(event,user){
  try{const id=user.uid+"_"+date;await setDoc(doc(db,"availability",id),{uid:user.uid,date,reason,status:"reported",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});form.reset();err.textContent="Indisponibilidade registrada.";await loadEmployeeAgenda(user);}
  catch(error){console.error(error);err.textContent="Não foi possível registrar. Tente novamente.";}
 }
+async function removeAvailability(id,user=null){
+ const message=user?"Confirma que você já pode trabalhar nesta data? A indisponibilidade será removida.":"Confirma remover esta indisponibilidade da agenda?";
+ if(!window.confirm(message))return;
+ try{
+  await deleteDoc(doc(db,"availability",id));
+  if(user)await loadEmployeeAgenda(user);else await loadActiveAgenda();
+ }catch(error){
+  console.error("Erro ao remover indisponibilidade:",error);
+  window.alert("Não foi possível remover. Verifique sua conexão e as permissões.");
+ }
+}
 async function loadEmployeeAgenda(user){
  const shiftsTarget=document.getElementById("myShifts"),unavailableTarget=document.getElementById("myUnavailable");if(!shiftsTarget||!unavailableTarget)return;
  try{
@@ -545,7 +560,7 @@ async function loadEmployeeAgenda(user){
   const future=shifts.docs.map(d=>d.data()).filter(s=>(s.date||"")>=today).sort((a,b)=>a.date.localeCompare(b.date));
   shiftsTarget.innerHTML=future.length?future.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small></div></article>`).join(""):'<p class="muted">Você ainda não possui escalas futuras.</p>';
   const requests=unavailable.docs.map(d=>d.data()).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
-  unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)}</b><small>${escapeHtml(u.reason||"Indisponibilidade informada")}</small></div></article>`).join(""):'<p class="muted">Nenhuma data informada.</p>';
+  unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)}</b><small>${escapeHtml(u.reason||"Indisponibilidade informada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted">Nenhuma data informada.</p>';
  }catch(error){console.error(error);shiftsTarget.innerHTML='<p class="form-error">Não foi possível carregar sua agenda.</p>';}
 }
 
@@ -798,7 +813,7 @@ function navigate(view){
   document.getElementById("goalForm").addEventListener("submit",saveGoal);
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   loadGoalForMonth();loadGoalHistory();
- }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;document.getElementById("shiftEmployee").value=choice.dataset.employeeId;document.querySelectorAll(".employee-choice").forEach(b=>b.classList.toggle("selected",b===choice));document.getElementById("shiftError").textContent="";});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
+ }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;document.getElementById("shiftEmployee").value=choice.dataset.employeeId;document.querySelectorAll(".employee-choice").forEach(b=>b.classList.toggle("selected",b===choice));document.getElementById("shiftError").textContent="";});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else if(view==="payroll"){content.innerHTML=pageTemplate(view);bindPayroll();
  }else{content.innerHTML=pageTemplate(view);}
