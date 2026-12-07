@@ -947,7 +947,7 @@ async function saveEmployeeChanges(event,employeeId,emailLocked){
  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){error.textContent="Informe um e-mail válido.";return;}
  button.disabled=true;button.textContent="Salvando...";
  try{
-  if(email&&!emailLocked){const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(matches.docs.some(d=>d.id!==employeeId))throw new Error("Este e-mail já está cadastrado em outro perfil.");}
+  if(email&&!emailLocked){const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(matches.docs.some(d=>d.id!==employeeId&&d.data().status!=="pending"))throw new Error("Este e-mail já está cadastrado em outro perfil ativo.");}
   const eligibleDate=calculateGoalsEligibleAt(admissionDate);
   const goalsEligibleAt=eligibleDate?Timestamp.fromDate(eligibleDate):null;
   await updateDoc(doc(db,"employees",employeeId),{fullName,phone,email,admissionDate,birthday,pixKey,goalsEligibleAt,goalsManualOverride,goalsOverrideUpdatedAt:serverTimestamp(),goalsOverrideUpdatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
