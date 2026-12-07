@@ -181,16 +181,31 @@ service cloud.firestore {
         && resource.data.employeeId == employeeIdForAuth());
       allow create: if isActiveEmployee()
         && request.resource.data.keys().hasAll([
-          'employeeId','uid','employeeName','entryAt','exitAt','createdAt','updatedAt','source'
+          'employeeId','uid','employeeName','entryAt','exitAt','entryLatitude','entryLongitude',
+          'entryAccuracy','entryDistanceMeters','entryLocationCapturedAt','createdAt','updatedAt','source'
         ])
         && request.resource.data.keys().hasOnly([
-          'employeeId','uid','employeeName','entryAt','exitAt','createdAt','updatedAt','source'
+          'employeeId','uid','employeeName','entryAt','exitAt','entryLatitude','entryLongitude',
+          'entryAccuracy','entryDistanceMeters','entryLocationCapturedAt','createdAt','updatedAt','source'
         ])
         && request.resource.data.employeeId == employeeIdForAuth()
         && request.resource.data.uid == employeeIdForAuth()
         && request.resource.data.employeeName is string
         && request.resource.data.entryAt == request.time
         && request.resource.data.exitAt == null
+        && request.resource.data.entryLatitude is number
+        && request.resource.data.entryLatitude >= -90
+        && request.resource.data.entryLatitude <= 90
+        && request.resource.data.entryLongitude is number
+        && request.resource.data.entryLongitude >= -180
+        && request.resource.data.entryLongitude <= 180
+        && request.resource.data.entryAccuracy is number
+        && request.resource.data.entryAccuracy > 0
+        && request.resource.data.entryAccuracy <= 50
+        && request.resource.data.entryDistanceMeters is number
+        && request.resource.data.entryDistanceMeters >= 0
+        && request.resource.data.entryDistanceMeters <= 100
+        && request.resource.data.entryLocationCapturedAt == request.time
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
         && request.resource.data.source == 'employee';
@@ -199,8 +214,21 @@ service cloud.firestore {
           && resource.data.employeeId == employeeIdForAuth()
           && resource.data.exitAt == null
           && request.resource.data.exitAt == request.time
+          && request.resource.data.exitLatitude is number
+          && request.resource.data.exitLatitude >= -90
+          && request.resource.data.exitLatitude <= 90
+          && request.resource.data.exitLongitude is number
+          && request.resource.data.exitLongitude >= -180
+          && request.resource.data.exitLongitude <= 180
+          && request.resource.data.exitAccuracy is number
+          && request.resource.data.exitAccuracy > 0
+          && request.resource.data.exitAccuracy <= 50
+          && request.resource.data.exitDistanceMeters is number
+          && request.resource.data.exitDistanceMeters >= 0
+          && request.resource.data.exitDistanceMeters <= 100
+          && request.resource.data.exitLocationCapturedAt == request.time
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['exitAt','updatedAt'])
+            .hasOnly(['exitAt','updatedAt','exitLatitude','exitLongitude','exitAccuracy','exitDistanceMeters','exitLocationCapturedAt'])
           && request.resource.data.updatedAt == request.time);
       allow delete: if isAdmin();
     }
