@@ -25,8 +25,8 @@ function renderLogin(message="Acesse com seu telefone para continuar.") {
         <h1>RH Città</h1>
         <p class="muted" id="authMessage">${message}</p>
         <form id="phoneForm">
-          <label for="phoneInput">Telefone com código do país</label>
-          <input id="phoneInput" type="tel" inputmode="tel" autocomplete="tel" placeholder="(19) 99999-9999" maxlength="16" required>
+          <label for="phoneInput">Celular com DDD (Brasil)</label>
+          <input id="phoneInput" type="tel" inputmode="tel" autocomplete="tel" placeholder="(19) 99999-9999 ou +55 19 99999-9999" maxlength="22" required>
           <button class="btn btn-dark auth-submit" type="submit">Enviar código por SMS</button>
         </form>
         <form id="codeForm" hidden>
