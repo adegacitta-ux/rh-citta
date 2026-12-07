@@ -87,6 +87,35 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+
+    // Escalas: administração gerencia; cada colaborador ativo consulta apenas as próprias.
+    match /shifts/{shiftId} {
+      allow read: if isAdmin() || (isActiveEmployee()
+        && resource.data.uid == request.auth.uid);
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasAll(['uid','date','start','end','role','status','createdAt','createdBy'])
+        && request.resource.data.uid is string
+        && request.resource.data.date is string
+        && request.resource.data.start is string
+        && request.resource.data.end is string
+        && request.resource.data.status == 'scheduled'
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // Indisponibilidades: colaborador registra e consulta as próprias; RH consulta todas.
+    match /availability/{requestId} {
+      allow read: if isAdmin() || (isActiveEmployee()
+        && resource.data.uid == request.auth.uid);
+      allow create: if isActiveEmployee()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.date is string
+        && request.resource.data.reason is string
+        && request.resource.data.status == 'reported'
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+
     match /{document=**} {
       allow read, write: if isAdmin();
     }
