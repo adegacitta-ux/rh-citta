@@ -241,8 +241,7 @@ service cloud.firestore {
     match /recruitment_candidates/{candidateId} {
       allow read, update, delete: if isAdmin();
       allow create: if isAdmin() || (
-        request.auth == null
-        && request.resource.data.keys().hasAll([
+        request.resource.data.keys().hasAll([
           'name', 'phone', 'role', 'experience', 'availability',
           'contactDate', 'stage', 'notes', 'source',
           'privacyAccepted', 'createdAt', 'updatedAt'
