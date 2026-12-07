@@ -116,6 +116,12 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+
+    // Banco de talentos: dados de candidatos restritos à administração do RH.
+    match /recruitment_candidates/{candidateId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+
     match /{document=**} {
       allow read, write: if isAdmin();
     }
