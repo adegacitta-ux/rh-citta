@@ -588,7 +588,7 @@ async function runGoogleCalendarSync(){
    }else lines.push("Nenhuma escala cadastrada.");
    lines.push("","INDISPONIBILIDADES");
    if(data.availability.length){
-    for(const item of data.availability)lines.push("• "+item.name+(item.reason?" — "+item.reason:""));
+    for(const item of data.availability)lines.push("• "+item.name);
    }else lines.push("Nenhuma indisponibilidade informada.");
    lines.push("","RH_CITTA_DAILY_AGENDA:"+date);
    const summary="Equipe Città • "+data.shifts.length+" escalado(s) • "+data.availability.length+" indisponível(is)";
