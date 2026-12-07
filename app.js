@@ -284,7 +284,7 @@ function activeAgendaTemplate(){
  return `<div class="welcome-row"><div><div class="eyebrow">ESCALA DA EQUIPE</div><h1>Agenda de freelancers ativos</h1><p class="muted">Monte a escala e consulte as indisponibilidades informadas pelos colaboradores.</p></div><span class="demo-tag">EQUIPE APROVADA</span></div>
  <div class="panel agenda-editor"><div class="eyebrow">NOVA ESCALA</div><h2>Adicionar freelancer à agenda</h2>
  <form id="shiftForm" class="goal-form"><div class="goal-fields">
- <label>Freelancer<select id="shiftEmployee" required><option value="">Carregando equipe...</option></select></label>
+ <div class="shift-employee-field"><span class="field-label">Escolha o freelancer</span><input type="hidden" id="shiftEmployee" name="shiftEmployee" required><div id="shiftEmployeeButtons" class="employee-choice-buttons"><p class="muted">Carregando equipe...</p></div></div>
  <label>Data<input id="shiftDate" type="date" required></label>
  <label>Horário de início<input id="shiftStart" type="time" required></label>
  <label>Horário de término<input id="shiftEnd" type="time" required></label>
@@ -294,13 +294,13 @@ function activeAgendaTemplate(){
  <div class="panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Indisponibilidades da equipe</h2><div id="unavailableList"><p class="muted">Carregando...</p></div></div>`;
 }
 async function loadActiveAgenda(){
- const select=document.getElementById("shiftEmployee");if(!select)return;
+ const select=document.getElementById("shiftEmployee");const buttons=document.getElementById("shiftEmployeeButtons");if(!select||!buttons)return;
  try{
   const [employees,shifts,unavailable]=await Promise.all([
    getDocs(collection(db,"employees")),getDocs(collection(db,"shifts")),getDocs(collection(db,"availability"))
   ]);
   const active=employees.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
-  select.innerHTML='<option value="">Selecione um freelancer</option>'+active.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(e.fullName||e.email||e.id)}</option>`).join("");
+  select.value="";buttons.innerHTML=active.length?active.map(e=>`<button type="button" class="employee-choice" data-employee-id="${escapeHtml(e.id)}">${escapeHtml(e.fullName||e.email||e.id)}</button>`).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';
   const shiftRows=shifts.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   const names=Object.fromEntries(active.map(e=>[e.id,e.fullName||e.email||"Freelancer"]));
   const list=document.getElementById("shiftList");
@@ -312,8 +312,8 @@ async function loadActiveAgenda(){
 }
 async function saveShift(event){
  event.preventDefault();const form=event.currentTarget,button=document.getElementById("saveShiftBtn"),err=document.getElementById("shiftError");
- const uid=form.shiftEmployee.value,date=form.shiftDate.value,start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
- if(!uid||!date||!start||!end||end<=start){err.textContent="Selecione o freelancer, a data e horários válidos. O término deve ser depois do início.";return;}
+ const uid=document.getElementById("shiftEmployee").value,date=form.shiftDate.value,start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
+ if(!uid||!date||!start||!end||end<=start){err.textContent="Escolha um freelancer e informe data e horários válidos. O término deve ser depois do início.";return;}
  button.disabled=true;button.textContent="Salvando...";
  try{const ref=doc(collection(db,"shifts"));await setDoc(ref,{uid,date,start,end,role,status:"scheduled",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();err.textContent="";await loadActiveAgenda();}
  catch(error){console.error(error);err.textContent="Não foi possível salvar a escala. Confira as regras do Firestore.";}
@@ -469,7 +469,7 @@ function navigate(view){
   document.getElementById("goalForm").addEventListener("submit",saveGoal);
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   loadGoalForMonth();loadGoalHistory();
- }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);loadActiveAgenda();
+ }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;document.getElementById("shiftEmployee").value=choice.dataset.employeeId;document.querySelectorAll(".employee-choice").forEach(b=>b.classList.toggle("selected",b===choice));document.getElementById("shiftError").textContent="";});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);loadActiveAgenda();
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else{content.innerHTML=pageTemplate(view);}
 }
