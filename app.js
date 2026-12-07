@@ -883,25 +883,56 @@ async function fillKnownEmployeeEmails(){
   console.error("RH Città — não foi possível preencher automaticamente os e-mails:",error);
  }
 }
-async function saveEmployeeEmail(employeeId,button){
- if(!currentAdmin||!employeeId)return;
- const input=document.querySelector("[data-employee-email='"+employeeId+"']");
- const email=String(input?.value||"").trim().toLowerCase();
- if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert("Informe um e-mail válido.");return;}
+let employeeCache=new Map();
+function closeEmployeeEditor(){document.getElementById("employeeEditModal")?.remove();}
+function openEmployeeEditor(employeeId){
+ const p=employeeCache.get(employeeId);if(!p)return;
+ closeEmployeeEditor();
+ const linked=!!p.linkedUid;
+ const modal=document.createElement("div");
+ modal.id="employeeEditModal";modal.className="employee-modal-backdrop";
+ modal.innerHTML=`<section class="employee-modal" role="dialog" aria-modal="true" aria-labelledby="employeeEditTitle">
+  <div class="employee-modal-heading"><div><div class="eyebrow">CADASTRO DO COLABORADOR</div><h2 id="employeeEditTitle">Editar informações</h2><p class="muted">${escapeHtml(p.fullName||"Colaborador")}</p></div><button type="button" class="employee-modal-close" aria-label="Fechar" data-close-employee-edit>×</button></div>
+  <form id="employeeEditForm">
+   <div class="employee-edit-fields">
+    <label>Nome completo<input name="fullName" maxlength="100" required value="${escapeHtml(p.fullName||"")}"></label>
+    <label>Celular / WhatsApp<input name="phone" type="tel" maxlength="25" value="${escapeHtml(p.phone||"")}"></label>
+    <label>E-mail Google<input name="email" type="email" maxlength="120" ${linked?"disabled":""} value="${escapeHtml(p.email||"")}"></label>
+    <label>Data de admissão<input name="admissionDate" type="date" value="${escapeHtml(p.admissionDate||"")}"></label>
+    <label>Aniversário (DD/MM)<input name="birthday" maxlength="5" placeholder="DD/MM" pattern="^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$" value="${escapeHtml(p.birthday||(p.birthDate? p.birthDate.slice(8,10)+"/"+p.birthDate.slice(5,7):""))}"></label>
+    <label>Chave PIX<input name="pixKey" maxlength="120" value="${escapeHtml(p.pixKey||"")}"></label>
+   </div>
+   ${linked?'<p class="employee-edit-note">A conta Google deste colaborador já está vinculada. Para evitar perder o acesso, o e-mail fica bloqueado nesta edição.</p>':""}
+   <p class="form-error" id="employeeEditError" role="alert"></p>
+   <div class="employee-modal-actions"><button type="button" class="btn btn-outline" data-close-employee-edit>Cancelar</button><button type="submit" class="btn btn-dark" id="saveEmployeeChanges">Salvar alterações</button></div>
+  </form>
+ </section>`;
+ document.body.appendChild(modal);
+ modal.addEventListener("click",event=>{if(event.target===modal||event.target.closest("[data-close-employee-edit]"))closeEmployeeEditor();});
+ modal.querySelector("#employeeEditForm").addEventListener("submit",event=>saveEmployeeChanges(event,employeeId,linked));
+ modal.querySelector('input[name="fullName"]').focus();
+}
+async function saveEmployeeChanges(event,employeeId,emailLocked){
+ event.preventDefault();if(!currentAdmin)return;
+ const form=event.currentTarget,button=document.getElementById("saveEmployeeChanges"),error=document.getElementById("employeeEditError");
+ const fullName=form.elements.fullName.value.trim(),phone=form.elements.phone.value.trim(),email=emailLocked?employeeCache.get(employeeId)?.email||"":form.elements.email.value.trim().toLowerCase(),admissionDate=form.elements.admissionDate.value,birthday=form.elements.birthday.value.trim(),pixKey=form.elements.pixKey.value.trim();
+ if(fullName.length<2){error.textContent="Informe o nome completo.";return;}
+ if(birthday&&!/^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])$/.test(birthday)){error.textContent="Informe o aniversário no formato DD/MM.";return;}
+ if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){error.textContent="Informe um e-mail válido.";return;}
  button.disabled=true;button.textContent="Salvando...";
  try{
-  const matches=email?await getDocs(query(collection(db,"employees"),where("email","==",email))):null;
-  if(matches&&matches.docs.some(d=>d.id!==employeeId)){throw new Error("Este e-mail já está cadastrado em outro perfil.");}
-  await updateDoc(doc(db,"employees",employeeId),{email,updatedAt:serverTimestamp()});
-  await loadEmployees();
- }catch(error){console.error(error);alert(error.message||"Não foi possível salvar o e-mail.");button.disabled=false;button.textContent="Salvar e-mail";}
+  if(email&&!emailLocked){const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(matches.docs.some(d=>d.id!==employeeId))throw new Error("Este e-mail já está cadastrado em outro perfil.");}
+  await updateDoc(doc(db,"employees",employeeId),{fullName,phone,email,admissionDate,birthday,pixKey,updatedAt:serverTimestamp()});
+  closeEmployeeEditor();await loadEmployees();
+ }catch(err){console.error("Erro ao editar colaborador:",err);error.textContent=err.message||"Não foi possível salvar. Confira as permissões do Firestore.";button.disabled=false;button.textContent="Salvar alterações";}
 }
 async function loadEmployees(){
  const target=document.getElementById("employeeList");if(!target)return;target.innerHTML="<p class='muted'>Carregando cadastros...</p>";
- try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
+ try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){employeeCache.clear();target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||((a.fullName||"").localeCompare(b.fullName||"","pt-BR")));
-  target.innerHTML=rows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><label>E-mail Google <input type='email' maxlength='120' data-employee-email='"+escapeHtml(p.id)+"' value='"+escapeHtml(p.email||"")+"' placeholder='email@gmail.com'></label><small>"+source+(p.linkedUid?" • Conta Google vinculada":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline save-email-btn' data-employee-id='"+escapeHtml(p.id)+"'>Salvar e-mail</button></div></article>";}).join("");
-  target.querySelectorAll(".save-email-btn").forEach(btn=>btn.addEventListener("click",()=>saveEmployeeEmail(btn.dataset.employeeId,btn)));
+  employeeCache=new Map(rows.map(p=>[p.id,p]));
+  target.innerHTML=rows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button></div></article>";}).join("");
+  target.querySelectorAll(".edit-employee-btn").forEach(btn=>btn.addEventListener("click",()=>openEmployeeEditor(btn.dataset.employeeId)));
   target.querySelectorAll(".approve-btn").forEach(btn=>btn.addEventListener("click",()=>approveEmployee(btn.dataset.uid,btn)));
  }catch(error){console.error(error);target.innerHTML="<p class='form-error'>Não foi possível carregar os cadastros. Verifique as regras do Firestore.</p>";}
 }
