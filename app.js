@@ -3,7 +3,7 @@ import {
   GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, writeBatch, serverTimestamp, query, where
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, query, where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Agenda de freelancers ativos",recruitment:"Agenda de captação",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
@@ -394,7 +394,7 @@ async function updateCandidateStage(id,stage){
 }
 async function deleteCandidate(id){
  const item=recruitmentCache.find(c=>c.id===id);if(!item||!confirm(`Excluir o cadastro de ${item.name}?`))return;
- try{await (await import("https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js")).deleteDoc(doc(db,"recruitment_candidates",id));await loadRecruitment();}
+ try{await deleteDoc(doc(db,"recruitment_candidates",id));await loadRecruitment();}
  catch(error){console.error(error);alert("Não foi possível excluir o candidato.");}
 }
 function bindRecruitment(){
