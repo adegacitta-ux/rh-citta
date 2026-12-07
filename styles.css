@@ -241,3 +241,7 @@ body{background:var(--paper);color:var(--ink)}
 .employee-edit-note{font-size:12px;line-height:1.5;color:#79643b;background:#faf6ec;border:1px solid #eee2c8;border-radius:6px;padding:10px 12px}
 .employee-modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
 @media(max-width:600px){.employee-modal{padding:19px}.employee-edit-fields{grid-template-columns:1fr}.employee-modal-actions{flex-direction:column-reverse}.employee-modal-actions button{width:100%}}
+
+
+/* Controle de liberação antecipada das metas */
+.employee-goal-access{margin-top:16px;padding:13px 14px;background:#f7f5fc;border:1px solid #e6e0f4;border-radius:8px}.employee-goal-access label{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;color:#414b5c}.employee-goal-access input{width:17px;height:17px;accent-color:#6543c5}.employee-goal-access small{display:block;margin:7px 0 0 26px;color:#737c8b;font-size:12px;line-height:1.45}
