@@ -423,7 +423,7 @@ function payrollTemplate(){
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">REGISTROS ANTERIORES</div><h2>Histórico de taxa de serviço</h2></div><button class="btn btn-dark" id="reloadServiceHistory" type="button">Atualizar</button></div><div id="serviceHistory"><p class="muted">Carregando histórico...</p></div></div>
  <div class="panel"><div class="eyebrow">VALOR DA HORA</div><h2>Configurar remuneração por freelancer</h2><p class="muted">Defina o valor combinado por hora. O sistema guardará uma cópia desse valor em cada lançamento, para não alterar pagamentos antigos.</p><div id="payrollRates"><p class="muted">Carregando equipe...</p></div></div>
  <div class="panel"><div class="eyebrow">LANÇAMENTO MANUAL DE PONTO</div><h2>Registrar horas trabalhadas</h2><form id="hoursForm" class="goal-form"><div class="goal-fields">
- <label>Data<input id="hoursDate" type="date" required></label><label>Freelancer<select id="hoursWorker" required><option value="">Selecione</option></select></label><label>Horas trabalhadas<input id="hoursWorked" type="number" min="0.25" max="24" step="0.25" placeholder="Ex.: 6.5" required></label>
+ <label>Data do turno<input id="hoursDate" type="date" required></label><label>Freelancer<select id="hoursWorker" required><option value="">Selecione</option></select></label><label>Hora de entrada<input id="hoursStart" type="time" required></label><label>Hora de saída<input id="hoursEnd" type="time" required></label>
  </div><div id="hoursPreview" class="service-preview"><p class="muted">Selecione o freelancer e informe as horas para calcular.</p></div><p class="form-error" id="hoursError" role="alert"></p><button class="btn btn-dark" id="saveHoursBtn" type="submit">Salvar lançamento de horas</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">APURAÇÃO MANUAL</div><h2>Horas e valores registrados</h2></div><button class="btn btn-dark" id="reloadHoursHistory" type="button">Atualizar</button></div><div id="hoursHistory"><p class="muted">Carregando lançamentos...</p></div></div>
  <div class="panel payroll-next"><div class="eyebrow">PRÓXIMAS ENTREGAS</div><h2>Importação do relógio de ponto</h2><p class="muted">Quando o relógio chegar, vamos validar o XML real e substituir os lançamentos manuais pela conferência automática de entradas, saídas e horas. Os registros manuais já salvos serão preservados.</p></div>`;
@@ -480,20 +480,29 @@ async function saveHourlyRate(uid,button){
  catch(error){console.error(error);alert("Não foi possível salvar o valor. Confira as regras do Firestore.");button.textContent="Tentar novamente";}
  finally{button.disabled=false;}
 }
+function getHoursDuration(){
+ const start=document.getElementById("hoursStart")?.value,end=document.getElementById("hoursEnd")?.value;
+ if(!start||!end||start===end)return 0;
+ const [sh,sm]=start.split(":").map(Number),[eh,em]=end.split(":").map(Number);
+ let minutes=(eh*60+em)-(sh*60+sm);if(minutes<0)minutes+=1440;
+ return minutes/60;
+}
 function updateHoursPreview(){
- const uid=document.getElementById("hoursWorker")?.value,hours=Number(document.getElementById("hoursWorked")?.value)||0,person=serviceTeam.find(p=>p.uid===uid),target=document.getElementById("hoursPreview");if(!target)return;
- if(!person||hours<=0){target.innerHTML='<p class="muted">Selecione o freelancer e informe as horas para calcular.</p>';return;}
+ const uid=document.getElementById("hoursWorker")?.value,hours=getHoursDuration(),person=serviceTeam.find(p=>p.uid===uid),target=document.getElementById("hoursPreview");
+ if(!target)return;
+ if(!person||hours<=0){target.innerHTML='<p class="muted">Selecione o freelancer e informe os horários de entrada e saída.</p>';return;}
  const rate=Number(person.hourlyRate)||0;
- target.innerHTML=rate>0?`<div class="service-total"><span>${escapeHtml(person.fullName)} • ${hours.toLocaleString("pt-BR")} horas × ${money(rate)}</span><b>${money(hours*rate)}</b></div>`:'<p class="form-error">Cadastre primeiro o valor por hora deste freelancer.</p>';
+ const duration=hours.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
+ target.innerHTML=rate>0?`<div class="service-total"><span>${escapeHtml(person.fullName)} • ${document.getElementById("hoursStart").value} às ${document.getElementById("hoursEnd").value} (${duration} horas)</span><b>${money(hours*rate)}</b></div>`:'<p class="form-error">Cadastre primeiro o valor por hora deste freelancer.</p>';
 }
 async function saveHoursEntry(event){
- event.preventDefault();const uid=document.getElementById("hoursWorker").value,hours=Number(document.getElementById("hoursWorked").value),date=document.getElementById("hoursDate").value,person=serviceTeam.find(p=>p.uid===uid),error=document.getElementById("hoursError"),button=document.getElementById("saveHoursBtn");
- if(!date||!person||!Number.isFinite(hours)||hours<=0||hours>24){error.textContent="Informe a data, o freelancer e uma quantidade válida de horas.";return;}
+ event.preventDefault();const uid=document.getElementById("hoursWorker").value,hours=getHoursDuration(),date=document.getElementById("hoursDate").value,startTime=document.getElementById("hoursStart").value,endTime=document.getElementById("hoursEnd").value,person=serviceTeam.find(p=>p.uid===uid),error=document.getElementById("hoursError"),button=document.getElementById("saveHoursBtn");
+ if(!date||!person||!startTime||!endTime||!hours||hours>16){error.textContent="Informe a data, o freelancer e horários válidos. O turno deve ter duração máxima de 16 horas.";return;}
  const rate=Number(person.hourlyRate)||0;if(rate<=0){error.textContent="Cadastre o valor por hora deste freelancer antes de lançar as horas.";return;}
  if(!confirm("Salvar este lançamento de horas?"))return;
  button.disabled=true;button.textContent="Salvando...";
  try{
-  await setDoc(doc(collection(db,"payroll_entries")),{date,uid,employeeName:person.fullName||"Freelancer",hours:Number(hours.toFixed(2)),hourlyRate:Number(rate.toFixed(2)),totalAmount:Number((hours*rate).toFixed(2)),pixKey:person.pixKey||"",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
+  await setDoc(doc(collection(db,"payroll_entries")),{date,uid,employeeName:person.fullName||"Freelancer",startTime,endTime,hours:Number(hours.toFixed(2)),hourlyRate:Number(rate.toFixed(2)),totalAmount:Number((hours*rate).toFixed(2)),pixKey:person.pixKey||"",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
   document.getElementById("hoursForm").reset();updateHoursPreview();await loadHoursHistory();
  }catch(err){console.error(err);error.textContent="Não foi possível salvar. Verifique as regras do Firestore.";}
  finally{button.disabled=false;button.textContent="Salvar lançamento de horas";}
@@ -501,7 +510,7 @@ async function saveHoursEntry(event){
 async function loadHoursHistory(){
  const target=document.getElementById("hoursHistory");if(!target)return;
  try{const snap=await getDocs(collection(db,"payroll_entries")),rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
- target.innerHTML=rows.length?rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(x.date)} • ${escapeHtml(x.employeeName)}</b><small>${Number(x.hours).toLocaleString("pt-BR")} horas × ${money(x.hourlyRate)} por hora</small></div><strong>${money(x.totalAmount)}</strong></div><small class="muted">PIX: ${escapeHtml(x.pixKey||"Não informado")}</small></article>`).join(""):'<p class="muted">Nenhum lançamento de horas registrado.</p>';
+ target.innerHTML=rows.length?rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(x.date)} • ${escapeHtml(x.employeeName)}</b><small>${x.startTime&&x.endTime?`Entrada ${escapeHtml(x.startTime)} • Saída ${escapeHtml(x.endTime)} • `:""}${Number(x.hours).toLocaleString("pt-BR")} horas × ${money(x.hourlyRate)} por hora</small></div><strong>${money(x.totalAmount)}</strong></div><small class="muted">PIX: ${escapeHtml(x.pixKey||"Não informado")}</small></article>`).join(""):'<p class="muted">Nenhum lançamento de horas registrado.</p>';
  }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar os lançamentos.</p>';}
 }
 function bindPayroll(){
@@ -509,7 +518,8 @@ function bindPayroll(){
  document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
  document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
  document.getElementById("hoursWorker").addEventListener("change",updateHoursPreview);
- document.getElementById("hoursWorked").addEventListener("input",updateHoursPreview);
+ document.getElementById("hoursStart").addEventListener("input",updateHoursPreview);
+ document.getElementById("hoursEnd").addEventListener("input",updateHoursPreview);
  document.getElementById("hoursForm").addEventListener("submit",saveHoursEntry);
  document.getElementById("reloadHoursHistory").addEventListener("click",loadHoursHistory);
  loadServiceTeam();loadServiceHistory();loadPayrollRates();loadHoursHistory();
