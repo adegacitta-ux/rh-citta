@@ -113,7 +113,9 @@ service cloud.firestore {
         && request.resource.data.reason is string
         && request.resource.data.status == 'reported'
         && request.resource.data.createdAt == request.time;
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (isActiveEmployee()
+        && resource.data.uid == request.auth.uid);
     }
 
 
