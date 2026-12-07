@@ -42,6 +42,18 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    function isActiveEmployee() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/employees/$(request.auth.uid))
+        && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.status == 'active';
+    }
+
+    // Metas coletivas: equipe aprovada pode consultar; somente administradores alteram.
+    match /goals/{monthId} {
+      allow get, list: if isAdmin() || isActiveEmployee();
+      allow create, update, delete: if isAdmin();
+    }
+
     match /employees/{uid} {
       allow get: if signedIn() && request.auth.uid == uid || isAdmin();
       allow list: if isAdmin();
