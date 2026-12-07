@@ -340,6 +340,74 @@ async function loadEmployeeAgenda(user){
  }catch(error){console.error(error);shiftsTarget.innerHTML='<p class="form-error">Não foi possível carregar sua agenda.</p>';}
 }
 
+
+const recruitmentStages=[
+ {id:"new",label:"Novo contato",color:"blue"},
+ {id:"review",label:"Em avaliação",color:"amber"},
+ {id:"interview",label:"Entrevista agendada",color:"purple"},
+ {id:"approved",label:"Aprovado",color:"green"},
+ {id:"rejected",label:"Não selecionado",color:"gray"}
+];
+let recruitmentCache=[];
+function recruitmentTemplate(){
+ return `<div class="welcome-row"><div><div class="eyebrow">BANCO DE TALENTOS</div><h1>Agenda de captação</h1><p class="muted">Organize contatos, avaliações e oportunidades para futuras contratações.</p></div><span class="demo-tag">CAPTAÇÃO</span></div>
+ <div class="recruitment-toolbar"><input id="candidateSearch" type="search" placeholder="Pesquisar por nome, telefone ou função..." aria-label="Pesquisar candidatos"><select id="candidateStageFilter" aria-label="Filtrar por etapa"><option value="">Todas as etapas</option>${recruitmentStages.map(s=>`<option value="${s.id}">${s.label}</option>`).join("")}</select><button class="btn btn-dark" id="newCandidateBtn" type="button">+ Novo candidato</button></div>
+ <div class="recruitment-summary" id="recruitmentSummary"></div>
+ <div class="panel candidate-form-panel" id="candidateFormPanel" hidden><div class="panel-heading"><div><div class="eyebrow">NOVO REGISTRO</div><h2>Cadastrar candidato</h2></div><button class="text-button" id="closeCandidateForm" type="button">Fechar</button></div>
+ <form id="candidateForm" class="goal-form"><div class="goal-fields"><label>Nome completo<input id="candidateName" maxlength="100" required></label><label>Celular / WhatsApp<input id="candidatePhone" type="tel" maxlength="25" required></label><label>Função pretendida<input id="candidateRole" maxlength="80" placeholder="Ex.: salão, cozinha, bar" required></label><label>Experiência profissional<input id="candidateExperience" maxlength="300" placeholder="Resumo da experiência"></label><label>Data do primeiro contato<input id="candidateContactDate" type="date" required></label><label>Etapa inicial<select id="candidateStage"><option value="new">Novo contato</option><option value="review">Em avaliação</option><option value="interview">Entrevista agendada</option></select></label></div><label class="candidate-notes-label">Observações<textarea id="candidateNotes" rows="3" maxlength="1000" placeholder="Anotações e histórico do contato"></textarea></label><p class="form-error" id="candidateError" role="alert"></p><button class="btn btn-dark" id="saveCandidateBtn" type="submit">Salvar candidato</button></form></div>
+ <div class="candidate-grid" id="candidateGrid"><div class="panel"><p class="muted">Carregando banco de talentos...</p></div></div>`;
+}
+function renderRecruitmentCards(){
+ const term=(document.getElementById("candidateSearch")?.value||"").trim().toLocaleLowerCase("pt-BR");
+ const stage=document.getElementById("candidateStageFilter")?.value||"";
+ const filtered=recruitmentCache.filter(c=>(!stage||c.stage===stage)&&[c.name,c.phone,c.role].some(v=>(v||"").toLocaleLowerCase("pt-BR").includes(term)));
+ const summary=document.getElementById("recruitmentSummary");
+ if(summary)summary.innerHTML=recruitmentStages.map(s=>`<div class="recruitment-count"><strong>${recruitmentCache.filter(c=>c.stage===s.id).length}</strong><span>${s.label}</span></div>`).join("");
+ const grid=document.getElementById("candidateGrid");if(!grid)return;
+ grid.innerHTML=filtered.length?filtered.map(c=>{
+  const s=recruitmentStages.find(x=>x.id===c.stage)||recruitmentStages[0];
+  return `<article class="candidate-card"><div class="candidate-card-top"><span class="candidate-stage stage-${s.color}">${s.label}</span><small>${dateLabel(c.contactDate)}</small></div><h2>${escapeHtml(c.name)}</h2><p class="candidate-role">${escapeHtml(c.role)}</p><div class="candidate-meta"><span>☎ ${escapeHtml(c.phone)}</span>${c.experience?`<span>Experiência: ${escapeHtml(c.experience)}</span>`:""}</div>${c.notes?`<p class="candidate-notes">${escapeHtml(c.notes)}</p>`:""}<div class="candidate-card-bottom"><label>Atualizar etapa<select class="candidate-stage-select" data-candidate-id="${escapeHtml(c.id)}">${recruitmentStages.map(x=>`<option value="${x.id}" ${x.id===c.stage?"selected":""}>${x.label}</option>`).join("")}</select></label><button class="text-button candidate-delete" data-candidate-id="${escapeHtml(c.id)}" type="button">Excluir</button></div></article>`;
+ }).join(""):'<div class="panel candidate-empty"><b>Nenhum candidato encontrado</b><p class="muted">Ajuste os filtros ou cadastre um novo contato.</p></div>';
+}
+async function loadRecruitment(){
+ const grid=document.getElementById("candidateGrid");if(!grid)return;
+ grid.innerHTML='<div class="panel"><p class="muted">Carregando banco de talentos...</p></div>';
+ try{
+  const snap=await getDocs(collection(db,"recruitment_candidates"));
+  recruitmentCache=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.contactDate||"").localeCompare(a.contactDate||""));
+  renderRecruitmentCards();
+ }catch(error){console.error("Erro ao carregar candidatos:",error);grid.innerHTML='<div class="panel"><p class="form-error">Não foi possível carregar os candidatos. Confira as regras do Firestore.</p></div>';}
+}
+async function saveCandidate(event){
+ event.preventDefault();const form=event.currentTarget,button=document.getElementById("saveCandidateBtn"),error=document.getElementById("candidateError");
+ const candidate={name:document.getElementById("candidateName").value.trim(),phone:document.getElementById("candidatePhone").value.trim(),role:document.getElementById("candidateRole").value.trim(),experience:document.getElementById("candidateExperience").value.trim(),contactDate:document.getElementById("candidateContactDate").value,stage:document.getElementById("candidateStage").value,notes:document.getElementById("candidateNotes").value.trim()};
+ if(!candidate.name||!candidate.phone||!candidate.role||!candidate.contactDate){error.textContent="Preencha nome, telefone, função e data do contato.";return;}
+ button.disabled=true;button.textContent="Salvando...";
+ try{const ref=doc(collection(db,"recruitment_candidates"));await setDoc(ref,{...candidate,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();document.getElementById("candidateFormPanel").hidden=true;await loadRecruitment();}
+ catch(err){console.error(err);error.textContent="Não foi possível salvar. Confira as regras do Firestore e tente novamente.";}
+ finally{button.disabled=false;button.textContent="Salvar candidato";}
+}
+async function updateCandidateStage(id,stage){
+ if(!recruitmentStages.some(s=>s.id===stage))return;
+ try{await updateDoc(doc(db,"recruitment_candidates",id),{stage,updatedAt:serverTimestamp()});const item=recruitmentCache.find(c=>c.id===id);if(item)item.stage=stage;renderRecruitmentCards();}
+ catch(error){console.error(error);alert("Não foi possível atualizar a etapa do candidato.");await loadRecruitment();}
+}
+async function deleteCandidate(id){
+ const item=recruitmentCache.find(c=>c.id===id);if(!item||!confirm(`Excluir o cadastro de ${item.name}?`))return;
+ try{await (await import("https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js")).deleteDoc(doc(db,"recruitment_candidates",id));await loadRecruitment();}
+ catch(error){console.error(error);alert("Não foi possível excluir o candidato.");}
+}
+function bindRecruitment(){
+ document.getElementById("newCandidateBtn").addEventListener("click",()=>{document.getElementById("candidateFormPanel").hidden=false;document.getElementById("candidateName").focus();});
+ document.getElementById("closeCandidateForm").addEventListener("click",()=>document.getElementById("candidateFormPanel").hidden=true);
+ document.getElementById("candidateForm").addEventListener("submit",saveCandidate);
+ document.getElementById("candidateSearch").addEventListener("input",renderRecruitmentCards);
+ document.getElementById("candidateStageFilter").addEventListener("change",renderRecruitmentCards);
+ document.getElementById("candidateGrid").addEventListener("change",event=>{if(event.target.matches(".candidate-stage-select"))updateCandidateStage(event.target.dataset.candidateId,event.target.value);});
+ document.getElementById("candidateGrid").addEventListener("click",event=>{const btn=event.target.closest(".candidate-delete");if(btn)deleteCandidate(btn.dataset.candidateId);});
+ loadRecruitment();
+}
+
 function pageTemplate(view){
  const pages={
   goals:["ACOMPANHAMENTO COLETIVO","Metas coletivas","Painel geral para toda a equipe acompanhar o objetivo do Città.",""],
@@ -350,6 +418,7 @@ function pageTemplate(view){
  };
  const p=pages[view]||pages.goals;
  if(view==="availability")return activeAgendaTemplate();
+ if(view==="recruitment")return recruitmentTemplate();
  return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
 function employeesTemplate(){
@@ -401,6 +470,7 @@ function navigate(view){
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   loadGoalForMonth();loadGoalHistory();
  }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);loadActiveAgenda();
+ }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else{content.innerHTML=pageTemplate(view);}
 }
 function handleNavigation(event){const target=event.target.closest("[data-view]");if(target){event.preventDefault();navigate(target.dataset.view);}}
