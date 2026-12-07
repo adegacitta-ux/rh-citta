@@ -501,7 +501,7 @@ async function loadActiveAgenda(){
   const list=document.getElementById("shiftList");
   list.innerHTML=shiftRows.length?shiftRows.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)} • ${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(s.start||"")} às ${escapeHtml(s.end||"")} ${s.role?"• "+escapeHtml(s.role):""}</small></div><span class="agenda-tag">Escalado</span></article>`).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
   const unavailableList=document.getElementById("unavailableList");
-  const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+  const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   unavailableList.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)} • ${escapeHtml(names[u.uid]||"Freelancer")}</b><small>${escapeHtml(u.reason||"Sem observação")}</small></div><span class="agenda-tag unavailable-tag">Indisponível</span></article>`).join(""):'<p class="muted">Nenhuma indisponibilidade informada.</p>';
  }catch(error){console.error("Erro ao carregar agenda:",error);document.getElementById("shiftList").innerHTML='<p class="form-error">Não foi possível carregar a agenda. Confira as regras do Firestore.</p>';}
 }
@@ -517,7 +517,7 @@ async function saveShift(event){
 async function submitUnavailable(event,user){
  event.preventDefault();const form=event.currentTarget,err=document.getElementById("unavailableError"),date=form.unavailableDate.value,reason=form.unavailableReason.value.trim();
  if(!date){err.textContent="Informe a data.";return;}
- try{const id=user.uid+"_"+date;await setDoc(doc(db,"availability",id),{uid:user.uid,date,reason,status:"reported",createdAt:serverTimestamp()});form.reset();err.textContent="Indisponibilidade registrada.";await loadEmployeeAgenda(user);}
+ try{const id=user.uid+"_"+date;await setDoc(doc(db,"availability",id),{uid:user.uid,date,reason,status:"reported",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});form.reset();err.textContent="Indisponibilidade registrada.";await loadEmployeeAgenda(user);}
  catch(error){console.error(error);err.textContent="Não foi possível registrar. Tente novamente.";}
 }
 async function loadEmployeeAgenda(user){
@@ -530,7 +530,7 @@ async function loadEmployeeAgenda(user){
   const today=new Date().toISOString().slice(0,10);
   const future=shifts.docs.map(d=>d.data()).filter(s=>(s.date||"")>=today).sort((a,b)=>a.date.localeCompare(b.date));
   shiftsTarget.innerHTML=future.length?future.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)}</b><small>${escapeHtml(s.start||"")} às ${escapeHtml(s.end||"")} ${s.role?"• "+escapeHtml(s.role):""}</small></div></article>`).join(""):'<p class="muted">Você ainda não possui escalas futuras.</p>';
-  const requests=unavailable.docs.map(d=>d.data()).sort((a,b)=>a.date.localeCompare(b.date));
+  const requests=unavailable.docs.map(d=>d.data()).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
   unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)}</b><small>${escapeHtml(u.reason||"Indisponibilidade informada")}</small></div></article>`).join(""):'<p class="muted">Nenhuma data informada.</p>';
  }catch(error){console.error(error);shiftsTarget.innerHTML='<p class="form-error">Não foi possível carregar sua agenda.</p>';}
 }
