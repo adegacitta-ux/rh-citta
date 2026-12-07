@@ -339,12 +339,14 @@ async function loadEmployeeAgenda(user){
 \nfunction pageTemplate(view){
  const pages={
   goals:["ACOMPANHAMENTO COLETIVO","Metas coletivas","Painel geral para toda a equipe acompanhar o objetivo do Città.",""],
-  availability:["ORGANIZAÇÃO DE ESCALAS","Disponibilidade","Dias em que os freelancers informaram que não podem trabalhar.","A sincronização com Google Agenda será implementada em uma etapa própria."],
+  availability:["ESCALA DA EQUIPE","Agenda de freelancers ativos","Organize os turnos dos freelancers aprovados e consulte as indisponibilidades informadas pela equipe.",""],
+  recruitment:["NOVOS CONTATOS","Agenda de captação","Organize pessoas em avaliação, contatos e etapas para futuras contratações.","Esta agenda será independente da equipe de freelancers já aprovada."],
   feedback:["ESCUTA DA EQUIPE","Sugestões e reclamações","Canal reservado para ideias, elogios, reclamações e problemas operacionais.","O formulário será conectado com regras de privacidade."],
   payroll:["FECHAMENTO MENSAL","Ponto e pagamentos","Importação XML, horas trabalhadas, remuneração e premiações.","A apuração será construída após validar um XML real do relógio."]
  };
  const p=pages[view]||pages.goals;
- return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">EM IMPLEMENTAÇÃO</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}: próxima entrega</b><p>${p[3]}</p></div></div>`;
+ if(view==="availability")return activeAgendaTemplate();
+ return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
 function employeesTemplate(){
  return `<div class="welcome-row"><div><div class="eyebrow">EQUIPE DO CITTÀ</div><h1>Funcionários</h1><p class="muted">Analise solicitações de cadastro e aprove os freelancers da equipe.</p></div><span class="demo-tag">CADASTRO E APROVAÇÃO</span></div><div class="panel"><div class="panel-heading"><div><div class="eyebrow">SOLICITAÇÕES</div><h2>Cadastros recebidos</h2></div><button class="btn btn-dark" id="reloadEmployees">Atualizar lista</button></div><div id="employeeList" class="employee-list"><p class="muted">Carregando cadastros...</p></div></div>`;
