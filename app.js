@@ -1,4 +1,11 @@
 import { auth, db } from "./firebase.js";
+
+// Google Calendar — agenda exclusiva do RH Città
+const GOOGLE_CALENDAR_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
+const GOOGLE_CALENDAR_ID = "ac50356cd90665aa4e6c514e28e22dc641a7909d268acaa10eeee732febcd7c0@group.calendar.google.com";
+const GOOGLE_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+let googleCalendarToken = null;
+let googleTokenClient = null;
 import {
   GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
@@ -282,6 +289,7 @@ function dateLabel(value){
 }
 function activeAgendaTemplate(){
  return `<div class="welcome-row"><div><div class="eyebrow">ESCALA DA EQUIPE</div><h1>Agenda de freelancers ativos</h1><p class="muted">Monte a escala e consulte as indisponibilidades informadas pelos colaboradores.</p></div><span class="demo-tag">EQUIPE APROVADA</span></div>
+ <div class="panel calendar-sync-panel"><div><div class="eyebrow">GOOGLE CALENDAR</div><h2>Sincronização da agenda</h2><p class="muted">Conecte a conta adegacitta@gmail.com para sincronizar as escalas com a agenda RH Città — Freelancers.</p></div><div class="calendar-sync-actions"><button class="btn btn-dark" id="connectGoogleCalendar" type="button">Conectar Google Calendar</button><button class="btn btn-outline" id="syncGoogleCalendar" type="button">Sincronizar agora</button></div><p class="calendar-sync-status" id="calendarSyncStatus" role="status">Ainda não conectado nesta sessão.</p></div>
  <div class="panel agenda-editor"><div class="eyebrow">NOVA ESCALA</div><h2>Adicionar freelancer à agenda</h2>
  <form id="shiftForm" class="goal-form"><div class="goal-fields">
  <div class="shift-employee-field"><span class="field-label">Escolha o freelancer</span><input type="hidden" id="shiftEmployee" name="shiftEmployee" required><div id="shiftEmployeeButtons" class="employee-choice-buttons"><p class="muted">Carregando equipe...</p></div></div>
@@ -293,6 +301,142 @@ function activeAgendaTemplate(){
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PROGRAMAÇÃO</div><h2>Escalas cadastradas</h2></div><button class="btn btn-dark" id="refreshAgenda">Atualizar</button></div><div id="shiftList"><p class="muted">Carregando escalas...</p></div></div>
  <div class="panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Indisponibilidades da equipe</h2><div id="unavailableList"><p class="muted">Carregando...</p></div></div>`;
 }
+
+function setCalendarSyncStatus(message,isError=false){
+ const el=document.getElementById("calendarSyncStatus");
+ if(el){el.textContent=message;el.classList.toggle("error",isError);}
+}
+function requestGoogleCalendarToken(){
+ return new Promise((resolve,reject)=>{
+  if(!window.google?.accounts?.oauth2){reject(new Error("A biblioteca de autenticação do Google não carregou. Atualize a página e tente novamente."));return;}
+  if(!googleTokenClient){
+   googleTokenClient=window.google.accounts.oauth2.initTokenClient({
+    client_id:GOOGLE_CALENDAR_CLIENT_ID,
+    scope:GOOGLE_CALENDAR_SCOPE,
+    callback:response=>{
+     if(response.error){googleCalendarToken=null;reject(new Error(response.error_description||response.error));return;}
+     googleCalendarToken=response.access_token;resolve(googleCalendarToken);
+    },
+    error_callback:error=>reject(new Error(error.message||"Não foi possível abrir a autorização do Google."))
+   });
+  }
+  googleTokenClient.requestAccessToken({prompt:googleCalendarToken?"":"consent"});
+ });
+}
+async function googleCalendarRequest(path,options={}){
+ if(!googleCalendarToken)throw new Error("Conecte sua conta Google antes de sincronizar.");
+ const response=await fetch("https://www.googleapis.com/calendar/v3"+path,{
+  ...options,headers:{"Authorization":"Bearer "+googleCalendarToken,"Content-Type":"application/json",...(options.headers||{})}
+ });
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok){
+  if(response.status===401)googleCalendarToken=null;
+  throw new Error(data.error?.message||("Erro na API do Google ("+response.status+")."));
+ }
+ return data;
+}
+function calendarEventPayload(shift,employeeName){
+ const description=[shift.role||"", "RH_CITTA_SHIFT_ID:"+shift.id].filter(Boolean).join("\n");
+ return {
+  summary:"Escala • "+employeeName,
+  description,
+  start:{dateTime:shift.date+"T"+shift.start+":00",timeZone:"America/Sao_Paulo"},
+  end:{dateTime:shift.date+"T"+shift.end+":00",timeZone:"America/Sao_Paulo"},
+  extendedProperties:{private:{rhShiftId:shift.id,rhSource:"rh-citta"}}
+ };
+}
+async function connectGoogleCalendar(){
+ const button=document.getElementById("connectGoogleCalendar");
+ if(button){button.disabled=true;button.textContent="Conectando...";}
+ try{
+  await requestGoogleCalendarToken();
+  setCalendarSyncStatus("Google conectado nesta sessão. Você já pode sincronizar.");
+  await runGoogleCalendarSync();
+ }catch(error){
+  console.error("RH Città — conexão Google Calendar:",error);
+  setCalendarSyncStatus("Não foi possível conectar: "+error.message,true);
+ }finally{if(button){button.disabled=false;button.textContent="Conectar Google Calendar";}}
+}
+async function syncGoogleCalendar(){
+ if(!googleCalendarToken){
+  try{await requestGoogleCalendarToken();}
+  catch(error){setCalendarSyncStatus("Autorização não concluída: "+error.message,true);return;}
+ }
+ await runGoogleCalendarSync();
+}
+async function runGoogleCalendarSync(){
+ const syncButton=document.getElementById("syncGoogleCalendar");
+ if(syncButton){syncButton.disabled=true;syncButton.textContent="Sincronizando...";}
+ setCalendarSyncStatus("Lendo escalas do RH e eventos do Google Calendar...");
+ try{
+  const [employeeSnap,shiftSnap]=await Promise.all([
+   getDocs(collection(db,"employees")),getDocs(collection(db,"shifts"))
+  ]);
+  const employees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.status==="active");
+  const employeeByName=new Map(employees.map(e=>[(e.fullName||"").trim().toLocaleLowerCase("pt-BR"),e]));
+  const employeeById=new Map(employees.map(e=>[e.id,e]));
+  const shifts=shiftSnap.docs.map(d=>({id:d.id,...d.data()}));
+  const eventsData=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events?maxResults=2500&showDeleted=true&singleEvents=true&orderBy=startTime");
+  const events=eventsData.items||[];
+  const eventByShift=new Map();
+  for(const event of events){
+   const shiftId=event.extendedProperties?.private?.rhShiftId;
+   if(shiftId)eventByShift.set(shiftId,event);
+  }
+  let created=0,updatedGoogle=0,updatedRh=0,imported=0;
+  for(const shift of shifts){
+   const event=eventByShift.get(shift.id);
+   if(shift.status==="cancelled")continue;
+   const employee=employeeById.get(shift.uid);
+   if(!employee||!shift.date||!shift.start||!shift.end)continue;
+   if(!event){
+    const createdEvent=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events",{method:"POST",body:JSON.stringify(calendarEventPayload(shift,employee.fullName||"Freelancer"))});
+    await updateDoc(doc(db,"shifts",shift.id),{googleEventId:createdEvent.id,googleCalendarId:GOOGLE_CALENDAR_ID});
+    created++;continue;
+   }
+   if(event.status==="cancelled"){
+    await updateDoc(doc(db,"shifts",shift.id),{status:"cancelled",updatedAt:serverTimestamp()});updatedRh++;continue;
+   }
+   const firestoreMillis=shift.updatedAt?.toMillis?.()||shift.createdAt?.toMillis?.()||0;
+   const googleMillis=Date.parse(event.updated||"")||0;
+   const googleStart=event.start?.dateTime?new Date(event.start.dateTime):null;
+   const googleEnd=event.end?.dateTime?new Date(event.end.dateTime):null;
+   if(googleMillis>firestoreMillis && googleStart && googleEnd){
+    const date=googleStart.toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"});
+    const start=googleStart.toLocaleTimeString("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});
+    const end=googleEnd.toLocaleTimeString("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});
+    await updateDoc(doc(db,"shifts",shift.id),{date,start,end,role:(event.description||"").split("\n")[0].replace("RH_CITTA_SHIFT_ID:"+shift.id,"").trim(),updatedAt:serverTimestamp(),googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID});
+    updatedRh++;
+   }else if(firestoreMillis>googleMillis){
+    await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events/"+encodeURIComponent(event.id),{method:"PATCH",body:JSON.stringify(calendarEventPayload(shift,employee.fullName||"Freelancer"))});
+    updatedGoogle++;
+   }
+  }
+  // Importa eventos criados diretamente no Google apenas quando o título identifica um freelancer ativo.
+  for(const event of events){
+   if(event.status==="cancelled"||event.extendedProperties?.private?.rhShiftId)continue;
+   const match=(event.summary||"").match(/^Escala\s*[•-]\s*(.+)$/i);
+   if(!match||!event.start?.dateTime||!event.end?.dateTime)continue;
+   const employee=employeeByName.get(match[1].trim().toLocaleLowerCase("pt-BR"));
+   if(!employee)continue;
+   const id="google_"+event.id;
+   const existing=await getDoc(doc(db,"shifts",id));
+   if(existing.exists())continue;
+   const startDate=new Date(event.start.dateTime),endDate=new Date(event.end.dateTime);
+   const date=startDate.toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"});
+   const start=startDate.toLocaleTimeString("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});
+   const end=endDate.toLocaleTimeString("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});
+   await setDoc(doc(db,"shifts",id),{uid:employee.id,date,start,end,role:(event.description||"").trim(),status:"scheduled",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid,syncSource:"google"});
+   imported++;
+  }
+  await loadActiveAgenda();
+  setCalendarSyncStatus("Sincronização concluída. "+created+" evento(s) criado(s) no Google, "+updatedGoogle+" atualizado(s) no Google, "+updatedRh+" atualização(ões) recebida(s) do Google e "+imported+" evento(s) importado(s).");
+ }catch(error){
+  console.error("RH Città — sincronização Google Calendar:",error);
+  setCalendarSyncStatus("Falha na sincronização: "+error.message,true);
+ }finally{if(syncButton){syncButton.disabled=false;syncButton.textContent="Sincronizar agora";}}
+}
+
 async function loadActiveAgenda(){
  const select=document.getElementById("shiftEmployee");const buttons=document.getElementById("shiftEmployeeButtons");if(!select||!buttons)return;
  try{
@@ -315,7 +459,7 @@ async function saveShift(event){
  const uid=document.getElementById("shiftEmployee").value,date=form.shiftDate.value,start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
  if(!uid||!date||!start||!end||end<=start){err.textContent="Escolha um freelancer e informe data e horários válidos. O término deve ser depois do início.";return;}
  button.disabled=true;button.textContent="Salvando...";
- try{const ref=doc(collection(db,"shifts"));await setDoc(ref,{uid,date,start,end,role,status:"scheduled",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();err.textContent="";await loadActiveAgenda();}
+ try{const ref=doc(collection(db,"shifts"));await setDoc(ref,{uid,date,start,end,role,status:"scheduled",createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();err.textContent="";await loadActiveAgenda();}
  catch(error){console.error(error);err.textContent="Não foi possível salvar a escala. Confira as regras do Firestore.";}
  finally{button.disabled=false;button.textContent="Adicionar à agenda";}
 }
@@ -587,7 +731,7 @@ function navigate(view){
   document.getElementById("goalForm").addEventListener("submit",saveGoal);
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   loadGoalForMonth();loadGoalHistory();
- }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;document.getElementById("shiftEmployee").value=choice.dataset.employeeId;document.querySelectorAll(".employee-choice").forEach(b=>b.classList.toggle("selected",b===choice));document.getElementById("shiftError").textContent="";});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);loadActiveAgenda();
+ }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;document.getElementById("shiftEmployee").value=choice.dataset.employeeId;document.querySelectorAll(".employee-choice").forEach(b=>b.classList.toggle("selected",b===choice));document.getElementById("shiftError").textContent="";});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else if(view==="payroll"){content.innerHTML=pageTemplate(view);bindPayroll();
  }else{content.innerHTML=pageTemplate(view);}
