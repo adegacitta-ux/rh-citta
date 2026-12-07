@@ -48,8 +48,13 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.status == 'active';
     }
 
-    // Metas coletivas: equipe aprovada pode consultar; somente administradores alteram.
+    // Valores financeiros completos: somente administradores podem consultar ou alterar.
     match /goals/{monthId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Resumo sem valores em reais: disponível para administradores e equipe aprovada.
+    match /goal_public/{monthId} {
       allow get, list: if isAdmin() || isActiveEmployee();
       allow create, update, delete: if isAdmin();
     }
