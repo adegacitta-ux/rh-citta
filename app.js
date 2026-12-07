@@ -46,7 +46,7 @@ let recaptcha=null;
 let confirmation=null;
 async function sendCode(event){
   event.preventDefault();
-  const phone=document.getElementById("phoneInput").value.trim().replace(/[\\s()-]/g,"");
+  const phone=document.getElementById("phoneInput").value.trim().replace(/[\s()-]/g,"");
   const message=document.getElementById("authMessage");
   const button=event.submitter;
   button.disabled=true;
