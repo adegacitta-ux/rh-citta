@@ -1,21 +1,121 @@
+import { auth, db } from "./firebase.js";
+import {
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
+  onAuthStateChanged,
+  signOut
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import {
+  doc, getDoc
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+
 const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Disponibilidade",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
+const shell=document.querySelector(".app-shell");
 const content=document.getElementById("appContent");
 const breadcrumb=document.getElementById("breadcrumbCurrent");
 const today=document.getElementById("todayLabel");
 today.textContent=new Intl.DateTimeFormat("pt-BR",{weekday:"short",day:"2-digit",month:"short"}).format(new Date());
+
+function renderLogin(message="Acesse com seu telefone para continuar.") {
+  shell.innerHTML = `
+    <main class="auth-screen">
+      <section class="auth-card">
+        <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
+        <div class="eyebrow">ACESSO SEGURO</div>
+        <h1>RH Città</h1>
+        <p class="muted" id="authMessage">${message}</p>
+        <form id="phoneForm">
+          <label for="phoneInput">Telefone com código do país</label>
+          <input id="phoneInput" type="tel" autocomplete="tel" placeholder="+55 19 99999-9999" required>
+          <button class="btn btn-dark auth-submit" type="submit">Enviar código por SMS</button>
+        </form>
+        <form id="codeForm" hidden>
+          <label for="codeInput">Código recebido por SMS</label>
+          <input id="codeInput" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required>
+          <button class="btn btn-dark auth-submit" type="submit">Confirmar e entrar</button>
+        </form>
+        <div id="recaptcha-container"></div>
+        <p class="auth-foot">Acesso exclusivo à equipe do Città. Novos usuários precisam de aprovação administrativa.</p>
+      </section>
+    </main>`;
+  document.getElementById("phoneForm").addEventListener("submit",sendCode);
+  document.getElementById("codeForm").addEventListener("submit",verifyCode);
+}
+
+let recaptcha=null;
+let confirmation=null;
+async function sendCode(event){
+  event.preventDefault();
+  const phone=document.getElementById("phoneInput").value.trim();
+  const message=document.getElementById("authMessage");
+  const button=event.submitter;
+  button.disabled=true;
+  try{
+    if(!recaptcha) recaptcha=new RecaptchaVerifier(auth,"recaptcha-container",{size:"normal"});
+    await recaptcha.render();
+    confirmation=await signInWithPhoneNumber(auth,phone,recaptcha);
+    document.getElementById("phoneForm").hidden=true;
+    document.getElementById("codeForm").hidden=false;
+    message.textContent="Enviamos um código. Digite-o para confirmar seu telefone.";
+  }catch(error){
+    message.textContent=authError(error);
+    if(recaptcha){try{await recaptcha.clear()}catch{} recaptcha=null;}
+  }finally{button.disabled=false;}
+}
+async function verifyCode(event){
+  event.preventDefault();
+  const code=document.getElementById("codeInput").value.trim();
+  const message=document.getElementById("authMessage");
+  const button=event.submitter;
+  button.disabled=true;
+  try{await confirmation.confirm(code);}
+  catch(error){message.textContent=authError(error);}
+  finally{button.disabled=false;}
+}
+function authError(error){
+  const map={
+    "auth/invalid-phone-number":"Confira o telefone e use o formato internacional, por exemplo +5519999999999.",
+    "auth/too-many-requests":"Muitas tentativas. Aguarde antes de solicitar outro SMS.",
+    "auth/quota-exceeded":"A cota diária de SMS do projeto foi atingida. Tente novamente amanhã.",
+    "auth/captcha-check-failed":"A validação de segurança falhou. Atualize a página e tente novamente."
+  };
+  return map[error.code]||"Não foi possível concluir o acesso. Confira os dados e tente novamente.";
+}
+function renderPending(uid){
+  shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">CADASTRO EM VERIFICAÇÃO</div><h1>Acesso ainda não liberado</h1><p class="muted">Seu telefone foi autenticado, mas esta conta ainda não recebeu autorização administrativa. Peça ao responsável pelo RH Città para aprovar seu acesso.</p><p class="uid-label">Identificador da conta (UID)</p><code class="uid-value">${uid}</code><button class="btn btn-dark auth-submit" id="logoutBtn">Sair</button></section></main>`;
+  document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
+}
+function renderAdmin(){
+  shell.innerHTML=`<aside class="sidebar" id="sidebar"><a class="brand" href="#" data-view="dashboard"><span class="brand-mark">C</span><span><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></span></a><div class="side-label">GESTÃO</div><nav class="main-nav" aria-label="Navegação principal"><button class="nav-item active" data-view="dashboard">◫　Visão geral</button><button class="nav-item" data-view="employees">♙　Funcionários</button><button class="nav-item" data-view="goals">◎　Metas coletivas</button><button class="nav-item" data-view="availability">▦　Disponibilidade</button><button class="nav-item" data-view="feedback">♡　Sugestões e reclamações</button><button class="nav-item" data-view="payroll">▤　Ponto e pagamentos</button></nav><div class="sidebar-bottom"><div class="side-label">SISTEMA</div><div class="security-note"><span class="lock-dot"></span><span><b>Administrador autenticado</b><small>Acesso autorizado pelo Firebase</small></span></div><button class="text-button" id="logoutBtn">Sair da conta</button><div class="sidebar-foot">RH Città • versão inicial</div></div></aside><main class="main-area"><header class="topbar"><button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button><div class="breadcrumb">Città <span>/</span> <b id="breadcrumbCurrent">Visão geral</b></div><div class="top-actions"><span class="today" id="todayLabel"></span><div class="avatar">RC</div></div></header><section class="content" id="appContent"></section><footer class="footer">CITTÀ BOTECO DE VINHOS • RH CITTÀ</footer></main><div class="mobile-overlay" id="mobileOverlay"></div>`;
+  const c=document.getElementById("appContent");
+  c.innerHTML=dashboardTemplate();
+  document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
+  document.addEventListener("click",handleNavigation);
+  document.getElementById("menuToggle").addEventListener("click",()=>{document.getElementById("sidebar").classList.add("open");document.getElementById("mobileOverlay").classList.add("show")});
+  document.getElementById("mobileOverlay").addEventListener("click",closeMenu);
+}
+function dashboardTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">PAINEL DE CONTROLE</div><h1>Visão geral</h1><p class="muted">Acompanhe as informações da equipe do Città.</p></div><span class="demo-tag">MÓDULOS EM IMPLEMENTAÇÃO</span></div><div class="notice"><span class="notice-icon">i</span><span><b>Acesso administrativo protegido.</b> A estrutura está conectada ao Firebase. Os módulos serão ativados por etapas.</span></div><div class="stats-grid"><article class="stat-card"><div class="stat-top"><span>Freelancers ativos</span><span>♙</span></div><strong>—</strong><small>Cadastros aprovados</small></article><article class="stat-card"><div class="stat-top"><span>Aniversariantes do mês</span><span>✳</span></div><strong>—</strong><small>Lembretes de aniversário</small></article><article class="stat-card"><div class="stat-top"><span>Meta coletiva</span><span>◎</span></div><strong>—</strong><small>Progresso mensal</small></article><article class="stat-card"><div class="stat-top"><span>Indisponibilidades</span><span>▦</span></div><strong>—</strong><small>Datas informadas</small></article></div><div class="dashboard-grid"><article class="panel"><div class="eyebrow">DESEMPENHO DO MÊS</div><h2>Meta coletiva</h2><div class="empty-state"><span class="empty-symbol">↗</span><b>Módulo em preparação</b><p>As metas coletivas serão configuradas na próxima etapa.</p></div></article><article class="panel"><div class="eyebrow">DATAS IMPORTANTES</div><h2>Próximos aniversários</h2><div class="empty-state"><span class="empty-symbol">✳</span><b>Cadastros ainda não conectados</b><p>Os aniversários aparecerão aqui após a ativação do cadastro.</p></div></article></div>`;}
 function pageTemplate(view){
  const pages={
- employees:{eyebrow:"EQUIPE DO CITTÀ",title:"Funcionários",desc:"Cadastros, funções, aniversários e situação dos freelancers.",body:`<div class="notice"><span class="notice-icon">i</span><span>O auto cadastro por link e a autenticação por telefone serão conectados ao Firebase na próxima etapa. Não use este protótipo para coletar dados reais.</span></div><div class="panel"><div class="panel-heading"><div><div class="eyebrow">CADASTRO DA EQUIPE</div><h2>Freelancers</h2></div><button class="btn btn-dark" id="demoRegister">Prévia do cadastro</button></div><div class="empty-state"><span class="empty-symbol">♙</span><b>Nenhum funcionário cadastrado</b><p>Quando o cadastro estiver conectado, os freelancers aparecerão nesta lista.</p></div></div>`},
- goals:{eyebrow:"ACOMPANHAMENTO COLETIVO",title:"Metas coletivas",desc:"Um painel geral para toda a equipe acompanhar o objetivo do Città.",body:`<div class="panel"><div class="eyebrow">META DO MÊS</div><h2>Configure o objetivo coletivo</h2><div class="empty-state"><span class="empty-symbol">◎</span><b>Nenhuma meta configurada</b><p>O administrador definirá o valor da meta e o faturamento realizado. O percentual será calculado automaticamente.</p></div></div>`},
- availability:{eyebrow:"ORGANIZAÇÃO DE ESCALAS",title:"Disponibilidade",desc:"Consulte os dias em que os freelancers informaram que não podem trabalhar.",body:`<div class="notice"><span class="notice-icon">i</span><span>A integração automática com o Google Agenda exige autorização OAuth e um serviço seguro no backend. Ainda não está ativa.</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">▦</span><b>Agenda de indisponibilidades</b><p>As datas informadas pelos freelancers aparecerão aqui e poderão ser sincronizadas com a sua Google Agenda.</p></div></div>`},
- feedback:{eyebrow:"ESCUTA DA EQUIPE",title:"Sugestões e reclamações",desc:"Canal reservado para ideias, elogios, reclamações e problemas operacionais.",body:`<div class="panel"><div class="empty-state"><span class="empty-symbol">♡</span><b>Nenhuma manifestação recebida</b><p>O formulário permitirá envio identificado ou anônimo. O anonimato real será garantido pelo desenho das permissões e dos registros no banco.</p></div></div>`},
- payroll:{eyebrow:"FECHAMENTO MENSAL",title:"Ponto e pagamentos",desc:"Importação do XML, apuração de horas, remuneração e premiações.",body:`<div class="notice"><span class="notice-icon">i</span><span>A apuração financeira ainda não está ativa. Precisaremos validar um XML real do relógio antes de automatizar cálculos ou liberar valores para pagamento.</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">▤</span><b>Nenhum arquivo importado</b><p>O sistema será preparado para conferir batidas, dias trabalhados, horas e valores por regra de remuneração.</p></div></div>`}
+ employees:["EQUIPE DO CITTÀ","Funcionários","Cadastros, funções, aniversários e situação dos freelancers.","O auto cadastro e a aprovação serão implementados nesta etapa."],
+ goals:["ACOMPANHAMENTO COLETIVO","Metas coletivas","Painel geral para toda a equipe acompanhar o objetivo do Città.","O cadastro de metas será ativado em seguida."],
+ availability:["ORGANIZAÇÃO DE ESCALAS","Disponibilidade","Dias em que os freelancers informaram que não podem trabalhar.","A sincronização com Google Agenda exige autorização adicional e será implementada em uma etapa própria."],
+ feedback:["ESCUTA DA EQUIPE","Sugestões e reclamações","Canal reservado para ideias, elogios, reclamações e problemas operacionais.","O formulário identificado ou anônimo será conectado com regras de privacidade."],
+ payroll:["FECHAMENTO MENSAL","Ponto e pagamentos","Importação XML, horas trabalhadas, remuneração e premiações.","A apuração será construída após validar um XML real do relógio."]
  };
  const p=pages[view]||pages.employees;
- return `<div class="welcome-row"><div><div class="eyebrow">${p.eyebrow}</div><h1>${p.title}</h1><p class="muted">${p.desc}</p></div><span class="demo-tag">AMBIENTE DE DEMONSTRAÇÃO</span></div>${p.body}`;
+ return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">EM IMPLEMENTAÇÃO</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}: próxima entrega</b><p>${p[3]}</p></div></div>`;
 }
-function navigate(view){if(!viewNames[view])return;content.innerHTML=pageTemplate(view);breadcrumb.textContent=viewNames[view];document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===view));closeMenu();window.scrollTo({top:0,behavior:"smooth"});}
-function closeMenu(){document.getElementById("sidebar").classList.remove("open");document.getElementById("mobileOverlay").classList.remove("show");}
-document.addEventListener("click",e=>{const target=e.target.closest("[data-view]");if(target){e.preventDefault();navigate(target.dataset.view)}});
-document.getElementById("menuToggle").addEventListener("click",()=>{document.getElementById("sidebar").classList.add("open");document.getElementById("mobileOverlay").classList.add("show")});
-document.getElementById("mobileOverlay").addEventListener("click",closeMenu);
+function navigate(view){if(!viewNames[view])return;document.getElementById("appContent").innerHTML=pageTemplate(view);document.getElementById("breadcrumbCurrent").textContent=viewNames[view];document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===view));closeMenu();window.scrollTo({top:0,behavior:"smooth"});}
+function handleNavigation(e){const t=e.target.closest("[data-view]");if(t){e.preventDefault();navigate(t.dataset.view);}}
+function closeMenu(){document.getElementById("sidebar")?.classList.remove("open");document.getElementById("mobileOverlay")?.classList.remove("show");}
+onAuthStateChanged(auth,async user=>{
+ if(!user){renderLogin();return;}
+ try{
+  const adminSnap=await getDoc(doc(db,"admins",user.uid));
+  if(adminSnap.exists()&&adminSnap.data().active===true){renderAdmin();}
+  else{renderPending(user.uid);}
+ }catch(error){
+  renderPending(user.uid);
+ }
+});
