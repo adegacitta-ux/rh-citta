@@ -179,20 +179,47 @@ function clockDuration(start,end){
  const a=start?.toMillis?.(),b=end?.toMillis?.();if(!a||!b||b<a)return "—";
  const mins=Math.floor((b-a)/60000);return Math.floor(mins/60)+"h "+String(mins%60).padStart(2,"0")+"min";
 }
+const CITTA_GPS={latitude:-22.5521749,longitude:-47.436919,radiusMeters:100,maxAccuracyMeters:50};
+function distanceBetweenMeters(lat1,lon1,lat2,lon2){
+ const rad=value=>value*Math.PI/180,earthRadius=6371000;
+ const dLat=rad(lat2-lat1),dLon=rad(lon2-lon1);
+ const a=Math.sin(dLat/2)**2+Math.cos(rad(lat1))*Math.cos(rad(lat2))*Math.sin(dLon/2)**2;
+ return 2*earthRadius*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function getClockLocation(){
+ return new Promise((resolve,reject)=>{
+  if(!navigator.geolocation){reject(new Error("Este aparelho ou navegador não disponibiliza localização. Ative o GPS e tente novamente."));return;}
+  navigator.geolocation.getCurrentPosition(position=>{
+   const {latitude,longitude,accuracy}=position.coords;
+   if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||!Number.isFinite(accuracy)){reject(new Error("Não foi possível obter uma localização válida. Tente novamente."));return;}
+   if(accuracy>CITTA_GPS.maxAccuracyMeters){reject(new Error("O GPS está impreciso (±"+Math.round(accuracy)+" m). Ative a localização precisa, aproxime-se de uma área aberta e tente novamente."));return;}
+   const distanceMeters=Math.round(distanceBetweenMeters(latitude,longitude,CITTA_GPS.latitude,CITTA_GPS.longitude));
+   if(distanceMeters>CITTA_GPS.radiusMeters){reject(new Error("Marcação bloqueada: você está a aproximadamente "+distanceMeters+" m do Città. O limite é de 100 m."));return;}
+   resolve({latitude,longitude,accuracyMeters:Math.round(accuracy),distanceMeters});
+  },error=>{
+   const messages={1:"Permita o acesso à localização nas configurações do navegador para registrar o ponto.",2:"Não foi possível determinar sua localização. Verifique o GPS e tente novamente.",3:"O GPS demorou para responder. Tente novamente."};
+   reject(new Error(messages[error.code]||"Falha ao consultar o GPS. Tente novamente."));
+  },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+ });
+}
 async function registerClockAction(employeeId,openEntryId){
  const error=document.getElementById("employeeClockError"),buttons=document.querySelectorAll("#employeeClockActions button");
  buttons.forEach(b=>b.disabled=true);if(error)error.textContent="";
  try{
+  if(error)error.textContent="Verificando sua localização...";
+  const location=await getClockLocation();
+  if(error)error.textContent="Localização confirmada. Registrando horário...";
   if(openEntryId){
    const ref=doc(db,"time_entries",openEntryId),snap=await getDoc(ref);
    if(!snap.exists()||snap.data().exitAt)throw new Error("Este registro já foi encerrado. Atualize a tela.");
-   await updateDoc(ref,{exitAt:serverTimestamp(),updatedAt:serverTimestamp()});
+   await updateDoc(ref,{exitAt:serverTimestamp(),exitLatitude:location.latitude,exitLongitude:location.longitude,exitAccuracy:location.accuracyMeters,exitDistanceMeters:location.distanceMeters,exitLocationCapturedAt:serverTimestamp(),updatedAt:serverTimestamp()});
   }else{
    const existing=await getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId)));
    if(existing.docs.some(d=>!d.data().exitAt))throw new Error("Já existe uma entrada em aberto. Atualize a tela.");
    const employee=await getDoc(doc(db,"employees",employeeId));
-   await setDoc(doc(collection(db,"time_entries")),{employeeId,uid:employeeId,employeeName:employee.exists()?(employee.data().fullName||""):"",entryAt:serverTimestamp(),exitAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"employee"});
+   await setDoc(doc(collection(db,"time_entries")),{employeeId,uid:employeeId,employeeName:employee.exists()?(employee.data().fullName||""):"",entryAt:serverTimestamp(),exitAt:null,entryLatitude:location.latitude,entryLongitude:location.longitude,entryAccuracy:location.accuracyMeters,entryDistanceMeters:location.distanceMeters,entryLocationCapturedAt:serverTimestamp(),createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"employee"});
   }
+  if(error)error.textContent="";
   await loadEmployeeClock(employeeId);
  }catch(err){console.error(err);if(error)error.textContent=err.message||"Não foi possível registrar. Tente novamente.";buttons.forEach(b=>b.disabled=false);}
 }
@@ -745,7 +772,11 @@ async function loadTimeClockAdmin(){
  try{
   const snap=await getDocs(collection(db,"time_entries"));
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.entryAt?.toMillis?.()||0)-(a.entryAt?.toMillis?.()||0));
-  target.innerHTML=rows.length?rows.map(e=>'<article class="clock-history-row"><div><b>'+escapeHtml(e.employeeName||"Freelancer")+' • '+clockDateLabel(e.entryAt)+'</b><small>Entrada '+clockTimeLabel(e.entryAt)+' • Saída '+(e.exitAt?clockTimeLabel(e.exitAt):"em aberto")+(e.corrected?' • Ajustado pelo RH':'')+'</small></div><div class="clock-admin-actions"><strong>'+(e.exitAt?clockDuration(e.entryAt,e.exitAt):"Em andamento")+'</strong>'+(e.exitAt?'':'<button class="btn btn-outline" type="button" data-close-clock="'+escapeHtml(e.id)+'">Encerrar registro</button>')+'</div></article>').join(""):'<p class="muted">Nenhum registro de ponto encontrado.</p>';
+  target.innerHTML=rows.length?rows.map(e=>{
+   const entryGps=Number.isFinite(e.entryLatitude)&&Number.isFinite(e.entryLongitude)?'<a href="https://www.google.com/maps?q='+e.entryLatitude+','+e.entryLongitude+'" target="_blank" rel="noopener">Entrada: '+e.entryDistanceMeters+' m do Città • precisão ±'+e.entryAccuracy+' m</a>':'Entrada sem GPS';
+   const exitGps=e.exitAt?(Number.isFinite(e.exitLatitude)&&Number.isFinite(e.exitLongitude)?'<a href="https://www.google.com/maps?q='+e.exitLatitude+','+e.exitLongitude+'" target="_blank" rel="noopener">Saída: '+e.exitDistanceMeters+' m do Città • precisão ±'+e.exitAccuracy+' m</a>':'Saída sem GPS'):'';
+   return '<article class="clock-history-row"><div><b>'+escapeHtml(e.employeeName||"Freelancer")+' • '+clockDateLabel(e.entryAt)+'</b><small>Entrada '+clockTimeLabel(e.entryAt)+' • Saída '+(e.exitAt?clockTimeLabel(e.exitAt):"em aberto")+(e.corrected?' • Ajustado pelo RH':'')+'</small><small class="clock-gps-details">'+entryGps+(exitGps?' • '+exitGps:'')+'</small></div><div class="clock-admin-actions"><strong>'+(e.exitAt?clockDuration(e.entryAt,e.exitAt):"Em andamento")+'</strong>'+(e.exitAt?'':'<button class="btn btn-outline" type="button" data-close-clock="'+escapeHtml(e.id)+'">Encerrar registro</button>')+'</div></article>';
+  }).join(""):'<p class="muted">Nenhum registro de ponto encontrado.</p>';
   target.querySelectorAll("[data-close-clock]").forEach(btn=>btn.addEventListener("click",async()=>{
    const reason=prompt("Informe o motivo para encerrar este registro aberto:");
    if(!reason||!reason.trim())return;
