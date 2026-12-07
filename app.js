@@ -915,6 +915,10 @@ function openEmployeeEditor(employeeId){
     <label>Aniversário (DD/MM)<input name="birthday" maxlength="5" placeholder="DD/MM" pattern="^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$" value="${escapeHtml(p.birthday||(p.birthDate? p.birthDate.slice(8,10)+"/"+p.birthDate.slice(5,7):""))}"></label>
     <label>Chave PIX<input name="pixKey" maxlength="120" value="${escapeHtml(p.pixKey||"")}"></label>
    </div>
+   <div class="employee-goal-access">
+    <label><input type="checkbox" name="goalsManualOverride" ${p.goalsManualOverride===true?"checked":""}> Liberar visualização das metas antes dos 6 meses</label>
+    <small>Após completar 6 meses da admissão, o acesso será automático, mesmo com esta opção desligada.</small>
+   </div>
    ${linked?'<p class="employee-edit-note">A conta Google deste colaborador já está vinculada. Para evitar perder o acesso, o e-mail fica bloqueado nesta edição.</p>':""}
    <p class="form-error" id="employeeEditError" role="alert"></p>
    <div class="employee-modal-actions"><button type="button" class="btn btn-outline" data-close-employee-edit>Cancelar</button><button type="submit" class="btn btn-dark" id="saveEmployeeChanges">Salvar alterações</button></div>
