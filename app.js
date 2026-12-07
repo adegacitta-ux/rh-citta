@@ -744,7 +744,7 @@ async function loadMonthlyPayrollSummary(){
  const target=document.getElementById("monthlyPayrollSummary"),monthInput=document.getElementById("payrollMonth");
  if(!target||!monthInput)return;
  const month=monthInput.value;
- if(!/^\\d{4}-\\d{2}$/.test(month)){target.innerHTML='<p class="muted">Selecione uma competência para visualizar o resumo.</p>';return;}
+  if(!/^\d{4}-\d{2}$/.test(month)){target.innerHTML='<p class="muted">Selecione uma competência para visualizar o resumo.</p>';return;}
  target.innerHTML='<p class="muted">Calculando fechamento...</p>';
  try{
   const [hoursSnap,serviceSnap]=await Promise.all([getDocs(collection(db,"payroll_entries")),getDocs(collection(db,"service_nights"))]);
