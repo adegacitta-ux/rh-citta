@@ -14,7 +14,7 @@ form.addEventListener("submit",async event=>{
     role:document.getElementById("candidateRole").value.trim(),
     experience:document.getElementById("candidateExperience").value.trim(),
     availability:document.getElementById("candidateAvailability").value.trim(),
-    contactDate:new Date().toLocaleDateString("en-CA"),
+    contactDate:(()=>{const now=new Date();return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`})(),
     stage:"new",
     notes:"",
     source:"public_link",
