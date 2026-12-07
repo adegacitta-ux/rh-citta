@@ -122,6 +122,11 @@ service cloud.firestore {
       allow read, create, update, delete: if isAdmin();
     }
 
+    // Fechamentos da taxa de serviço e parcelas individuais: somente RH.
+    match /service_nights/{nightId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+
     match /{document=**} {
       allow read, write: if isAdmin();
     }
