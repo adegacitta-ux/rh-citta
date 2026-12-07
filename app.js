@@ -374,110 +374,45 @@ async function syncGoogleCalendar(){
 async function runGoogleCalendarSync(){
  const syncButton=document.getElementById("syncGoogleCalendar");
  if(syncButton){syncButton.disabled=true;syncButton.textContent="Sincronizando...";}
- setCalendarSyncStatus("Lendo escalas do RH e eventos do Google Calendar...");
+ setCalendarSyncStatus("Consolidando a agenda diária da equipe...");
  try{
-  const [employeeSnap,shiftSnap,availabilitySnap]=await Promise.all([
-   getDocs(collection(db,"employees")),getDocs(collection(db,"shifts")),getDocs(collection(db,"availability"))
+  const [employeeSnap,shiftSnap,availabilitySnap,dailySnap]=await Promise.all([
+   getDocs(collection(db,"employees")),getDocs(collection(db,"shifts")),
+   getDocs(collection(db,"availability")),getDocs(collection(db,"calendar_daily_events"))
   ]);
   const employees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.status==="active");
-  const normalizeCalendarName=value=>(value||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/\\s+/g," ").trim().toLocaleLowerCase("pt-BR");
+  const normalizeCalendarName=value=>(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim().toLocaleLowerCase("pt-BR");
   const employeeByName=new Map(employees.map(e=>[normalizeCalendarName(e.fullName),e]));
   const employeeById=new Map(employees.map(e=>[e.id,e]));
   const shifts=shiftSnap.docs.map(d=>({id:d.id,...d.data()}));
   const availability=availabilitySnap.docs.map(d=>({id:d.id,...d.data()}));
+  const dailyDocs=new Map(dailySnap.docs.map(d=>[d.id,{id:d.id,...d.data()}]));
   const eventsData=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events?maxResults=2500&showDeleted=true&singleEvents=true&orderBy=startTime");
   const events=eventsData.items||[];
-  const eventByShift=new Map();
+  let imported=0,skipped=0,createdDaily=0,updatedDaily=0,deletedLegacy=0;
+  // Continua aceitando eventos individuais criados manualmente no Google e os importa uma única vez.
   for(const event of events){
-   const shiftId=event.extendedProperties?.private?.rhShiftId;
-   if(shiftId)eventByShift.set(shiftId,event);
-  }
-  let created=0,updatedGoogle=0,updatedRh=0,imported=0;
-  let availabilityCreated=0,availabilityUpdatedGoogle=0,availabilityUpdatedRh=0,availabilitySkipped=0;
-  for(const item of availability){
-   if(item.status==="cancelled"||!item.date)continue;
-   const employee=employeeById.get(item.uid);
-   if(!employee){availabilitySkipped++;continue;}
-   const event=events.find(e=>e.extendedProperties?.private?.rhAvailabilityId===item.id)||events.find(e=>e.id===item.googleEventId);
-   // Gera a data final em ISO sem depender da localidade do navegador.
-   const [year,month,day]=item.date.split("-").map(Number);
-   const endDate=new Date(Date.UTC(year,month-1,day+1)).toISOString().slice(0,10);
-   const payload={
-    summary:"Indisponível • "+(employee.fullName||"Freelancer"),
-    description:[item.reason||"Indisponibilidade informada pelo freelancer","RH_CITTA_AVAILABILITY_ID:"+item.id].filter(Boolean).join("\n"),
-    start:{date:item.date},end:{date:endDate},
-    extendedProperties:{private:{rhAvailabilityId:item.id,rhSource:"rh-citta",rhType:"availability"}}
-   };
-   if(!event){
-    const createdEvent=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events",{method:"POST",body:JSON.stringify(payload)});
-    await updateDoc(doc(db,"availability",item.id),{googleEventId:createdEvent.id,googleCalendarId:GOOGLE_CALENDAR_ID});
-    availabilityCreated++;
-    continue;
-   }
-   if(event.status==="cancelled"){
-    await updateDoc(doc(db,"availability",item.id),{status:"cancelled",updatedAt:serverTimestamp()});
-    availabilityUpdatedRh++;
-    continue;
-   }
-   const firestoreMillis=item.updatedAt?.toMillis?.()||item.createdAt?.toMillis?.()||0;
-   const googleMillis=Date.parse(event.updated||"")||0;
-   if(googleMillis>firestoreMillis&&event.start?.date){
-    await updateDoc(doc(db,"availability",item.id),{date:event.start.date,reason:(event.description||"").split("\n")[0].replace("RH_CITTA_AVAILABILITY_ID:"+item.id,"").trim(),updatedAt:serverTimestamp(),googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID});
-    availabilityUpdatedRh++;
-   }else if(firestoreMillis>googleMillis){
-    await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events/"+encodeURIComponent(event.id),{method:"PATCH",body:JSON.stringify(payload)});
-    availabilityUpdatedGoogle++;
-   }
-  }
-  for(const shift of shifts){
-   const event=eventByShift.get(shift.id)||events.find(item=>item.id===shift.googleEventId);
-   if(shift.status==="cancelled")continue;
-   const employee=employeeById.get(shift.uid);
-   if(!employee||!shift.date||!shift.start||!shift.end)continue;
-   if(!event){
-    const createdEvent=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events",{method:"POST",body:JSON.stringify(calendarEventPayload(shift,employee.fullName||"Freelancer"))});
-    await updateDoc(doc(db,"shifts",shift.id),{googleEventId:createdEvent.id,googleCalendarId:GOOGLE_CALENDAR_ID});
-    created++;continue;
-   }
-   if(event.status==="cancelled"){
-    await updateDoc(doc(db,"shifts",shift.id),{status:"cancelled",updatedAt:serverTimestamp()});updatedRh++;continue;
-   }
-   const firestoreMillis=shift.updatedAt?.toMillis?.()||shift.createdAt?.toMillis?.()||0;
-   const googleMillis=Date.parse(event.updated||"")||0;
-   const googleStart=event.start?.dateTime?new Date(event.start.dateTime):null;
-   const googleEnd=event.end?.dateTime?new Date(event.end.dateTime):null;
-   if(googleMillis>firestoreMillis && googleStart && googleEnd){
-    const date=googleStart.toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"});
-    const start=googleStart.toLocaleTimeString("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});
-    const end=googleEnd.toLocaleTimeString("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});
-    await updateDoc(doc(db,"shifts",shift.id),{date,start,end,role:(event.description||"").split("\n")[0].replace("RH_CITTA_SHIFT_ID:"+shift.id,"").trim(),updatedAt:serverTimestamp(),googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID});
-    updatedRh++;
-   }else if(firestoreMillis>googleMillis){
-    await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events/"+encodeURIComponent(event.id),{method:"PATCH",body:JSON.stringify(calendarEventPayload(shift,employee.fullName||"Freelancer"))});
-    updatedGoogle++;
-   }
-  }
-  // Importa eventos criados diretamente no Google: escalas e indisponibilidades.
-  for(const event of events){
-   if(event.status==="cancelled"||event.extendedProperties?.private?.rhShiftId||event.extendedProperties?.private?.rhAvailabilityId)continue;
+   if(event.status==="cancelled"||event.extendedProperties?.private?.rhShiftId||
+      event.extendedProperties?.private?.rhAvailabilityId||event.extendedProperties?.private?.rhDailyAgendaDate)continue;
    const unavailableMatch=(event.summary||"").match(/^Indisponível\s*[•-]\s*(.+)$/i);
    if(unavailableMatch&&event.start?.date){
     const employee=employeeByName.get(normalizeCalendarName(unavailableMatch[1]));
     if(employee){
-     const date=event.start.date;
-     const id=employee.id+"_"+date;
+     const date=event.start.date,id=employee.id+"_"+date;
      const existing=await getDoc(doc(db,"availability",id));
      if(!existing.exists()){
-      await setDoc(doc(db,"availability",id),{uid:employee.id,date,reason:(event.description||"").trim(),status:"reported",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),syncSource:"google"});
+      const reason=(event.description||"").trim();
+      await setDoc(doc(db,"availability",id),{uid:employee.id,date,reason,status:"reported",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),syncSource:"google"});
+      availability.push({id,uid:employee.id,date,reason,status:"reported",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID});
       imported++;
      }
-    }
+    }else skipped++;
     continue;
    }
    const match=(event.summary||"").match(/^Escala\s*[•-]\s*(.+)$/i);
    if(!match||!event.start?.dateTime||!event.end?.dateTime)continue;
    const employee=employeeByName.get(normalizeCalendarName(match[1]));
-   if(!employee)continue;
+   if(!employee){skipped++;continue;}
    const id="google_"+event.id;
    const existing=await getDoc(doc(db,"shifts",id));
    if(existing.exists())continue;
@@ -485,11 +420,82 @@ async function runGoogleCalendarSync(){
    const date=startDate.toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"});
    const start=startDate.toLocaleTimeString("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});
    const end=endDate.toLocaleTimeString("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});
-   await setDoc(doc(db,"shifts",id),{uid:employee.id,date,start,end,role:(event.description||"").trim(),status:"scheduled",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid,syncSource:"google"});
+   const role=(event.description||"").trim();
+   await setDoc(doc(db,"shifts",id),{uid:employee.id,date,start,end,role,status:"scheduled",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid,syncSource:"google"});
+   shifts.push({id,uid:employee.id,date,start,end,role,status:"scheduled",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID,syncSource:"google"});
    imported++;
   }
+  // Agrupa escalas e indisponibilidades em um único evento de dia inteiro por data.
+  const grouped=new Map();
+  const addLine=(date,type,line)=>{
+   if(!date)return;
+   if(!grouped.has(date))grouped.set(date,{shifts:[],availability:[]});
+   grouped.get(date)[type].push(line);
+  };
+  for(const shift of shifts){
+   if(shift.status==="cancelled"||!shift.date)continue;
+   const employee=employeeById.get(shift.uid);
+   if(!employee||!shift.start||!shift.end)continue;
+   addLine(shift.date,"shifts",{name:employee.fullName||"Freelancer",start:shift.start,end:shift.end,role:shift.role||""});
+  }
+  for(const item of availability){
+   if(item.status==="cancelled"||!item.date)continue;
+   const employee=employeeById.get(item.uid);
+   if(!employee){skipped++;continue;}
+   addLine(item.date,"availability",{name:employee.fullName||"Freelancer",reason:item.reason||""});
+  }
+  const activeDates=new Set(grouped.keys());
+  for(const [date,data] of grouped){
+   data.shifts.sort((a,b)=>a.start.localeCompare(b.start)||a.name.localeCompare(b.name));
+   data.availability.sort((a,b)=>a.name.localeCompare(b.name));
+   const lines=["EQUIPE CITTA — "+date,"","ESCALAS"];
+   if(data.shifts.length){
+    for(const item of data.shifts)lines.push("• "+item.name+" — "+item.start+" às "+item.end+(item.role?" — "+item.role:""));
+   }else lines.push("Nenhuma escala cadastrada.");
+   lines.push("","INDISPONIBILIDADES");
+   if(data.availability.length){
+    for(const item of data.availability)lines.push("• "+item.name+(item.reason?" — "+item.reason:""));
+   }else lines.push("Nenhuma indisponibilidade informada.");
+   lines.push("","RH_CITTA_DAILY_AGENDA:"+date);
+   const summary="Equipe Città • "+data.shifts.length+" escalado(s) • "+data.availability.length+" indisponível(is)";
+   const [year,month,day]=date.split("-").map(Number);
+   const nextDay=new Date(Date.UTC(year,month-1,day+1)).toISOString().slice(0,10);
+   const payload={summary,description:lines.join("\n"),start:{date},end:{date:nextDay},extendedProperties:{private:{rhDailyAgendaDate:date,rhSource:"rh-citta",rhType:"daily-agenda"}}};
+   const saved=dailyDocs.get(date);
+   const event=events.find(e=>e.extendedProperties?.private?.rhDailyAgendaDate===date)||
+      (saved?.googleEventId?events.find(e=>e.id===saved.googleEventId):null);
+   let result;
+   if(event&&event.status!=="cancelled"){
+    result=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events/"+encodeURIComponent(event.id),{method:"PATCH",body:JSON.stringify(payload)});
+    updatedDaily++;
+   }else{
+    result=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events",{method:"POST",body:JSON.stringify(payload)});
+    createdDaily++;
+   }
+   await setDoc(doc(db,"calendar_daily_events",date),{date,googleEventId:result.id,googleCalendarId:GOOGLE_CALENDAR_ID,updatedAt:serverTimestamp(),shiftCount:data.shifts.length,availabilityCount:data.availability.length});
+  }
+  // Remove os antigos eventos individuais criados pelo RH para não duplicar a visão consolidada.
+  for(const event of events){
+   if(event.status==="cancelled"||event.extendedProperties?.private?.rhDailyAgendaDate)continue;
+   const privateData=event.extendedProperties?.private||{};
+   const shiftId=privateData.rhShiftId,availabilityId=privateData.rhAvailabilityId;
+   if(!shiftId&&!availabilityId)continue;
+   await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events/"+encodeURIComponent(event.id),{method:"DELETE"});
+   if(shiftId)await updateDoc(doc(db,"shifts",shiftId),{googleEventId:null,googleCalendarId:null});
+   if(availabilityId)await updateDoc(doc(db,"availability",availabilityId),{googleEventId:null,googleCalendarId:null});
+   deletedLegacy++;
+  }
+  // Apaga eventos diários antigos quando o último registro daquele dia foi cancelado/removido.
+  for(const [date,saved] of dailyDocs){
+   if(activeDates.has(date))continue;
+   const event=events.find(e=>e.id===saved.googleEventId);
+   if(event&&event.status!=="cancelled"){
+    await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events/"+encodeURIComponent(event.id),{method:"DELETE"});
+   }
+   await deleteDoc(doc(db,"calendar_daily_events",date));
+  }
   await loadActiveAgenda();
-  setCalendarSyncStatus("Sincronização concluída. Escalas: "+created+" criadas no Google, "+updatedGoogle+" atualizadas no Google e "+updatedRh+" recebidas do Google. Indisponibilidades: "+availabilityCreated+" criadas no Google, "+availabilityUpdatedGoogle+" atualizadas no Google e "+availabilityUpdatedRh+" recebidas do Google. Não sincronizadas por freelancer inativo ou não localizado: "+availabilitySkipped+". Importações: "+imported+".");
+  setCalendarSyncStatus("Sincronização concluída. Eventos diários: "+createdDaily+" criados e "+updatedDaily+" atualizados no Google. Importações do Google para o RH: "+imported+". Eventos individuais antigos removidos: "+deletedLegacy+". Registros sem freelancer ativo correspondente: "+skipped+".");
  }catch(error){
   console.error("RH Città — sincronização Google Calendar:",error);
   setCalendarSyncStatus("Falha na sincronização: "+error.message,true);
