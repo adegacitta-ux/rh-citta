@@ -113,6 +113,7 @@ function authError(error){
     "auth/quota-exceeded":"A cota diária de SMS do projeto foi atingida. Tente novamente amanhã.",
     "auth/captcha-check-failed":"O Firebase recusou a validação reCAPTCHA. Atualize a página e tente novamente.",
     "auth/unauthorized-domain":"Este domínio não está autorizado no Firebase Authentication. Confira adegacitta-ux.github.io em Domínios autorizados.",
+    "auth/billing-not-enabled":"O envio de SMS exige o plano Blaze (faturamento) ativado no projeto Firebase. Ative o faturamento ou use números de teste cadastrados no Firebase Authentication.",
     "auth/operation-not-allowed":"O provedor Telefone não está ativado no Firebase Authentication.",
     "auth/missing-phone-number":"Informe o celular com DDD.",
     "auth/invalid-app-credential":"A credencial reCAPTCHA não foi aceita. Verifique o domínio autorizado e tente sem extensões que bloqueiam scripts.",
