@@ -46,7 +46,9 @@ let recaptcha=null;
 let confirmation=null;
 async function sendCode(event){
   event.preventDefault();
-  const phone=document.getElementById("phoneInput").value.trim().replace(/[\s()-]/g,"");
+  let phone=document.getElementById("phoneInput").value.trim().replace(/[\s()-]/g,"");
+  // Aceita números colados sem o sinal +, desde que já tragam o código do país.
+  if(/^\d{10,15}$/.test(phone)) phone="+"+phone;
   const message=document.getElementById("authMessage");
   const button=event.submitter;
   button.disabled=true;
