@@ -125,7 +125,9 @@ function renderEmployeeHome(user,profile){
       <button class="btn btn-dark auth-submit" id="logoutBtn">Sair da conta</button>
     </section></main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
-  loadEmployeeGoalSummary(user);\n  loadEmployeeAgenda(user);\n  document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user));
+  loadEmployeeGoalSummary(user);
+  loadEmployeeAgenda(user);
+  document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user));
 }
 function renderError(user){
   shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">FALHA DE CONEXÃO</div><h1>Não foi possível verificar o acesso</h1><p class="muted">Houve um problema ao consultar a autorização da sua conta. Verifique a internet e tente novamente. Isso não significa que seu acesso foi removido.</p><button class="btn btn-dark auth-submit" id="retryBtn">Tentar novamente</button><button class="text-button" id="logoutBtn">Sair</button></section></main>`;
@@ -157,7 +159,8 @@ function renderAdmin(){
         <button class="nav-item active" data-view="dashboard">◫　Visão geral</button>
         <button class="nav-item" data-view="employees">♙　Funcionários</button>
         <button class="nav-item" data-view="goals">◎　Metas coletivas</button>
-        <button class="nav-item" data-view="availability">▦　Agenda de freelancers ativos</button>\n        <button class="nav-item" data-view="recruitment">♧　Agenda de captação</button>
+        <button class="nav-item" data-view="availability">▦　Agenda de freelancers ativos</button>
+        <button class="nav-item" data-view="recruitment">♧　Agenda de captação</button>
         <button class="nav-item" data-view="feedback">♡　Sugestões e reclamações</button>
         <button class="nav-item" data-view="payroll">▤　Ponto e pagamentos</button>
       </nav>
@@ -336,7 +339,8 @@ async function loadEmployeeAgenda(user){
   unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)}</b><small>${escapeHtml(u.reason||"Indisponibilidade informada")}</small></div></article>`).join(""):'<p class="muted">Nenhuma data informada.</p>';
  }catch(error){console.error(error);shiftsTarget.innerHTML='<p class="form-error">Não foi possível carregar sua agenda.</p>';}
 }
-\nfunction pageTemplate(view){
+
+function pageTemplate(view){
  const pages={
   goals:["ACOMPANHAMENTO COLETIVO","Metas coletivas","Painel geral para toda a equipe acompanhar o objetivo do Città.",""],
   availability:["ESCALA DA EQUIPE","Agenda de freelancers ativos","Organize os turnos dos freelancers aprovados e consulte as indisponibilidades informadas pela equipe.",""],
@@ -396,7 +400,8 @@ function navigate(view){
   document.getElementById("goalForm").addEventListener("submit",saveGoal);
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   loadGoalForMonth();loadGoalHistory();
- }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);loadActiveAgenda();\n }else{content.innerHTML=pageTemplate(view);}
+ }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);loadActiveAgenda();
+ }else{content.innerHTML=pageTemplate(view);}
 }
 function handleNavigation(event){const target=event.target.closest("[data-view]");if(target){event.preventDefault();navigate(target.dataset.view);}}
 function closeMenu(){document.getElementById("sidebar")?.classList.remove("open");document.getElementById("mobileOverlay")?.classList.remove("show");}
