@@ -3,10 +3,10 @@ import {
   GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, writeBatch, serverTimestamp
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, writeBatch, serverTimestamp, query, where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Disponibilidade",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
+const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Agenda de freelancers ativos",recruitment:"Agenda de captação",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
 const shell=document.querySelector(".app-shell");
 let currentAdmin=false;
 
@@ -113,11 +113,19 @@ function renderEmployeeHome(user,profile){
       <div class="eyebrow">ACESSO LIBERADO</div><h1>Bem-vindo(a), ${escapeHtml(profile.fullName||user.displayName||"")}</h1>
       <p class="muted">Seu cadastro foi aprovado. Os módulos destinados à equipe serão disponibilizados neste painel conforme forem ativados.</p>
       <div class="status-panel approved"><span class="status-dot"></span><div><b>Cadastro aprovado</b><small>Você já faz parte da equipe cadastrada do Città.</small></div></div>
+      <div class="panel employee-agenda-panel" id="employeeAgendaPanel">
+        <div class="eyebrow">MINHA AGENDA</div><h2>Disponibilidade e escalas</h2>
+        <form id="unavailableForm" class="goal-form">
+          <div class="goal-fields"><label>Dia em que não posso trabalhar<input id="unavailableDate" type="date" required min="2026-12-07"></label><label>Motivo (opcional)<input id="unavailableReason" maxlength="120" placeholder="Ex.: compromisso pessoal"></label><div><button class="btn btn-dark" type="submit">Informar indisponibilidade</button></div></div>
+          <p class="form-error" id="unavailableError" role="alert"></p>
+        </form>
+        <div class="agenda-columns"><div><h3>Minhas próximas escalas</h3><div id="myShifts"><p class="muted">Carregando...</p></div></div><div><h3>Indisponibilidades informadas</h3><div id="myUnavailable"><p class="muted">Carregando...</p></div></div></div>
+      </div>
       <div class="panel employee-goal-panel" id="employeeGoalSummary"><div class="eyebrow">META COLETIVA DO MÊS</div><h2>Carregando meta...</h2><p class="muted">As informações da meta coletiva serão exibidas aqui.</p></div>
       <button class="btn btn-dark auth-submit" id="logoutBtn">Sair da conta</button>
     </section></main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
-  loadEmployeeGoalSummary(user);
+  loadEmployeeGoalSummary(user);\n  loadEmployeeAgenda(user);\n  document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user));
 }
 function renderError(user){
   shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">FALHA DE CONEXÃO</div><h1>Não foi possível verificar o acesso</h1><p class="muted">Houve um problema ao consultar a autorização da sua conta. Verifique a internet e tente novamente. Isso não significa que seu acesso foi removido.</p><button class="btn btn-dark auth-submit" id="retryBtn">Tentar novamente</button><button class="text-button" id="logoutBtn">Sair</button></section></main>`;
@@ -149,7 +157,7 @@ function renderAdmin(){
         <button class="nav-item active" data-view="dashboard">◫　Visão geral</button>
         <button class="nav-item" data-view="employees">♙　Funcionários</button>
         <button class="nav-item" data-view="goals">◎　Metas coletivas</button>
-        <button class="nav-item" data-view="availability">▦　Disponibilidade</button>
+        <button class="nav-item" data-view="availability">▦　Agenda de freelancers ativos</button>\n        <button class="nav-item" data-view="recruitment">♧　Agenda de captação</button>
         <button class="nav-item" data-view="feedback">♡　Sugestões e reclamações</button>
         <button class="nav-item" data-view="payroll">▤　Ponto e pagamentos</button>
       </nav>
@@ -264,7 +272,71 @@ async function loadEmployeeGoalSummary(user){
     target.innerHTML='<div class="eyebrow">META COLETIVA DO MÊS</div><p class="muted">Não foi possível carregar a meta agora.</p>';
   }
 }
-function pageTemplate(view){
+
+function dateLabel(value){
+  if(!value)return "—";
+  return new Date(value+"T12:00:00").toLocaleDateString("pt-BR");
+}
+function activeAgendaTemplate(){
+ return `<div class="welcome-row"><div><div class="eyebrow">ESCALA DA EQUIPE</div><h1>Agenda de freelancers ativos</h1><p class="muted">Monte a escala e consulte as indisponibilidades informadas pelos colaboradores.</p></div><span class="demo-tag">EQUIPE APROVADA</span></div>
+ <div class="panel agenda-editor"><div class="eyebrow">NOVA ESCALA</div><h2>Adicionar freelancer à agenda</h2>
+ <form id="shiftForm" class="goal-form"><div class="goal-fields">
+ <label>Freelancer<select id="shiftEmployee" required><option value="">Carregando equipe...</option></select></label>
+ <label>Data<input id="shiftDate" type="date" required></label>
+ <label>Horário de início<input id="shiftStart" type="time" required></label>
+ <label>Horário de término<input id="shiftEnd" type="time" required></label>
+ <label>Função / observação<input id="shiftRole" maxlength="100" placeholder="Ex.: salão, cozinha, bar"></label>
+ </div><p class="form-error" id="shiftError" role="alert"></p><button class="btn btn-dark" id="saveShiftBtn" type="submit">Adicionar à agenda</button></form></div>
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PROGRAMAÇÃO</div><h2>Escalas cadastradas</h2></div><button class="btn btn-dark" id="refreshAgenda">Atualizar</button></div><div id="shiftList"><p class="muted">Carregando escalas...</p></div></div>
+ <div class="panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Indisponibilidades da equipe</h2><div id="unavailableList"><p class="muted">Carregando...</p></div></div>`;
+}
+async function loadActiveAgenda(){
+ const select=document.getElementById("shiftEmployee");if(!select)return;
+ try{
+  const [employees,shifts,unavailable]=await Promise.all([
+   getDocs(collection(db,"employees")),getDocs(collection(db,"shifts")),getDocs(collection(db,"availability"))
+  ]);
+  const active=employees.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
+  select.innerHTML='<option value="">Selecione um freelancer</option>'+active.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(e.fullName||e.email||e.id)}</option>`).join("");
+  const shiftRows=shifts.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+  const names=Object.fromEntries(active.map(e=>[e.id,e.fullName||e.email||"Freelancer"]));
+  const list=document.getElementById("shiftList");
+  list.innerHTML=shiftRows.length?shiftRows.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)} • ${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(s.start||"")} às ${escapeHtml(s.end||"")} ${s.role?"• "+escapeHtml(s.role):""}</small></div><span class="agenda-tag">Escalado</span></article>`).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
+  const unavailableList=document.getElementById("unavailableList");
+  const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+  unavailableList.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)} • ${escapeHtml(names[u.uid]||"Freelancer")}</b><small>${escapeHtml(u.reason||"Sem observação")}</small></div><span class="agenda-tag unavailable-tag">Indisponível</span></article>`).join(""):'<p class="muted">Nenhuma indisponibilidade informada.</p>';
+ }catch(error){console.error("Erro ao carregar agenda:",error);document.getElementById("shiftList").innerHTML='<p class="form-error">Não foi possível carregar a agenda. Confira as regras do Firestore.</p>';}
+}
+async function saveShift(event){
+ event.preventDefault();const form=event.currentTarget,button=document.getElementById("saveShiftBtn"),err=document.getElementById("shiftError");
+ const uid=form.shiftEmployee.value,date=form.shiftDate.value,start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
+ if(!uid||!date||!start||!end||end<=start){err.textContent="Selecione o freelancer, a data e horários válidos. O término deve ser depois do início.";return;}
+ button.disabled=true;button.textContent="Salvando...";
+ try{const ref=doc(collection(db,"shifts"));await setDoc(ref,{uid,date,start,end,role,status:"scheduled",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();err.textContent="";await loadActiveAgenda();}
+ catch(error){console.error(error);err.textContent="Não foi possível salvar a escala. Confira as regras do Firestore.";}
+ finally{button.disabled=false;button.textContent="Adicionar à agenda";}
+}
+async function submitUnavailable(event,user){
+ event.preventDefault();const form=event.currentTarget,err=document.getElementById("unavailableError"),date=form.unavailableDate.value,reason=form.unavailableReason.value.trim();
+ if(!date){err.textContent="Informe a data.";return;}
+ try{const id=user.uid+"_"+date;await setDoc(doc(db,"availability",id),{uid:user.uid,date,reason,status:"reported",createdAt:serverTimestamp()});form.reset();err.textContent="Indisponibilidade registrada.";await loadEmployeeAgenda(user);}
+ catch(error){console.error(error);err.textContent="Não foi possível registrar. Tente novamente.";}
+}
+async function loadEmployeeAgenda(user){
+ const shiftsTarget=document.getElementById("myShifts"),unavailableTarget=document.getElementById("myUnavailable");if(!shiftsTarget||!unavailableTarget)return;
+ try{
+  const [shifts,unavailable]=await Promise.all([
+   getDocs(query(collection(db,"shifts"),where("uid","==",user.uid))),
+   getDocs(query(collection(db,"availability"),where("uid","==",user.uid)))
+  ]);
+  const today=new Date().toISOString().slice(0,10);
+  const future=shifts.docs.map(d=>d.data()).filter(s=>(s.date||"")>=today).sort((a,b)=>a.date.localeCompare(b.date));
+  shiftsTarget.innerHTML=future.length?future.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)}</b><small>${escapeHtml(s.start||"")} às ${escapeHtml(s.end||"")} ${s.role?"• "+escapeHtml(s.role):""}</small></div></article>`).join(""):'<p class="muted">Você ainda não possui escalas futuras.</p>';
+  const requests=unavailable.docs.map(d=>d.data()).sort((a,b)=>a.date.localeCompare(b.date));
+  unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)}</b><small>${escapeHtml(u.reason||"Indisponibilidade informada")}</small></div></article>`).join(""):'<p class="muted">Nenhuma data informada.</p>';
+ }catch(error){console.error(error);shiftsTarget.innerHTML='<p class="form-error">Não foi possível carregar sua agenda.</p>';}
+}
+\nfunction pageTemplate(view){
  const pages={
   goals:["ACOMPANHAMENTO COLETIVO","Metas coletivas","Painel geral para toda a equipe acompanhar o objetivo do Città.",""],
   availability:["ORGANIZAÇÃO DE ESCALAS","Disponibilidade","Dias em que os freelancers informaram que não podem trabalhar.","A sincronização com Google Agenda será implementada em uma etapa própria."],
@@ -322,7 +394,7 @@ function navigate(view){
   document.getElementById("goalForm").addEventListener("submit",saveGoal);
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   loadGoalForMonth();loadGoalHistory();
- }else{content.innerHTML=pageTemplate(view);}
+ }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);loadActiveAgenda();\n }else{content.innerHTML=pageTemplate(view);}
 }
 function handleNavigation(event){const target=event.target.closest("[data-view]");if(target){event.preventDefault();navigate(target.dataset.view);}}
 function closeMenu(){document.getElementById("sidebar")?.classList.remove("open");document.getElementById("mobileOverlay")?.classList.remove("show");}
