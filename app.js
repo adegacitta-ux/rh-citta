@@ -113,9 +113,11 @@ function renderEmployeeHome(user,profile){
       <div class="eyebrow">ACESSO LIBERADO</div><h1>Bem-vindo(a), ${escapeHtml(profile.fullName||user.displayName||"")}</h1>
       <p class="muted">Seu cadastro foi aprovado. Os módulos destinados à equipe serão disponibilizados neste painel conforme forem ativados.</p>
       <div class="status-panel approved"><span class="status-dot"></span><div><b>Cadastro aprovado</b><small>Você já faz parte da equipe cadastrada do Città.</small></div></div>
+      <div class="panel employee-goal-panel" id="employeeGoalSummary"><div class="eyebrow">META COLETIVA DO MÊS</div><h2>Carregando meta...</h2><p class="muted">As informações da meta coletiva serão exibidas aqui.</p></div>
       <button class="btn btn-dark auth-submit" id="logoutBtn">Sair da conta</button>
     </section></main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
+  loadEmployeeGoalSummary(user);
 }
 function renderError(user){
   shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">FALHA DE CONEXÃO</div><h1>Não foi possível verificar o acesso</h1><p class="muted">Houve um problema ao consultar a autorização da sua conta. Verifique a internet e tente novamente. Isso não significa que seu acesso foi removido.</p><button class="btn btn-dark auth-submit" id="retryBtn">Tentar novamente</button><button class="text-button" id="logoutBtn">Sair</button></section></main>`;
@@ -162,9 +164,103 @@ function renderAdmin(){
   document.getElementById("mobileOverlay").addEventListener("click",closeMenu);
 }
 function dashboardTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">PAINEL DE CONTROLE</div><h1>Visão geral</h1><p class="muted">Acompanhe as informações da equipe do Città.</p></div><span class="demo-tag">MÓDULOS EM IMPLEMENTAÇÃO</span></div><div class="notice"><span class="notice-icon">i</span><span><b>Acesso administrativo protegido.</b> O cadastro de freelancers já está preparado para receber solicitações e aprovação.</span></div><div class="stats-grid"><article class="stat-card"><div class="stat-top"><span>Freelancers ativos</span><span>♙</span></div><strong>—</strong><small>Cadastros aprovados</small></article><article class="stat-card"><div class="stat-top"><span>Aniversariantes do mês</span><span>✳</span></div><strong>—</strong><small>Lembretes de aniversário</small></article><article class="stat-card"><div class="stat-top"><span>Meta coletiva</span><span>◎</span></div><strong>—</strong><small>Progresso mensal</small></article><article class="stat-card"><div class="stat-top"><span>Indisponibilidades</span><span>▦</span></div><strong>—</strong><small>Datas informadas</small></article></div><div class="dashboard-grid"><article class="panel"><div class="eyebrow">DESEMPENHO DO MÊS</div><h2>Meta coletiva</h2><div class="empty-state"><span class="empty-symbol">↗</span><b>Módulo em preparação</b><p>As metas coletivas serão configuradas na próxima etapa.</p></div></article><article class="panel"><div class="eyebrow">DATAS IMPORTANTES</div><h2>Próximos aniversários</h2><div class="empty-state"><span class="empty-symbol">✳</span><b>Cadastros em implantação</b><p>Os aniversários aparecerão aqui após a ativação do painel de equipe.</p></div></article></div>`;}
+function currentMonthKey(){
+  const now=new Date();
+  return now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
+}
+function money(value){
+  return new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(Number(value)||0);
+}
+function goalMetrics(goal){
+  const target=Number(goal.targetAmount)||0,realized=Number(goal.realizedAmount)||0;
+  const percent=target>0?(realized/target)*100:0;
+  return {target,realized,percent,remaining:Math.max(0,target-realized),bar:Math.min(100,Math.max(0,percent))};
+}
+function goalsTemplate(){
+  return `<div class="welcome-row"><div><div class="eyebrow">OBJETIVO COMPARTILHADO</div><h1>Metas coletivas</h1><p class="muted">Acompanhe o resultado mensal e o progresso de toda a equipe.</p></div><span class="demo-tag">VISÍVEL PARA A EQUIPE</span></div>
+    <div class="panel goal-editor"><div class="panel-heading"><div><div class="eyebrow">ATUALIZAÇÃO ADMINISTRATIVA</div><h2>Registrar resultado do mês</h2></div></div>
+      <form id="goalForm" class="goal-form">
+        <div class="goal-fields"><label>Mês de referência<input id="goalMonth" type="month" required value="${currentMonthKey()}"></label><label>Meta do mês (R$)<input id="goalTarget" type="number" min="0.01" step="0.01" required placeholder="0,00"></label><label>Valor realizado (R$)<input id="goalRealized" type="number" min="0" step="0.01" required placeholder="0,00"></label></div>
+        <p class="form-error" id="goalError" role="alert"></p><button class="btn btn-dark" id="saveGoalBtn" type="submit">Salvar meta</button>
+      </form>
+    </div>
+    <div class="panel goal-current-panel"><div class="eyebrow">RESULTADO DO MÊS SELECIONADO</div><div id="goalPreview"><p class="muted">Carregando informações...</p></div></div>
+    <div class="panel goal-history-panel"><div class="eyebrow">ACOMPANHAMENTO</div><h2>Histórico mensal</h2><div id="goalHistory"><p class="muted">Carregando histórico...</p></div></div>`;
+}
+function goalProgressMarkup(goal){
+  const m=goalMetrics(goal);
+  return `<div class="goal-numbers"><div><small>Realizado</small><strong>${money(m.realized)}</strong></div><div><small>Meta</small><strong>${money(m.target)}</strong></div><div><small>Falta</small><strong>${money(m.remaining)}</strong></div></div>
+    <div class="goal-progress-track" role="progressbar" aria-valuenow="${Math.round(m.bar)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${m.bar}%"></span></div>
+    <div class="goal-percent"><b>${m.percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</b><span>da meta atingida</span></div>`;
+}
+async function loadGoalForMonth(){
+  const month=document.getElementById("goalMonth")?.value;
+  const preview=document.getElementById("goalPreview");
+  if(!month||!preview)return;
+  preview.innerHTML='<p class="muted">Carregando resultado...</p>';
+  try{
+    const snap=await getDoc(doc(db,"goals",month));
+    if(!snap.exists()){preview.innerHTML='<div class="empty-state compact"><b>Nenhuma meta registrada para este mês</b><p>Preencha os valores acima e salve para iniciar o acompanhamento.</p></div>';document.getElementById("goalTarget").value="";document.getElementById("goalRealized").value="";return;}
+    const goal=snap.data();
+    document.getElementById("goalTarget").value=goal.targetAmount??"";
+    document.getElementById("goalRealized").value=goal.realizedAmount??"";
+    preview.innerHTML=goalProgressMarkup(goal);
+  }catch(error){
+    console.error("RH Città - erro ao consultar meta:",error);
+    preview.innerHTML='<p class="form-error">Não foi possível carregar a meta. Verifique as regras do Firestore.</p>';
+  }
+}
+async function loadGoalHistory(){
+  const target=document.getElementById("goalHistory");if(!target)return;
+  try{
+    const snap=await getDocs(collection(db,"goals"));
+    const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.id.localeCompare(a.id));
+    if(!rows.length){target.innerHTML='<p class="muted">O histórico aparecerá aqui após o primeiro lançamento.</p>';return;}
+    target.innerHTML=rows.map(goal=>{
+      const [year,month]=goal.id.split("-");
+      const label=new Date(Number(year),Number(month)-1,1).toLocaleDateString("pt-BR",{month:"long",year:"numeric"});
+      const m=goalMetrics(goal);
+      return `<article class="goal-history-row"><div><b>${escapeHtml(label.charAt(0).toUpperCase()+label.slice(1))}</b><small>${money(m.realized)} de ${money(m.target)}</small></div><strong>${m.percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</strong></article>`;
+    }).join("");
+  }catch(error){
+    console.error("RH Città - erro ao carregar histórico de metas:",error);
+    target.innerHTML='<p class="form-error">Não foi possível carregar o histórico.</p>';
+  }
+}
+async function saveGoal(event){
+  event.preventDefault();
+  const month=document.getElementById("goalMonth").value;
+  const targetAmount=Number(document.getElementById("goalTarget").value);
+  const realizedAmount=Number(document.getElementById("goalRealized").value);
+  const errorEl=document.getElementById("goalError"),button=document.getElementById("saveGoalBtn");
+  if(!/^\\d{4}-\\d{2}$/.test(month)||!Number.isFinite(targetAmount)||targetAmount<=0||!Number.isFinite(realizedAmount)||realizedAmount<0){errorEl.textContent="Informe o mês, uma meta maior que zero e um valor realizado igual ou maior que zero.";return;}
+  if(!currentAdmin||!auth.currentUser){errorEl.textContent="Somente o administrador pode atualizar as metas.";return;}
+  button.disabled=true;button.textContent="Salvando...";
+  try{
+    await setDoc(doc(db,"goals",month),{month,targetAmount,realizedAmount,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid},{merge:true});
+    errorEl.textContent="";
+    await Promise.all([loadGoalForMonth(),loadGoalHistory()]);
+  }catch(error){
+    console.error("RH Città - erro ao salvar meta:",error);
+    errorEl.textContent="Não foi possível salvar. Confira se as regras atualizadas do Firestore foram publicadas.";
+  }finally{button.disabled=false;button.textContent="Salvar meta";}
+}
+async function loadEmployeeGoalSummary(user){
+  const target=document.getElementById("employeeGoalSummary");if(!target)return;
+  const month=currentMonthKey();
+  try{
+    const snap=await getDoc(doc(db,"goals",month));
+    if(!snap.exists()){target.innerHTML='<div class="eyebrow">META COLETIVA DO MÊS</div><h2>Meta ainda não cadastrada</h2><p class="muted">Assim que o administrador registrar o objetivo do mês, o resultado aparecerá aqui para toda a equipe.</p>';return;}
+    const goal=snap.data();
+    target.innerHTML=`<div class="eyebrow">META COLETIVA DO MÊS</div><h2>${money(goalMetrics(goal).target)} de objetivo</h2>${goalProgressMarkup(goal)}`;
+  }catch(error){
+    console.error("RH Città - erro ao consultar meta para equipe:",error);
+    target.innerHTML='<div class="eyebrow">META COLETIVA DO MÊS</div><p class="muted">Não foi possível carregar a meta agora.</p>';
+  }
+}
 function pageTemplate(view){
  const pages={
-  goals:["ACOMPANHAMENTO COLETIVO","Metas coletivas","Painel geral para toda a equipe acompanhar o objetivo do Città.","O cadastro de metas será ativado em seguida."],
+  goals:["ACOMPANHAMENTO COLETIVO","Metas coletivas","Painel geral para toda a equipe acompanhar o objetivo do Città.",""],
   availability:["ORGANIZAÇÃO DE ESCALAS","Disponibilidade","Dias em que os freelancers informaram que não podem trabalhar.","A sincronização com Google Agenda será implementada em uma etapa própria."],
   feedback:["ESCUTA DA EQUIPE","Sugestões e reclamações","Canal reservado para ideias, elogios, reclamações e problemas operacionais.","O formulário será conectado com regras de privacidade."],
   payroll:["FECHAMENTO MENSAL","Ponto e pagamentos","Importação XML, horas trabalhadas, remuneração e premiações.","A apuração será construída após validar um XML real do relógio."]
@@ -215,6 +311,11 @@ function navigate(view){
   content.innerHTML=employeesTemplate();
   document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);
   loadEmployees();
+ }else if(view==="goals"){
+  content.innerHTML=goalsTemplate();
+  document.getElementById("goalForm").addEventListener("submit",saveGoal);
+  document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
+  loadGoalForMonth();loadGoalHistory();
  }else{content.innerHTML=pageTemplate(view);}
 }
 function handleNavigation(event){const target=event.target.closest("[data-view]");if(target){event.preventDefault();navigate(target.dataset.view);}}
