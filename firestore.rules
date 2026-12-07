@@ -166,23 +166,4 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
   }
-})
-        && request.resource.data.stage == 'new'
-        && request.resource.data.notes == ''
-        && request.resource.data.source == 'public_link'
-        && request.resource.data.privacyAccepted == true
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time
-      );
-    }
-
-    // Fechamentos da taxa de serviço e parcelas individuais: somente RH.
-    match /service_nights/{nightId} {
-      allow read, create, update, delete: if isAdmin();
-    }
-
-    match /{document=**} {
-      allow read, write: if isAdmin();
-    }
-  }
 }
