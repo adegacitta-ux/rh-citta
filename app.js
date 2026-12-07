@@ -380,7 +380,8 @@ async function runGoogleCalendarSync(){
    getDocs(collection(db,"employees")),getDocs(collection(db,"shifts")),getDocs(collection(db,"availability"))
   ]);
   const employees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.status==="active");
-  const employeeByName=new Map(employees.map(e=>[(e.fullName||"").trim().toLocaleLowerCase("pt-BR"),e]));
+  const normalizeCalendarName=value=>(value||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/\\s+/g," ").trim().toLocaleLowerCase("pt-BR");
+  const employeeByName=new Map(employees.map(e=>[normalizeCalendarName(e.fullName),e]));
   const employeeById=new Map(employees.map(e=>[e.id,e]));
   const shifts=shiftSnap.docs.map(d=>({id:d.id,...d.data()}));
   const availability=availabilitySnap.docs.map(d=>({id:d.id,...d.data()}));
@@ -461,7 +462,7 @@ async function runGoogleCalendarSync(){
    if(event.status==="cancelled"||event.extendedProperties?.private?.rhShiftId||event.extendedProperties?.private?.rhAvailabilityId)continue;
    const unavailableMatch=(event.summary||"").match(/^Indisponível\s*[•-]\s*(.+)$/i);
    if(unavailableMatch&&event.start?.date){
-    const employee=employeeByName.get(unavailableMatch[1].trim().toLocaleLowerCase("pt-BR"));
+    const employee=employeeByName.get(normalizeCalendarName(unavailableMatch[1]));
     if(employee){
      const date=event.start.date;
      const id=employee.id+"_"+date;
@@ -475,7 +476,7 @@ async function runGoogleCalendarSync(){
    }
    const match=(event.summary||"").match(/^Escala\s*[•-]\s*(.+)$/i);
    if(!match||!event.start?.dateTime||!event.end?.dateTime)continue;
-   const employee=employeeByName.get(match[1].trim().toLocaleLowerCase("pt-BR"));
+   const employee=employeeByName.get(normalizeCalendarName(match[1]));
    if(!employee)continue;
    const id="google_"+event.id;
    const existing=await getDoc(doc(db,"shifts",id));
