@@ -559,7 +559,7 @@ async function loadEmployeeAgenda(user){
   const today=new Date().toISOString().slice(0,10);
   const future=shifts.docs.map(d=>d.data()).filter(s=>(s.date||"")>=today).sort((a,b)=>a.date.localeCompare(b.date));
   shiftsTarget.innerHTML=future.length?future.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small></div></article>`).join(""):'<p class="muted">Você ainda não possui escalas futuras.</p>';
-  const requests=unavailable.docs.map(d=>d.data()).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
+  const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
   unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)}</b><small>${escapeHtml(u.reason||"Indisponibilidade informada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted">Nenhuma data informada.</p>';
  }catch(error){console.error(error);shiftsTarget.innerHTML='<p class="form-error">Não foi possível carregar sua agenda.</p>';}
 }
