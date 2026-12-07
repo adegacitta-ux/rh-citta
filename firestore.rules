@@ -42,10 +42,21 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    function employeeIdForAuth() {
+      let linkPath = /databases/$(database)/documents/employee_auth_links/$(request.auth.uid);
+      return exists(linkPath)
+        ? get(linkPath).data.employeeId
+        : request.auth.uid;
+    }
+
     function isActiveEmployee() {
+      let employeePath = /databases/$(database)/documents/employees/$(employeeIdForAuth());
       return signedIn()
-        && exists(/databases/$(database)/documents/employees/$(request.auth.uid))
-        && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.status == 'active';
+        && exists(employeePath)
+        && get(employeePath).data.status == 'active'
+        && (!('linkedUid' in get(employeePath).data)
+          || get(employeePath).data.linkedUid == null
+          || get(employeePath).data.linkedUid == request.auth.uid);
     }
 
     // Valores financeiros completos: somente administradores podem consultar ou alterar.
@@ -60,14 +71,17 @@ service cloud.firestore {
     }
 
     match /employees/{uid} {
-      allow get: if signedIn() && request.auth.uid == uid || isAdmin();
+      allow get: if isAdmin()
+        || (signedIn() && request.auth.uid == uid)
+        || (signedIn()
+          && exists(/databases/$(database)/documents/employee_auth_links/$(request.auth.uid))
+          && get(/databases/$(database)/documents/employee_auth_links/$(request.auth.uid)).data.employeeId == uid);
       allow list: if isAdmin();
       allow create: if signedIn()
         && request.auth.uid == uid
         && validEmployeeProfile(uid);
 
-      // O próprio freelancer pode corrigir dados pessoais, mas não alterar aprovação,
-      // UID, e-mail ou data original do cadastro.
+      // O freelancer pode corrigir somente dados pessoais.
       allow update: if isAdmin()
         || (signedIn()
           && request.auth.uid == uid
@@ -83,15 +97,42 @@ service cloud.firestore {
           && request.resource.data.phone.size() >= 8
           && request.resource.data.birthDate is string
           && request.resource.data.pixKey is string
-          && request.resource.data.pixKey.size() <= 120);
+          && request.resource.data.pixKey.size() <= 120)
+        || (signedIn()
+          && request.auth.token.email_verified == true
+          && request.auth.token.email is string
+          && request.auth.token.email == resource.data.email
+          && resource.data.status == 'active'
+          && (!('linkedUid' in resource.data) || resource.data.linkedUid == null)
+          && request.resource.data.linkedUid == request.auth.uid
+          && request.resource.data.linkedEmail == request.auth.token.email
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['linkedUid', 'linkedEmail', 'updatedAt'])
+          && getAfter(/databases/$(database)/documents/employee_auth_links/$(request.auth.uid)).data.employeeId == uid);
       allow delete: if isAdmin();
     }
 
+    // Vínculo criado uma única vez, por conta Google com e-mail verificado.
+    match /employee_auth_links/{authUid} {
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == authUid);
+      allow list: if isAdmin();
+      allow create: if signedIn()
+        && request.auth.uid == authUid
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.resource.data.keys().hasOnly(['employeeId', 'linkedAt'])
+        && request.resource.data.keys().hasAll(['employeeId', 'linkedAt'])
+        && request.resource.data.linkedAt == request.time
+        && getAfter(/databases/$(database)/documents/employees/$(request.resource.data.employeeId)).data.status == 'active'
+        && getAfter(/databases/$(database)/documents/employees/$(request.resource.data.employeeId)).data.email == request.auth.token.email
+        && getAfter(/databases/$(database)/documents/employees/$(request.resource.data.employeeId)).data.linkedUid == request.auth.uid;
+      allow update, delete: if false;
+    }
 
     // Escalas: administração gerencia; cada colaborador ativo consulta apenas as próprias.
     match /shifts/{shiftId} {
       allow read: if isAdmin() || (isActiveEmployee()
-        && resource.data.uid == request.auth.uid);
+        && resource.data.uid == employeeIdForAuth());
       allow create: if isAdmin()
         && request.resource.data.keys().hasAll(['uid','date','start','end','role','status','createdAt','createdBy'])
         && request.resource.data.uid is string
@@ -108,7 +149,7 @@ service cloud.firestore {
       allow read: if isAdmin() || (isActiveEmployee()
         && resource.data.uid == request.auth.uid);
       allow create: if isActiveEmployee()
-        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.uid == employeeIdForAuth()
         && request.resource.data.date is string
         && request.resource.data.reason is string
         && request.resource.data.status == 'reported'
