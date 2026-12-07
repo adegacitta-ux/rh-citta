@@ -815,7 +815,7 @@ function pageTemplate(view){
  return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
 function employeesTemplate(){
- return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Funcionários</h1><p class='muted'>Cadastre freelancers manualmente ou aprove inscrições recebidas pelo link.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div><button class='btn btn-outline' id='importCurrentTeam' type='button'>Incluir equipe atual (7)</button></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form><p class='muted'>Informe o e-mail da Conta Google de cada pessoa na lista abaixo. A vinculação será automática após login com e-mail verificado.</p></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Freelancers cadastrados</h2></div><button class='btn btn-outline' id='fillKnownEmails'>Preencher e-mails conhecidos</button><button class='btn btn-dark' id='reloadEmployees'>Atualizar lista</button></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
+ return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Funcionários</h1><p class='muted'>Cadastre freelancers manualmente ou aprove inscrições recebidas pelo link.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form><p class='muted'>Informe o e-mail da Conta Google de cada pessoa na lista abaixo. A vinculação será automática após login com e-mail verificado.</p></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Freelancers cadastrados</h2></div><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
 }
 const currentTeamImport=[
  {key:"ramon",name:"Ramon",admissionDate:"2024-04-19",birthday:"18/06"},
@@ -847,9 +847,10 @@ async function importCurrentEmployees(){
  }catch(error){console.error(error);alert("Não foi possível concluir a inclusão. Atualize a lista antes de tentar novamente.");}
  finally{button.disabled=false;button.textContent="Incluir equipe atual (7)";}
 }
+let knownEmailsAutoFillStarted=false;
 async function fillKnownEmployeeEmails(){
- if(!currentAdmin)return;
- const button=document.getElementById("fillKnownEmails");
+ if(!currentAdmin||knownEmailsAutoFillStarted)return;
+ knownEmailsAutoFillStarted=true;
  const known=[
   {name:"Ramon",email:"ramon.andersongomes@gmail.com"},
   {name:"Giulia",email:"giumatias7@gmail.com"},
@@ -859,8 +860,6 @@ async function fillKnownEmployeeEmails(){
   {name:"Joice",email:"joicepinccky@gmail.com"},
   {name:"Angela",email:"cittaangela@gmail.com"}
  ];
- if(!window.confirm("Vou preencher os e-mails informados nos cadastros correspondentes. Só serão alterados registros encontrados pelo nome exato e ainda não vinculados. Continuar?"))return;
- button.disabled=true;button.textContent="Preenchendo...";
  try{
   const snap=await getDocs(collection(db,"employees"));
   const normalize=value=>String(value||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").trim().toLowerCase();
@@ -877,10 +876,11 @@ async function fillKnownEmployeeEmails(){
    await updateDoc(doc(db,"employees",ref.id),{email:item.email,updatedAt:serverTimestamp()});
    report.saved++;
   }
-  await loadEmployees();
-  alert("Preenchimento concluído.\\nSalvos: "+report.saved+"\\nJá estavam corretos: "+report.already+"\\nJá vinculados: "+report.linked.join(", ")+"\\nNão encontrados: "+report.missing.join(", ")+"\\nPrecisam de conferência: "+report.ambiguous.join(", "));
- }catch(error){console.error(error);alert("Não foi possível preencher os e-mails. "+(error.message||"Confira sua conexão e as permissões."));}
- finally{button.disabled=false;button.textContent="Preencher e-mails conhecidos";}
+  console.info("RH Città — preenchimento automático de e-mails:",report);
+ }catch(error){
+  knownEmailsAutoFillStarted=false;
+  console.error("RH Città — não foi possível preencher automaticamente os e-mails:",error);
+ }
 }
 async function saveEmployeeEmail(employeeId,button){
  if(!currentAdmin||!employeeId)return;
@@ -925,9 +925,8 @@ function navigate(view){
  if(view==="employees"){
   content.innerHTML=employeesTemplate();
   document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);
-  document.getElementById("fillKnownEmails").addEventListener("click",fillKnownEmployeeEmails);
   document.getElementById("manualEmployeeForm").addEventListener("submit",saveManualEmployee);
-  document.getElementById("importCurrentTeam").addEventListener("click",importCurrentEmployees);
+  fillKnownEmployeeEmails();
   loadEmployees();
  }else if(view==="goals"){
   content.innerHTML=goalsTemplate();
