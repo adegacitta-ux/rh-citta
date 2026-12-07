@@ -247,3 +247,25 @@ body{background:var(--paper);color:var(--ink)}
 .employee-goal-access{margin-top:16px;padding:13px 14px;background:#f7f5fc;border:1px solid #e6e0f4;border-radius:8px}.employee-goal-access label{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;color:#414b5c}.employee-goal-access input{width:17px;height:17px;accent-color:#6543c5}.employee-goal-access small{display:block;margin:7px 0 0 26px;color:#737c8b;font-size:12px;line-height:1.45}
 
 .employee-list-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.employee-list-actions .btn{white-space:nowrap}@media(max-width:640px){.employee-list-actions{width:100%}.employee-list-actions .btn{flex:1}}
+
+.employee-clock-panel{margin-top:18px}
+.employee-clock-panel h2{font:600 20px "DM Sans",Arial,sans-serif;margin:0}
+.employee-clock-panel .muted{line-height:1.6}
+.clock-status{display:flex;align-items:center;gap:12px;padding:14px;margin:16px 0;background:#f5f6f8;border:1px solid #e3e7ed;border-radius:8px}
+.clock-status>span{width:10px;height:10px;border-radius:50%;background:#9a9da5;flex-shrink:0}
+.clock-status.is-open{background:#eff4ed;border-color:#dce8d7}
+.clock-status.is-open>span{background:#65875e}
+.clock-status b,.clock-status small{display:block}
+.clock-status b{font-size:13px}
+.clock-status small{font-size:12px;color:#737c8b;margin-top:4px}
+#employeeClockActions .btn{width:100%;padding:14px;font-size:14px}
+.employee-clock-history{margin-top:22px}
+.employee-clock-history h3{font-size:13px;margin:0 0 8px}
+.clock-history-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 2px;border-bottom:1px solid var(--line,#e3e7ed)}
+.clock-history-row:last-child{border-bottom:0}
+.clock-history-row b,.clock-history-row small{display:block}
+.clock-history-row b{font-size:13px}
+.clock-history-row small{font-size:12px;color:#85847b;margin-top:5px;line-height:1.5}
+.clock-history-row>strong,.clock-admin-actions>strong{font-size:12px;white-space:nowrap}
+.clock-admin-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:600px){.clock-history-row{align-items:flex-start;flex-direction:column}.clock-admin-actions{width:100%;justify-content:space-between}}
