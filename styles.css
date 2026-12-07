@@ -172,3 +172,14 @@ body{background:var(--paper);color:var(--ink)}
 [hidden]{display:none!important}
 @media(max-width:900px){.recruitment-summary{grid-template-columns:repeat(3,1fr)}.candidate-grid{grid-template-columns:1fr}}
 @media(max-width:700px){.recruitment-toolbar{grid-template-columns:1fr}.recruitment-summary{grid-template-columns:repeat(2,1fr)}.candidate-card{padding:15px}.candidate-card-bottom{align-items:flex-start}.candidate-card-bottom label{flex-direction:column;align-items:flex-start}.candidate-card-bottom select{max-width:none;width:100%}}
+
+
+/* Seleção rápida de freelancer — um clique */
+.shift-employee-field{display:flex;flex-direction:column;gap:9px;min-width:0}
+.shift-employee-field .field-label{font-size:13px;font-weight:600;color:#596273}
+.employee-choice-buttons{display:flex;flex-wrap:wrap;gap:9px;min-height:42px;align-items:center}
+.employee-choice{appearance:none;border:1px solid #d9deea;background:#fff;color:#414b5c;border-radius:7px;padding:11px 16px;min-height:42px;font:600 13px "DM Sans",Arial,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
+.employee-choice:hover{border-color:#8064cf;background:#f7f4fd;color:#5b3db2}
+.employee-choice.selected{border-color:#6543c5;background:#eee9fb;color:#5133a8;box-shadow:0 0 0 2px #6543c51a}
+.employee-choice:focus-visible{outline:3px solid #cfc1f2;outline-offset:2px}
+@media(max-width:700px){.employee-choice{flex:1 1 135px;text-align:center}}
