@@ -175,6 +175,36 @@ service cloud.firestore {
     }
 
 
+    // Ponto simples dos freelancers: entrada e saída com horários do servidor.
+    match /time_entries/{entryId} {
+      allow get, list: if isAdmin() || (isActiveEmployee()
+        && resource.data.employeeId == employeeIdForAuth());
+      allow create: if isActiveEmployee()
+        && request.resource.data.keys().hasAll([
+          'employeeId','uid','employeeName','entryAt','exitAt','createdAt','updatedAt','source'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'employeeId','uid','employeeName','entryAt','exitAt','createdAt','updatedAt','source'
+        ])
+        && request.resource.data.employeeId == employeeIdForAuth()
+        && request.resource.data.uid == employeeIdForAuth()
+        && request.resource.data.employeeName is string
+        && request.resource.data.entryAt == request.time
+        && request.resource.data.exitAt == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.source == 'employee';
+      allow update: if isAdmin()
+        || (isActiveEmployee()
+          && resource.data.employeeId == employeeIdForAuth()
+          && resource.data.exitAt == null
+          && request.resource.data.exitAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['exitAt','updatedAt'])
+          && request.resource.data.updatedAt == request.time);
+      allow delete: if isAdmin();
+    }
+
     // Banco de talentos: leitura e gestão restritas ao RH.
     // Visitantes sem login podem somente criar cadastros com campos controlados.
     match /recruitment_candidates/{candidateId} {
