@@ -138,7 +138,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{
     const button=event.target.closest("[data-remove-my-availability]");
-    if(button)removeAvailability(button.dataset.removeMyAvailability,user);
+    if(button)removeAvailability(button.dataset.removeMyAvailability,{...user,employeeId});
   });
 }
 function renderError(user){
