@@ -1055,7 +1055,6 @@ function navigate(view){
   document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);
   document.getElementById("migrateGoalEligibility").addEventListener("click",migrateGoalEligibility);
   document.getElementById("manualEmployeeForm").addEventListener("submit",saveManualEmployee);
-  fillKnownEmployeeEmails();
   loadEmployees();
  }else if(view==="goals"){
   content.innerHTML=goalsTemplate();
