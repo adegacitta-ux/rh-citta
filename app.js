@@ -141,7 +141,8 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <button class="btn btn-dark auth-submit" id="logoutBtn">Sair da conta</button>
     </section></main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
-  loadEmployeeClock(employeeId);\n  loadEmployeeGoalSummary(user,profile,employeeId);
+  loadEmployeeClock(employeeId);
+  loadEmployeeGoalSummary(user,profile,employeeId);
   loadEmployeeAgenda(user,employeeId);
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{
