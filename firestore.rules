@@ -117,9 +117,55 @@ service cloud.firestore {
     }
 
 
-    // Banco de talentos: dados de candidatos restritos à administração do RH.
+    // Banco de talentos: leitura e gestão restritas ao RH.
+    // O formulário público pode apenas criar um cadastro com campos e valores controlados.
     match /recruitment_candidates/{candidateId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if isAdmin() || (
+        request.auth == null
+        && request.resource.data.keys().hasAll([
+          'name', 'phone', 'role', 'experience', 'availability',
+          'contactDate', 'stage', 'notes', 'source',
+          'privacyAccepted', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'name', 'phone', 'role', 'experience', 'availability',
+          'contactDate', 'stage', 'notes', 'source',
+          'privacyAccepted', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() >= 8
+        && request.resource.data.phone.size() <= 25
+        && request.resource.data.role is string
+        && request.resource.data.role.size() >= 2
+        && request.resource.data.role.size() <= 80
+        && request.resource.data.experience is string
+        && request.resource.data.experience.size() <= 300
+        && request.resource.data.availability is string
+        && request.resource.data.availability.size() <= 120
+        && request.resource.data.contactDate is string
+        && request.resource.data.contactDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}
+
+    // Fechamentos da taxa de serviço e parcelas individuais: somente RH.
+    match /service_nights/{nightId} {
       allow read, create, update, delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+})
+        && request.resource.data.stage == 'new'
+        && request.resource.data.notes == ''
+        && request.resource.data.source == 'public_link'
+        && request.resource.data.privacyAccepted == true
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+      );
     }
 
     // Fechamentos da taxa de serviço e parcelas individuais: somente RH.
