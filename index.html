@@ -13,74 +13,14 @@
 </head>
 <body>
   <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#" data-view="dashboard" aria-label="RH Città início">
-        <span class="brand-mark">C</span>
-        <span><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></span>
-      </a>
-      <div class="side-label">GESTÃO</div>
-      <nav class="main-nav" aria-label="Navegação principal">
-        <button class="nav-item active" data-view="dashboard"><span>◫</span> Visão geral</button>
-        <button class="nav-item" data-view="employees"><span>♙</span> Funcionários</button>
-        <button class="nav-item" data-view="goals"><span>◎</span> Metas coletivas</button>
-        <button class="nav-item" data-view="availability"><span>▦</span> Disponibilidade</button>
-        <button class="nav-item" data-view="feedback"><span>♡</span> Sugestões e reclamações</button>
-        <button class="nav-item" data-view="payroll"><span>▤</span> Ponto e pagamentos</button>
-      </nav>
-      <div class="sidebar-bottom">
-        <div class="side-label">SISTEMA</div>
-        <div class="security-note"><span class="lock-dot"></span><span><b>Área administrativa</b><small>Acesso restrito após configuração</small></span></div>
-        <div class="sidebar-foot">RH Città <span>•</span> versão inicial</div>
-      </div>
-    </aside>
-
-    <main class="main-area">
-      <header class="topbar">
-        <button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button>
-        <div class="breadcrumb">Città <span>/</span> <b id="breadcrumbCurrent">Visão geral</b></div>
-        <div class="top-actions"><span class="today" id="todayLabel"></span><div class="avatar">RC</div></div>
-      </header>
-
-      <section class="content" id="appContent">
-        <div class="welcome-row">
-          <div><div class="eyebrow">PAINEL DE CONTROLE</div><h1>Visão geral</h1><p class="muted">Acompanhe as informações da equipe do Città.</p></div>
-          <span class="demo-tag">AMBIENTE DE DEMONSTRAÇÃO</span>
-        </div>
-
-        <div class="notice"><span class="notice-icon">i</span><span><b>Primeira versão visual.</b> Os dados abaixo são ilustrativos. Cadastro, login, pagamentos e integrações serão ativados após configurar o Firebase e os serviços correspondentes.</span></div>
-
-        <div class="stats-grid">
-          <article class="stat-card"><div class="stat-top"><span>Freelancers ativos</span><span class="stat-icon">♙</span></div><strong>—</strong><small>Cadastros aparecerão aqui</small></article>
-          <article class="stat-card"><div class="stat-top"><span>Aniversariantes do mês</span><span class="stat-icon">✳</span></div><strong>—</strong><small>Lembretes de aniversário</small></article>
-          <article class="stat-card"><div class="stat-top"><span>Meta coletiva</span><span class="stat-icon">◎</span></div><strong>—</strong><small>Progresso mensal</small></article>
-          <article class="stat-card"><div class="stat-top"><span>Indisponibilidades</span><span class="stat-icon">▦</span></div><strong>—</strong><small>Datas informadas pela equipe</small></article>
-        </div>
-
-        <div class="dashboard-grid">
-          <article class="panel goal-panel">
-            <div class="panel-heading"><div><div class="eyebrow">DESEMPENHO DO MÊS</div><h2>Meta coletiva</h2></div><span class="panel-icon">◎</span></div>
-            <div class="empty-state"><span class="empty-symbol">↗</span><b>Configure a primeira meta</b><p>Defina o objetivo mensal e atualize o realizado para mostrar o progresso a toda a equipe.</p><button class="btn btn-dark" data-view="goals">Configurar metas</button></div>
-          </article>
-          <article class="panel">
-            <div class="panel-heading"><div><div class="eyebrow">DATAS IMPORTANTES</div><h2>Próximos aniversários</h2></div><span class="panel-icon">✳</span></div>
-            <div class="empty-state compact"><span class="empty-symbol">♧</span><b>Nenhum aniversário cadastrado</b><p>As datas serão exibidas aqui após os cadastros.</p><button class="text-button" data-view="employees">Ver funcionários →</button></div>
-          </article>
-        </div>
-
-        <article class="panel quick-panel">
-          <div class="panel-heading"><div><div class="eyebrow">ATALHOS</div><h2>Rotinas do RH</h2></div></div>
-          <div class="quick-links">
-            <button class="quick-link" data-view="employees"><span>＋</span><b>Cadastrar funcionário</b><small>Adicionar ou revisar cadastro</small></button>
-            <button class="quick-link" data-view="availability"><span>▦</span><b>Ver disponibilidade</b><small>Consultar dias indisponíveis</small></button>
-            <button class="quick-link" data-view="payroll"><span>▤</span><b>Fechamento mensal</b><small>Importar ponto e conferir valores</small></button>
-            <button class="quick-link" data-view="feedback"><span>♡</span><b>Caixa de manifestações</b><small>Ler sugestões e reclamações</small></button>
-          </div>
-        </article>
+    <main class="auth-screen">
+      <section class="auth-card">
+        <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
+        <p class="muted">Carregando…</p>
+        <noscript><p class="muted">Ative o JavaScript para usar o RH Città.</p></noscript>
       </section>
-      <footer class="footer">CITTÀ BOTECO DE VINHOS <span>•</span> RH CITTÀ</footer>
     </main>
   </div>
-  <div class="mobile-overlay" id="mobileOverlay"></div>
   <script type="module" src="./firebase.js"></script>
   <script type="module" src="./app.js"></script>
 </body>
