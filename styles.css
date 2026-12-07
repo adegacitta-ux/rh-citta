@@ -222,3 +222,5 @@ body{background:var(--paper);color:var(--ink)}
 .recruitment-toolbar{grid-template-columns:minmax(200px,1fr) 210px auto auto}
 @media(max-width:900px){.recruitment-toolbar{grid-template-columns:1fr 1fr}.recruitment-toolbar input{grid-column:1/-1}}
 @media(max-width:700px){.recruitment-toolbar{grid-template-columns:1fr}.recruitment-toolbar input{grid-column:auto}}
+
+.candidate-source{font-size:11px;color:#7b8493;margin:-7px 0 10px;}
