@@ -877,6 +877,7 @@ async function fillKnownEmployeeEmails(){
    report.saved++;
   }
   console.info("RH Città — preenchimento automático de e-mails:",report);
+  await loadEmployees();
  }catch(error){
   knownEmailsAutoFillStarted=false;
   console.error("RH Città — não foi possível preencher automaticamente os e-mails:",error);
