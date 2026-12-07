@@ -786,25 +786,45 @@ function pageTemplate(view){
  return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
 function employeesTemplate(){
- return `<div class="welcome-row"><div><div class="eyebrow">EQUIPE DO CITTÀ</div><h1>Funcionários</h1><p class="muted">Analise solicitações de cadastro e aprove os freelancers da equipe.</p></div><span class="demo-tag">CADASTRO E APROVAÇÃO</span></div><div class="panel"><div class="panel-heading"><div><div class="eyebrow">SOLICITAÇÕES</div><h2>Cadastros recebidos</h2></div><button class="btn btn-dark" id="reloadEmployees">Atualizar lista</button></div><div id="employeeList" class="employee-list"><p class="muted">Carregando cadastros...</p></div></div>`;
+ return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Funcionários</h1><p class='muted'>Cadastre freelancers manualmente ou aprove inscrições recebidas pelo link.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div><button class='btn btn-outline' id='importCurrentTeam' type='button'>Incluir equipe atual (7)</button></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form><p class='muted'>O freelancer já entra como ativo. O acesso Google poderá ser vinculado depois.</p></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Freelancers cadastrados</h2></div><button class='btn btn-dark' id='reloadEmployees'>Atualizar lista</button></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
+}
+const currentTeamImport=[
+ {key:"[NOME REMOVIDO]",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""},
+ {key:"[NOME REMOVIDO]",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""},
+ {key:"[NOME REMOVIDO]",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""},
+ {key:"ID_REMOVIDO",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""},
+ {key:"ID_REMOVIDO",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""},
+ {key:"[NOME REMOVIDO]",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""},
+ {key:"[NOME REMOVIDO]",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""}
+];
+async function saveManualEmployee(event){
+ event.preventDefault();if(!currentAdmin)return;
+ const form=event.currentTarget,button=document.getElementById("saveManualEmployee"),error=document.getElementById("manualEmployeeError");
+ const fullName=document.getElementById("manualEmployeeName").value.trim(),phone=document.getElementById("manualEmployeePhone").value.trim(),email=document.getElementById("manualEmployeeEmail").value.trim(),admissionDate=document.getElementById("manualEmployeeAdmission").value,birthday=document.getElementById("manualEmployeeBirthday").value.trim(),pixKey=document.getElementById("manualEmployeePix").value.trim();
+ if(fullName.length<2||!admissionDate){error.textContent="Informe o nome completo e a data de admissão.";return;}
+ if(birthday&&!/^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])$/.test(birthday)){error.textContent="Informe o aniversário no formato DD/MM.";return;}
+ button.disabled=true;button.textContent="Salvando...";
+ try{const ref=doc(collection(db,"employees"));await setDoc(ref,{uid:ref.id,fullName,phone,email,status:"active",birthDate:"",birthday,admissionDate,pixKey,source:"manual",linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();error.textContent="Freelancer cadastrado e ativo.";await loadEmployees();}
+ catch(err){console.error(err);error.textContent="Não foi possível cadastrar. Verifique as permissões do Firestore.";}
+ finally{button.disabled=false;button.textContent="Cadastrar freelancer ativo";}
+}
+async function importCurrentEmployees(){
+ if(!currentAdmin)return;const button=document.getElementById("importCurrentTeam");if(!button)return;
+ if(!confirm("Incluir os 7 freelancers da lista como ativos? Registros já importados serão ignorados."))return;
+ button.disabled=true;button.textContent="Incluindo...";
+ try{const snap=await getDocs(collection(db,"employees")),existing=new Set(snap.docs.map(d=>d.data().legacyKey).filter(Boolean));let added=0,skipped=0;
+  for(const p of currentTeamImport){if(existing.has(p.key)){skipped++;continue;}const ref=doc(collection(db,"employees"));await setDoc(ref,{uid:ref.id,fullName:p.name,phone:"",email:"",status:"active",birthDate:"",birthday:p.birthday,admissionDate:p.admissionDate,pixKey:"",source:"manual",legacyKey:p.key,linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});added++;}
+  await loadEmployees();alert("Importação concluída: "+added+" incluído(s), "+skipped+" já existente(s).");
+ }catch(error){console.error(error);alert("Não foi possível concluir a inclusão. Atualize a lista antes de tentar novamente.");}
+ finally{button.disabled=false;button.textContent="Incluir equipe atual (7)";}
 }
 async function loadEmployees(){
- const target=document.getElementById("employeeList");if(!target)return;
- target.innerHTML='<p class="muted">Carregando cadastros...</p>';
- try{
-  const snap=await getDocs(collection(db,"employees"));
-  if(snap.empty){target.innerHTML='<div class="empty-state compact"><span class="empty-symbol">♙</span><b>Nenhum cadastro recebido</b><p>Quando um freelancer completar o autocadastro, a solicitação aparecerá aqui.</p></div>';return;}
-  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1));
-  target.innerHTML=rows.map(p=>{
-   const status=p.status==="active"?"Aprovado":p.status==="rejected"?"Recusado":"Aguardando aprovação";
-   const birthday=p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"—";
-   return `<article class="employee-row"><div class="employee-info"><b>${escapeHtml(p.fullName||"Sem nome")}</b><small>${escapeHtml(p.email||"")} • ${escapeHtml(p.phone||"")}</small><small>Nascimento: ${escapeHtml(birthday)} ${p.pixKey?"• PIX informado":""}</small></div><div class="employee-actions"><span class="employee-status ${p.status==="active"?"is-active":p.status==="rejected"?"is-rejected":""}">${status}</span>${p.status==="pending"?`<button class="btn btn-dark approve-btn" data-uid="${escapeHtml(p.id)}">Aprovar</button>`:p.status==="active"?'<span class="approved-label">Acesso liberado</span>':""}</div></article>`;
-  }).join("");
+ const target=document.getElementById("employeeList");if(!target)return;target.innerHTML="<p class='muted'>Carregando cadastros...</p>";
+ try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
+  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||((a.fullName||"").localeCompare(b.fullName||"","pt-BR")));
+  target.innerHTML=rows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+escapeHtml(p.phone||"Telefone não informado")+"</small><small>Admissão: "+escapeHtml(admission)+" • Aniversário: "+escapeHtml(birthday)+"</small><small>"+source+(p.pixKey?" • PIX informado":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":p.status==="active"?"<span class='approved-label'>Ativo na equipe</span>":"")+"</div></article>";}).join("");
   target.querySelectorAll(".approve-btn").forEach(btn=>btn.addEventListener("click",()=>approveEmployee(btn.dataset.uid,btn)));
- }catch(error){
-  console.error("RH Città - erro ao carregar funcionários:",error);
-  target.innerHTML='<p class="form-error">Não foi possível carregar os cadastros. Verifique as regras do Firestore e tente novamente.</p>';
- }
+ }catch(error){console.error(error);target.innerHTML="<p class='form-error'>Não foi possível carregar os cadastros. Verifique as regras do Firestore.</p>";}
 }
 async function approveEmployee(uid,button){
  if(!currentAdmin||!uid)return;
@@ -827,6 +847,8 @@ function navigate(view){
  if(view==="employees"){
   content.innerHTML=employeesTemplate();
   document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);
+  document.getElementById("manualEmployeeForm").addEventListener("submit",saveManualEmployee);
+  document.getElementById("importCurrentTeam").addEventListener("click",importCurrentEmployees);
   loadEmployees();
  }else if(view==="goals"){
   content.innerHTML=goalsTemplate();
