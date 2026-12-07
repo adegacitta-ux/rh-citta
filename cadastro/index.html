@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#6543c5">
+  <meta name="description" content="Cadastre seu interesse em trabalhar no Città Boteco de Vinhos.">
+  <title>Banco de Talentos | Città</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    .public-talent-wrap{min-height:100vh;padding:28px 16px;background:linear-gradient(135deg,#f3f5f8,#f8f6fc);display:grid;place-items:center}
+    .public-talent-card{width:min(620px,100%);background:#fff;border:1px solid #e3e7ed;border-radius:12px;padding:clamp(22px,5vw,42px);box-shadow:0 12px 40px #202b3d0d}
+    .public-talent-brand{display:flex;align-items:center;gap:12px;margin-bottom:26px;color:#303644}
+    .public-talent-brand .brand-mark{display:grid;place-items:center;width:42px;height:42px;border:1px solid #c7b58d;border-radius:8px;font:700 22px Georgia;color:#8f7a4e}
+    .public-talent-brand strong,.public-talent-brand small{display:block}
+    .public-talent-brand strong{letter-spacing:3px}.public-talent-brand small{font-size:10px;color:#858b98;letter-spacing:1.4px;margin-top:4px}
+    .public-talent-card h1{font-size:28px;margin:5px 0 8px;color:#262b35}
+    .public-talent-card .intro{font-size:14px;line-height:1.6;color:#697386;margin:0 0 22px}
+    .public-talent-form{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    .public-talent-form label{display:grid;gap:7px;font-size:13px;font-weight:600;color:#596273}
+    .public-talent-form input,.public-talent-form select,.public-talent-form textarea{width:100%;min-height:44px;border:1px solid #dce1e9;border-radius:6px;padding:11px 12px;font:14px "DM Sans",Arial,sans-serif;color:#303644;background:#fff}
+    .public-talent-form textarea{min-height:92px;resize:vertical}
+    .public-talent-form .full{grid-column:1/-1}
+    .public-talent-form .consent{display:flex;align-items:flex-start;gap:9px;font-weight:400;line-height:1.5}
+    .public-talent-form .consent input{width:17px;min-height:17px;margin-top:2px;flex:0 0 auto}
+    .public-talent-form button{min-height:46px}
+    .public-talent-form .honeypot{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+    .public-message{padding:12px 14px;border-radius:7px;font-size:13px;line-height:1.5;margin:14px 0}
+    .public-message.error{background:#fff0ef;color:#963d36}.public-message.success{background:#eef6ed;color:#3f6d3b}
+    .public-privacy{font-size:11px;line-height:1.6;color:#7c8492;margin-top:18px}
+    @media(max-width:600px){.public-talent-form{grid-template-columns:1fr}.public-talent-form .full{grid-column:auto}.public-talent-card h1{font-size:25px}}
+  </style>
+</head>
+<body>
+  <main class="public-talent-wrap">
+    <section class="public-talent-card">
+      <div class="public-talent-brand"><span class="brand-mark">C</span><span><strong>CITTÀ</strong><small>BANCO DE TALENTOS</small></span></div>
+      <div class="eyebrow">OPORTUNIDADES NA NOSSA EQUIPE</div>
+      <h1>Venha trabalhar com a gente</h1>
+      <p class="intro">Preencha seus dados para fazer parte do Banco de Talentos do Città Boteco de Vinhos. Quando surgir uma oportunidade compatível, nossa equipe poderá entrar em contato.</p>
+      <form id="publicCandidateForm" class="public-talent-form">
+        <label class="full">Nome completo<input id="candidateName" maxlength="100" autocomplete="name" required></label>
+        <label>WhatsApp<input id="candidatePhone" type="tel" maxlength="25" autocomplete="tel" placeholder="(19) 99999-9999" required></label>
+        <label>Área de interesse<select id="candidateRole" required><option value="">Selecione</option><option>Salão / Garçom</option><option>Bar / Bartender</option><option>Cozinha</option><option>Caixa</option><option>Limpeza / Apoio</option><option>Freelancer para eventos</option><option>Outra</option></select></label>
+        <label class="full">Experiência profissional<textarea id="candidateExperience" maxlength="300" placeholder="Conte brevemente onde já trabalhou e o que sabe fazer"></textarea></label>
+        <label class="full">Disponibilidade<input id="candidateAvailability" maxlength="120" placeholder="Ex.: noites, finais de semana, dias específicos"></label>
+        <label class="full consent"><input id="privacyAccepted" type="checkbox" required><span>Autorizo o Città Boteco de Vinhos a utilizar estes dados para avaliar meu perfil e entrar em contato sobre oportunidades de trabalho.</span></label>
+        <label class="honeypot" aria-hidden="true">Não preencher<input id="website" tabindex="-1" autocomplete="off"></label>
+        <div class="full"><p id="publicFormMessage" aria-live="polite"></p><button class="btn btn-dark" id="submitPublicCandidate" type="submit">Enviar meu cadastro</button></div>
+      </form>
+      <p class="public-privacy">Seus dados serão utilizados para fins de recrutamento e ficarão disponíveis somente à administração responsável pelo RH. O envio do cadastro não garante contratação.</p>
+    </section>
+  </main>
+  <script type="module" src="./cadastro.js"></script>
+</body>
+</html>
