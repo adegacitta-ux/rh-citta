@@ -64,9 +64,18 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    // Resumo sem valores em reais: disponível para administradores e equipe aprovada.
+    function canViewEmployeeGoals() {
+      let employeePath = /databases/$(database)/documents/employees/$(employeeIdForAuth());
+      return isActiveEmployee()
+        && exists(employeePath)
+        && (get(employeePath).data.goalsManualOverride == true
+          || (get(employeePath).data.goalsEligibleAt is timestamp
+            && request.time >= get(employeePath).data.goalsEligibleAt));
+    }
+
+    // Resumo de metas: somente RH ou colaborador elegível (6 meses ou liberação manual).
     match /goal_public/{monthId} {
-      allow get, list: if isAdmin() || isActiveEmployee();
+      allow get, list: if isAdmin() || canViewEmployeeGoals();
       allow create, update, delete: if isAdmin();
     }
 
