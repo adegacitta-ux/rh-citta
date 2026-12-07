@@ -123,7 +123,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <div class="status-panel approved"><span class="status-dot"></span><div><b>Cadastro aprovado</b><small>Você já faz parte da equipe cadastrada do Città.</small></div></div>
       <div class="panel employee-clock-panel" id="employeeClockPanel">
         <div class="eyebrow">MEU PONTO</div><h2>Entrada e saída</h2>
-        <p class="muted">Registre o início e o fim do seu trabalho no Città. O horário é gravado automaticamente.</p>
+        <p class="muted">Registre entrada e saída no Città. O horário e a localização GPS são registrados automaticamente. A marcação só é liberada dentro de 100 m, com precisão de até 50 m.</p>
         <div id="employeeClockStatus"><p class="muted">Consultando seu registro...</p></div>
         <div id="employeeClockActions"></div>
         <p class="form-error" id="employeeClockError" role="alert"></p>
