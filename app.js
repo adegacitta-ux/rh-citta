@@ -1,7 +1,7 @@
 import { auth, db } from "./firebase.js";
 import {
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
+  GoogleAuthProvider,
+  signInWithPopup,
   onAuthStateChanged,
   signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
@@ -16,7 +16,7 @@ function setToday(){
   if(el)el.textContent=new Intl.DateTimeFormat("pt-BR",{weekday:"short",day:"2-digit",month:"short"}).format(new Date());
 }
 
-function renderLogin(message="Acesse com seu telefone para continuar.") {
+function renderLogin(message="Entre com sua conta Google para continuar.") {
   shell.innerHTML = `
     <main class="auth-screen">
       <section class="auth-card">
@@ -24,103 +24,35 @@ function renderLogin(message="Acesse com seu telefone para continuar.") {
         <div class="eyebrow">ACESSO SEGURO</div>
         <h1>RH Città</h1>
         <p class="muted" id="authMessage">${message}</p>
-        <form id="phoneForm">
-          <label for="phoneInput">Celular com DDD (Brasil)</label>
-          <input id="phoneInput" type="tel" inputmode="tel" autocomplete="tel" placeholder="(19) 99999-9999 ou +55 19 99999-9999" maxlength="22" required>
-          <button class="btn btn-dark auth-submit" type="submit">Enviar código por SMS</button>
-        </form>
-        <form id="codeForm" hidden>
-          <label for="codeInput">Código recebido por SMS</label>
-          <input id="codeInput" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required>
-          <button class="btn btn-dark auth-submit" type="submit">Confirmar e entrar</button>
-          <button class="text-button" type="button" id="changePhoneBtn">← Trocar número / reenviar código</button>
-        </form>
-        <div id="recaptcha-container"></div>
+        <button class="btn btn-dark auth-submit" type="button" id="googleBtn">Entrar com Google</button>
         <p class="auth-foot">Acesso exclusivo à equipe do Città. Novos usuários precisam de aprovação administrativa.</p>
       </section>
     </main>`;
-  document.getElementById("phoneForm").addEventListener("submit",sendCode);
-  document.getElementById("codeForm").addEventListener("submit",verifyCode);
-  document.getElementById("changePhoneBtn").addEventListener("click",changePhone);
+  document.getElementById("googleBtn").addEventListener("click",googleSignIn);
 }
-function changePhone(){
-  confirmation=null;
-  document.getElementById("codeInput").value="";
-  document.getElementById("codeForm").hidden=true;
-  document.getElementById("phoneForm").hidden=false;
-  document.getElementById("authMessage").textContent="Informe o celular e solicite um novo código.";
-}
-
-let recaptcha=null;
-let confirmation=null;
-async function sendCode(event){
-  event.preventDefault();
-  const rawPhone=document.getElementById("phoneInput").value.trim();
-  const digits=rawPhone.replace(/\D/g,"");
-  let phone="";
-  if(digits.length===10 || digits.length===11){
-    // Número brasileiro digitado com DDD: adiciona o código do país.
-    phone="+55"+digits;
-  }else if((digits.length===12 || digits.length===13) && digits.startsWith("55")){
-    // Número já contém o código do Brasil.
-    phone="+"+digits;
-  }else{
-    document.getElementById("authMessage").textContent="Informe um celular brasileiro com DDD. Exemplo: (19) 99999-9999.";
-    return;
-  }
+async function googleSignIn(event){
+  const button=event.currentTarget;
   const message=document.getElementById("authMessage");
-  const button=event.submitter;
   button.disabled=true;
-  message.textContent="Solicitando código SMS...";
+  message.textContent="Abrindo o login do Google...";
   try{
-    // O SDK executa a verificação do reCAPTCHA dentro de signInWithPhoneNumber.
-    // Não chamamos render() manualmente antes do envio.
-    if(!recaptcha){
-      recaptcha=new RecaptchaVerifier(auth,"recaptcha-container",{
-        size:"normal",
-        "expired-callback":()=>{message.textContent="A validação expirou. Resolva o reCAPTCHA novamente.";},
-        "error-callback":()=>{message.textContent="A validação reCAPTCHA falhou. Verifique bloqueadores e tente novamente."; }
-      });
-    }
-    confirmation=await signInWithPhoneNumber(auth,phone,recaptcha);
-    document.getElementById("phoneForm").hidden=true;
-    document.getElementById("codeForm").hidden=false;
-    message.textContent="Enviamos um código por SMS. Digite-o para confirmar seu telefone.";
+    await signInWithPopup(auth,new GoogleAuthProvider());
   }catch(error){
-    console.error("RH Città - erro ao enviar SMS:",error);
-    const detail=authError(error);
-    message.textContent=detail;
-    if(recaptcha){
-      try{await recaptcha.clear();}catch(clearError){console.warn("Falha ao limpar reCAPTCHA:",clearError);}
-      recaptcha=null;
-    }
+    console.error("RH Città - erro no login Google:",error);
+    message.textContent=authError(error);
   }finally{button.disabled=false;}
-}
-async function verifyCode(event){
-  event.preventDefault();
-  const code=document.getElementById("codeInput").value.trim();
-  const message=document.getElementById("authMessage");
-  const button=event.submitter;
-  button.disabled=true;
-  try{await confirmation.confirm(code);}
-  catch(error){message.textContent=authError(error);}
-  finally{button.disabled=false;}
 }
 function authError(error){
   const map={
-    "auth/invalid-phone-number":"Telefone inválido. Informe um celular brasileiro com DDD, por exemplo (19) 99999-9999.",
-    "auth/too-many-requests":"Muitas tentativas. Aguarde antes de solicitar outro SMS.",
-    "auth/quota-exceeded":"A cota diária de SMS do projeto foi atingida. Tente novamente amanhã.",
-    "auth/captcha-check-failed":"O Firebase recusou a validação reCAPTCHA. Atualize a página e tente novamente.",
-    "auth/unauthorized-domain":"Este domínio não está autorizado no Firebase Authentication. Confira adegacitta-ux.github.io em Domínios autorizados.",
-    "auth/billing-not-enabled":"O envio de SMS exige o plano Blaze (faturamento) ativado no projeto Firebase. Ative o faturamento ou use números de teste cadastrados no Firebase Authentication.",
-    "auth/operation-not-allowed":"O provedor Telefone não está ativado no Firebase Authentication.",
-    "auth/missing-phone-number":"Informe o celular com DDD.",
-    "auth/invalid-app-credential":"A credencial reCAPTCHA não foi aceita. Verifique o domínio autorizado e tente sem extensões que bloqueiam scripts.",
-    "auth/network-request-failed":"Falha de rede. Verifique a conexão e desative temporariamente bloqueadores de anúncios/privacidade para este site.",
-    "auth/internal-error":"O Firebase apresentou um erro interno ao validar o telefone. Tente novamente e confira o console."
+    "auth/popup-closed-by-user":"A janela de login foi fechada antes de concluir. Tente novamente.",
+    "auth/cancelled-popup-request":"Já existe uma janela de login aberta. Conclua ou feche e tente de novo.",
+    "auth/popup-blocked":"O navegador bloqueou a janela de login. Permita pop-ups para este site e tente novamente.",
+    "auth/unauthorized-domain":"Este domínio não está autorizado no Firebase Authentication. Adicione adegacitta-ux.github.io em Domínios autorizados.",
+    "auth/operation-not-allowed":"O provedor Google não está ativado no Firebase Authentication.",
+    "auth/network-request-failed":"Falha de rede. Verifique a conexão e tente novamente.",
+    "auth/too-many-requests":"Muitas tentativas. Aguarde um pouco antes de tentar de novo."
   };
-  return map[error.code]||("Falha no envio: "+(error.code||"erro desconhecido")+". "+(error.message||"Confira o console do navegador para mais detalhes."));
+  return map[error.code]||("Falha no login: "+(error.code||"erro desconhecido")+".");
 }
 function renderPending(uid){
   shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">CADASTRO EM VERIFICAÇÃO</div><h1>Acesso ainda não liberado</h1><p class="muted">Seu telefone foi autenticado, mas esta conta ainda não recebeu autorização administrativa. Peça ao responsável pelo RH Città para aprovar seu acesso.</p><p class="uid-label">Identificador da conta (UID)</p><code class="uid-value">${uid}</code><button class="btn btn-dark auth-submit" id="logoutBtn">Sair</button></section></main>`;
