@@ -11,7 +11,7 @@ import {
   GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, query, where, runTransaction
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp, query, where, runTransaction
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Agenda de freelancers ativos",recruitment:"Agenda de captação",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
@@ -133,7 +133,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <button class="btn btn-dark auth-submit" id="logoutBtn">Sair da conta</button>
     </section></main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
-  loadEmployeeGoalSummary(user);
+  loadEmployeeGoalSummary(user,profile,employeeId);
   loadEmployeeAgenda(user,employeeId);
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{
@@ -301,8 +301,21 @@ async function saveGoal(event){
     errorEl.textContent="Não foi possível salvar. Confira se as regras atualizadas do Firestore foram publicadas.";
   }finally{button.disabled=false;button.textContent="Salvar meta";}
 }
-async function loadEmployeeGoalSummary(user){
+function employeeGoalsEligible(profile){
+  if(profile?.goalsManualOverride===true)return true;
+  const admission=profile?.admissionDate;
+  if(!admission||!/^\d{4}-\d{2}-\d{2}$/.test(admission))return false;
+  const [year,month,day]=admission.split("-").map(Number);
+  const eligible=new Date(year,month-1,day);
+  eligible.setMonth(eligible.getMonth()+6);
+  return new Date()>=eligible;
+}
+async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
   const target=document.getElementById("employeeGoalSummary");if(!target)return;
+  if(!employeeGoalsEligible(profile)){
+    target.innerHTML='<div class="eyebrow">META COLETIVA DO MÊS</div><h2>Visualização ainda não liberada</h2><p class="muted">O acompanhamento das metas ficará disponível após 6 meses da sua data de admissão.</p>';
+    return;
+  }
   const month=currentMonthKey();
   try{
     const snap=await getDoc(doc(db,"goal_public",month));
@@ -915,14 +928,15 @@ function openEmployeeEditor(employeeId){
 async function saveEmployeeChanges(event,employeeId,emailLocked){
  event.preventDefault();if(!currentAdmin)return;
  const form=event.currentTarget,button=document.getElementById("saveEmployeeChanges"),error=document.getElementById("employeeEditError");
- const fullName=form.elements.fullName.value.trim(),phone=form.elements.phone.value.trim(),email=emailLocked?employeeCache.get(employeeId)?.email||"":form.elements.email.value.trim().toLowerCase(),admissionDate=form.elements.admissionDate.value,birthday=form.elements.birthday.value.trim(),pixKey=form.elements.pixKey.value.trim();
+ const fullName=form.elements.fullName.value.trim(),phone=form.elements.phone.value.trim(),email=emailLocked?employeeCache.get(employeeId)?.email||"":form.elements.email.value.trim().toLowerCase(),admissionDate=form.elements.admissionDate.value,birthday=form.elements.birthday.value.trim(),pixKey=form.elements.pixKey.value.trim(),goalsManualOverride=form.elements.goalsManualOverride.checked;
  if(fullName.length<2){error.textContent="Informe o nome completo.";return;}
  if(birthday&&!/^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])$/.test(birthday)){error.textContent="Informe o aniversário no formato DD/MM.";return;}
  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){error.textContent="Informe um e-mail válido.";return;}
  button.disabled=true;button.textContent="Salvando...";
  try{
   if(email&&!emailLocked){const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(matches.docs.some(d=>d.id!==employeeId))throw new Error("Este e-mail já está cadastrado em outro perfil.");}
-  await updateDoc(doc(db,"employees",employeeId),{fullName,phone,email,admissionDate,birthday,pixKey,updatedAt:serverTimestamp()});
+  const goalsEligibleAt=admissionDate?Timestamp.fromDate((()=>{const [y,m,d]=admissionDate.split("-").map(Number);const date=new Date(y,m-1,d);date.setMonth(date.getMonth()+6);return date;})()):null;
+  await updateDoc(doc(db,"employees",employeeId),{fullName,phone,email,admissionDate,birthday,pixKey,goalsEligibleAt,goalsManualOverride,goalsOverrideUpdatedAt:serverTimestamp(),goalsOverrideUpdatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
   closeEmployeeEditor();await loadEmployees();
  }catch(err){console.error("Erro ao editar colaborador:",err);error.textContent=err.message||"Não foi possível salvar. Confira as permissões do Firestore.";button.disabled=false;button.textContent="Salvar alterações";}
 }
