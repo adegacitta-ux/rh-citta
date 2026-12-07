@@ -301,14 +301,21 @@ async function saveGoal(event){
     errorEl.textContent="Não foi possível salvar. Confira se as regras atualizadas do Firestore foram publicadas.";
   }finally{button.disabled=false;button.textContent="Salvar meta";}
 }
+function calculateGoalsEligibleAt(admissionDate){
+ if(!admissionDate||!/^\d{4}-\d{2}-\d{2}$/.test(admissionDate))return null;
+ const [year,month,day]=admissionDate.split("-").map(Number);
+ const targetMonthIndex=month-1+6;
+ const targetYear=year+Math.floor(targetMonthIndex/12);
+ const targetMonth=targetMonthIndex%12;
+ const lastDay=new Date(targetYear,targetMonth+1,0).getDate();
+ return new Date(targetYear,targetMonth,Math.min(day,lastDay),0,0,0,0);
+}
 function employeeGoalsEligible(profile){
   if(profile?.goalsManualOverride===true)return true;
   const admission=profile?.admissionDate;
   if(!admission||!/^\d{4}-\d{2}-\d{2}$/.test(admission))return false;
-  const [year,month,day]=admission.split("-").map(Number);
-  const eligible=new Date(year,month-1,day);
-  eligible.setMonth(eligible.getMonth()+6);
-  return new Date()>=eligible;
+  const eligible=calculateGoalsEligibleAt(admission);
+  return !!eligible&&new Date()>=eligible;
 }
 async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
   const target=document.getElementById("employeeGoalSummary");if(!target)return;
@@ -828,7 +835,7 @@ function pageTemplate(view){
  return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
 function employeesTemplate(){
- return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Funcionários</h1><p class='muted'>Cadastre freelancers manualmente ou aprove inscrições recebidas pelo link.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form><p class='muted'>Informe o e-mail da Conta Google de cada pessoa na lista abaixo. A vinculação será automática após login com e-mail verificado.</p></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Freelancers cadastrados</h2></div><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
+ return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Funcionários</h1><p class='muted'>Cadastre freelancers manualmente ou aprove inscrições recebidas pelo link.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form><p class='muted'>Informe o e-mail da Conta Google de cada pessoa na lista abaixo. A vinculação será automática após login com e-mail verificado.</p></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Freelancers cadastrados</h2></div><div class='employee-list-actions'><button class='btn btn-outline' id='migrateGoalEligibility'>Preparar acesso às metas</button><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
 }
 const currentTeamImport=[
  {key:"ramon",name:"Ramon",admissionDate:"2024-04-19",birthday:"18/06"},
@@ -846,7 +853,7 @@ async function saveManualEmployee(event){
  if(fullName.length<2||!admissionDate){error.textContent="Informe o nome completo e a data de admissão.";return;}
  if(birthday&&!/^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])$/.test(birthday)){error.textContent="Informe o aniversário no formato DD/MM.";return;}
  button.disabled=true;button.textContent="Salvando...";
- try{const ref=doc(collection(db,"employees"));await setDoc(ref,{uid:ref.id,fullName,phone,email,status:"active",birthDate:"",birthday,admissionDate,pixKey,source:"manual",linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();error.textContent="Freelancer cadastrado e ativo.";await loadEmployees();}
+ try{const ref=doc(collection(db,"employees"));await setDoc(ref,{uid:ref.id,fullName,phone,email,status:"active",birthDate:"",birthday,admissionDate,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(admissionDate)),goalsManualOverride:false,pixKey,source:"manual",linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();error.textContent="Freelancer cadastrado e ativo.";await loadEmployees();}
  catch(err){console.error(err);error.textContent="Não foi possível cadastrar. Verifique as permissões do Firestore.";}
  finally{button.disabled=false;button.textContent="Cadastrar freelancer ativo";}
 }
@@ -855,7 +862,7 @@ async function importCurrentEmployees(){
  if(!confirm("Incluir os 7 freelancers da lista como ativos? Registros já importados serão ignorados."))return;
  button.disabled=true;button.textContent="Incluindo...";
  try{const snap=await getDocs(collection(db,"employees")),existing=new Set(snap.docs.map(d=>d.data().legacyKey).filter(Boolean));let added=0,skipped=0;
-  for(const p of currentTeamImport){if(existing.has(p.key)){skipped++;continue;}const ref=doc(collection(db,"employees"));await setDoc(ref,{uid:ref.id,fullName:p.name,phone:"",email:"",status:"active",birthDate:"",birthday:p.birthday,admissionDate:p.admissionDate,pixKey:"",source:"manual",legacyKey:p.key,linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});added++;}
+  for(const p of currentTeamImport){if(existing.has(p.key)){skipped++;continue;}const ref=doc(collection(db,"employees"));await setDoc(ref,{uid:ref.id,fullName:p.name,phone:"",email:"",status:"active",birthDate:"",birthday:p.birthday,admissionDate:p.admissionDate,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(p.admissionDate)),goalsManualOverride:false,pixKey:"",source:"manual",legacyKey:p.key,linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});added++;}
   await loadEmployees();alert("Importação concluída: "+added+" incluído(s), "+skipped+" já existente(s).");
  }catch(error){console.error(error);alert("Não foi possível concluir a inclusão. Atualize a lista antes de tentar novamente.");}
  finally{button.disabled=false;button.textContent="Incluir equipe atual (7)";}
@@ -939,10 +946,33 @@ async function saveEmployeeChanges(event,employeeId,emailLocked){
  button.disabled=true;button.textContent="Salvando...";
  try{
   if(email&&!emailLocked){const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(matches.docs.some(d=>d.id!==employeeId))throw new Error("Este e-mail já está cadastrado em outro perfil.");}
-  const goalsEligibleAt=admissionDate?Timestamp.fromDate((()=>{const [y,m,d]=admissionDate.split("-").map(Number);const date=new Date(y,m-1,d);date.setMonth(date.getMonth()+6);return date;})()):null;
+  const eligibleDate=calculateGoalsEligibleAt(admissionDate);
+  const goalsEligibleAt=eligibleDate?Timestamp.fromDate(eligibleDate):null;
   await updateDoc(doc(db,"employees",employeeId),{fullName,phone,email,admissionDate,birthday,pixKey,goalsEligibleAt,goalsManualOverride,goalsOverrideUpdatedAt:serverTimestamp(),goalsOverrideUpdatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
   closeEmployeeEditor();await loadEmployees();
  }catch(err){console.error("Erro ao editar colaborador:",err);error.textContent=err.message||"Não foi possível salvar. Confira as permissões do Firestore.";button.disabled=false;button.textContent="Salvar alterações";}
+}
+async function migrateGoalEligibility(){
+ if(!currentAdmin)return;
+ const button=document.getElementById("migrateGoalEligibility");if(!button)return;
+ if(!confirm("Preparar a data de liberação das metas para todos os colaboradores com data de admissão? Nenhuma liberação manual será alterada."))return;
+ button.disabled=true;button.textContent="Preparando...";
+ try{
+  const snap=await getDocs(collection(db,"employees"));
+  const pending=snap.docs.filter(d=>!d.data().goalsEligibleAt&&calculateGoalsEligibleAt(d.data().admissionDate));
+  let updated=0;
+  for(let i=0;i<pending.length;i+=450){
+   const batch=writeBatch(db);
+   pending.slice(i,i+450).forEach(d=>{
+    const eligible=calculateGoalsEligibleAt(d.data().admissionDate);
+    batch.update(d.ref,{goalsEligibleAt:Timestamp.fromDate(eligible),goalsManualOverride:d.data().goalsManualOverride===true,updatedAt:serverTimestamp()});
+   });
+   await batch.commit();updated+=pending.slice(i,i+450).length;
+  }
+  await loadEmployees();
+  alert("Preparação concluída: "+updated+" cadastro(s) atualizado(s). Cadastros sem data de admissão precisam ser corrigidos manualmente.");
+ }catch(error){console.error("RH Città - erro ao preparar acesso às metas:",error);alert("Não foi possível preparar os cadastros. Confira as permissões do Firestore e tente novamente.");}
+ finally{button.disabled=false;button.textContent="Preparar acesso às metas";}
 }
 async function loadEmployees(){
  const target=document.getElementById("employeeList");if(!target)return;target.innerHTML="<p class='muted'>Carregando cadastros...</p>";
@@ -975,6 +1005,7 @@ function navigate(view){
  if(view==="employees"){
   content.innerHTML=employeesTemplate();
   document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);
+  document.getElementById("migrateGoalEligibility").addEventListener("click",migrateGoalEligibility);
   document.getElementById("manualEmployeeForm").addEventListener("submit",saveManualEmployee);
   fillKnownEmployeeEmails();
   loadEmployees();
