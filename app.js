@@ -4,6 +4,7 @@ import { auth, db } from "./firebase.js";
 const GOOGLE_CALENDAR_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
 const GOOGLE_CALENDAR_ID = "ac50356cd90665aa4e6c514e28e22dc641a7909d268acaa10eeee732febcd7c0@group.calendar.google.com";
 const GOOGLE_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+const GOOGLE_CALENDAR_CONSENT_KEY = "rhCittaGoogleCalendarConsent";
 let googleCalendarToken = null;
 let googleTokenClient = null;
 import {
@@ -315,12 +316,18 @@ function requestGoogleCalendarToken(){
     scope:GOOGLE_CALENDAR_SCOPE,
     callback:response=>{
      if(response.error){googleCalendarToken=null;reject(new Error(response.error_description||response.error));return;}
-     googleCalendarToken=response.access_token;resolve(googleCalendarToken);
+     googleCalendarToken=response.access_token;
+     try{localStorage.setItem(GOOGLE_CALENDAR_CONSENT_KEY,"granted");}catch(storageError){}
+     resolve(googleCalendarToken);
     },
     error_callback:error=>reject(new Error(error.message||"Não foi possível abrir a autorização do Google."))
    });
   }
-  googleTokenClient.requestAccessToken({prompt:googleCalendarToken?"":"consent"});
+  // Após a primeira autorização, solicita um novo token sem repetir a tela de consentimento.
+  // O token nunca é salvo no navegador; somente a confirmação de consentimento é lembrada.
+  let previouslyAuthorized=false;
+  try{previouslyAuthorized=localStorage.getItem(GOOGLE_CALENDAR_CONSENT_KEY)==="granted";}catch(storageError){}
+  googleTokenClient.requestAccessToken({prompt:googleCalendarToken?"":(previouslyAuthorized?"":"consent")});
  });
 }
 async function googleCalendarRequest(path,options={}){
