@@ -14,7 +14,7 @@ form.addEventListener("submit",async event=>{
     name:document.getElementById("candidateName").value.trim(),
     phone:document.getElementById("candidatePhone").value.trim(),
     email:document.getElementById("candidateEmail").value.trim().toLowerCase(),
-    role:roles.join(", "),
+    role:roles[0] || "",
     roles,
     experience:document.getElementById("candidateExperience").value.trim(),
     availability:document.getElementById("candidateAvailability").value.trim(),
