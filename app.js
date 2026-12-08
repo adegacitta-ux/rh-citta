@@ -439,7 +439,18 @@ async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
     const goal=snap.data();
     const percent=Number(goal.percent)||0;
     const bar=Math.min(100,Math.max(0,Number(goal.bar)||0));
-    target.innerHTML=`<div class="eyebrow">META COLETIVA DO MÊS</div><h2>${percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</h2><div class="goal-progress-track" role="progressbar" aria-valuenow="${Math.round(bar)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${bar}%"></span></div><div class="goal-percent"><span>da meta coletiva alcançada</span></div><p class="muted">Cada atendimento e cada cuidado contam. Vamos juntos!</p>`;
+    const gaugeStatus=percent>=100?"green":percent>=70?"yellow":"red";
+    const gaugeLabel=percent>=100?"Meta atingida":percent>=70?"Atenção: em progresso":"Abaixo do ritmo esperado";
+    target.innerHTML=`<div class="eyebrow">META COLETIVA DO MÊS</div>
+      <h2 class="employee-goal-percent">${percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</h2>
+      <div class="goal-gauge-wrap">
+        <div class="goal-gauge" role="meter" aria-label="Percentual da meta coletiva atingida" aria-valuenow="${Math.round(bar)}" aria-valuemin="0" aria-valuemax="100">
+          <span class="goal-gauge-marker" style="left:${bar}%"></span>
+        </div>
+        <div class="goal-gauge-scale"><span>0%</span><span>70%</span><span>100%</span></div>
+      </div>
+      <div class="goal-percent"><b class="goal-percent-value ${gaugeStatus}">${percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</b><span>${gaugeLabel} · da meta coletiva alcançada</span></div>
+      <p class="muted">Cada atendimento e cada cuidado contam. Vamos juntos!</p>`;
   }catch(error){
     console.error("RH Città - erro ao consultar meta para equipe:",error);
     target.innerHTML='<div class="eyebrow">META COLETIVA DO MÊS</div><p class="muted">Não foi possível carregar a meta agora.</p>';
