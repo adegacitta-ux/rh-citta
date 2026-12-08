@@ -701,12 +701,21 @@ async function loadActiveAgenda(){
   const allEmployees=employees.docs.map(d=>({id:d.id,...d.data()}));
   const names=Object.fromEntries(allEmployees.map(e=>[e.id,e.fullName||e.email||"Freelancer"]));
   const list=document.getElementById("shiftList");
-  list.innerHTML=shiftRows.length?shiftRows.map(s=>{
-   const response=s.responseStatus||"pending";
-   const responseLabel=response==="confirmed"?"Confirmado":response==="declined"?"Recusado":"Pendente";
-   const responseClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
-   return `<article class="agenda-row"><div><b>${dateLabel(s.date)} • ${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span></div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
-  }).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
+  const shiftsByDate=shiftRows.reduce((groups,shift)=>{
+   const key=shift.date||"sem-data";
+   (groups[key]||(groups[key]=[])).push(shift);
+   return groups;
+  },{});
+  list.innerHTML=shiftRows.length?Object.entries(shiftsByDate).map(([date,dayShifts])=>`
+   <section class="shift-day-group">
+    <div class="shift-day-heading"><b>${date==="sem-data"?"Data não definida":dateLabel(date)}</b><span>${dayShifts.length} ${dayShifts.length===1?"pessoa escalada":"pessoas escaladas"}</span></div>
+    <div class="shift-day-people">${dayShifts.map(s=>{
+     const response=s.responseStatus||"pending";
+     const responseLabel=response==="confirmed"?"Confirmado":response==="declined"?"Recusado":"Pendente";
+     const responseClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
+     return `<article class="agenda-row"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span></div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
+    }).join("")}</div>
+   </section>`).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
   const unavailableList=document.getElementById("unavailableList");
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   unavailableList.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)} • ${escapeHtml(names[u.uid]||"Freelancer")}</b><small>${escapeHtml(u.reason||"Sem observação")}</small></div><div class="agenda-row-actions"><span class="agenda-tag unavailable-tag">Indisponível</span><button type="button" class="text-button agenda-action" data-remove-availability="${escapeHtml(u.id)}">Remover</button></div></article>`).join(""):'<p class="muted">Nenhuma indisponibilidade informada.</p>';
