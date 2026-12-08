@@ -131,7 +131,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
     <main class="auth-screen"><section class="auth-card">
       <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
       <div class="eyebrow">ACESSO LIBERADO</div><h1>Bem-vindo(a), ${escapeHtml(profile.fullName||user.displayName||"")}</h1>
-      <p class="muted">Seu cadastro foi aprovado. Os módulos destinados à equipe serão disponibilizados neste painel conforme forem ativados.</p>
+      <p class="muted">Seu cadastro está ativo. Consulte suas escalas, registre seu ponto e acompanhe as informações liberadas pelo RH neste painel.</p>
       <div class="status-panel approved"><span class="status-dot"></span><div><b>Cadastro aprovado</b><small>Você já faz parte da equipe cadastrada do Città.</small></div></div>
       <div class="panel employee-clock-panel" id="employeeClockPanel">
         <div class="eyebrow">MEU PONTO</div><h2>Entrada e saída</h2>
