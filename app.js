@@ -1,5 +1,5 @@
 import { auth, db } from "./firebase.js";
-import { renderReservationsPage } from "./reservations.js?v=20261208-monthly";
+import { renderReservationsPage } from "./reservations.js?v=20261208-monthly2";
 
 // Google Calendar — agenda exclusiva do RH Città
 const GOOGLE_CALENDAR_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
