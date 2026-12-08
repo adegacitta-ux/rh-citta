@@ -355,11 +355,11 @@ function staffingMarkup(people) {
     const maxHealthy = count * role.healthy;
     const perPerson = count ? people / count : 0;
     const state = perPerson > role.attention ? "danger" : perPerson > role.healthy ? "warning" : "success";
-    return '<article class="reservation-staff-card"><div><b>' + role.label + '</b><small>' +
+    return '<button type="button" class="reservation-staff-card reservation-staff-select" data-staff-role="' + role.key + '" data-staff-label="' + escapeHtml(role.label) + '" aria-label="Escolher freelancer para ' + escapeHtml(role.label) + '"><div><b>' + role.label + '</b><small>' +
       role.healthy + ' clientes por profissional · atenção acima de ' + role.attention +
       '</small></div><strong>' + count + '</strong><span class="reservation-state ' + state + '">' +
       (count ? (perPerson <= role.healthy ? "Dentro da meta saudável" : "Próximo do limite") : "Sem previsão de equipe") +
-      '</span><small>Capacidade saudável calculada: ' + maxHealthy + ' clientes</small></article>';
+      '</span><small>Capacidade saudável calculada: ' + maxHealthy + ' clientes</small><em>Toque para escolher freelancer</em></button>';
   }).join("");
 }
 function renderReservationData() {
@@ -382,7 +382,7 @@ function renderReservationData() {
   staffing.innerHTML = '<div class="reservation-staff-summary"><div><span class="eyebrow">PÚBLICO DE REFERÊNCIA</span><strong>' + expected + ' pessoas</strong><small>' +
     (counts.afterRelease ? "Após as 20h, considera somente reservas com chegada confirmada." : "Antes das 20h, considera todas as reservas com quantidade informada.") +
     '</small></div><span class="reservation-provisional">Parâmetros iniciais</span></div><div class="reservation-staff-grid">' +
-    staffingMarkup(expected) + '</div><p class="muted reservation-note">A previsão considera 100% das pessoas reservadas até as 20h. Clientes sem reserva devem ser estimados manualmente. O ERP ainda não aplica uma taxa histórica de comparecimento.</p><div class="reservation-scale-action"><button class="btn btn-dark" id="scheduleTeamForDate" type="button">Escalar equipe para este dia</button><small>Abre a agenda de freelancers com a data já preenchida.</small></div>';
+    staffingMarkup(expected) + '</div><div id="staffingEmployeePicker" class="staffing-employee-picker" hidden></div><p class="muted reservation-note">A previsão considera 100% das pessoas reservadas até as 20h. Clientes sem reserva devem ser estimados manualmente. O ERP ainda não aplica uma taxa histórica de comparecimento.</p><div class="reservation-scale-action"><button class="btn btn-dark" id="scheduleTeamForDate" type="button">Escalar equipe para este dia</button><small>Abre a agenda de freelancers com a data já preenchida.</small></div>';
   if (!currentReservations.length) {
     list.innerHTML = '<p class="muted">Nenhuma reserva importada para esta data. Conecte a agenda e clique em “Importar / atualizar reservas”.</p>';
     return;
@@ -490,6 +490,30 @@ export async function renderReservationsPage(container) {
     currentDate = dateInput.value || todayInSaoPaulo();
     await loadSavedData();
     if (reservationToken) await importReservations();
+  });
+  document.getElementById("reservationStaffing").addEventListener("click", async event => {
+    const card = event.target.closest("[data-staff-role]");
+    if (!card) return;
+    const picker = document.getElementById("staffingEmployeePicker");
+    const roleKey = card.dataset.staffRole;
+    const roleLabel = card.dataset.staffLabel;
+    picker.hidden = false;
+    picker.innerHTML = '<p class="muted">Carregando freelancers ativos...</p>';
+    try {
+      const snap = await getDocs(query(collection(db, "employees"), where("status", "==", "active")));
+      const employees = snap.docs.map(item => ({ id: item.id, ...item.data() })).sort((a,b) => (a.fullName || "").localeCompare(b.fullName || "", "pt-BR"));
+      picker.innerHTML = '<div class="staffing-picker-heading"><div><b>Escolher para ' + escapeHtml(roleLabel) + '</b><small>' + dateLabel(currentDate) + '</small></div><button type="button" class="text-button" id="closeStaffingPicker">Fechar</button></div>' +
+        (employees.length ? '<div class="staffing-picker-list">' + employees.map(employee => '<label><input type="checkbox" value="' + escapeHtml(employee.id) + '"><span>' + escapeHtml(employee.fullName || employee.email || "Freelancer") + '</span></label>').join("") + '</div><button type="button" class="btn btn-dark" id="confirmStaffingSelection">Continuar com selecionados</button>' : '<p class="muted">Nenhum freelancer ativo cadastrado.</p>');
+      document.getElementById("closeStaffingPicker").addEventListener("click", () => { picker.hidden = true; });
+      const confirm = document.getElementById("confirmStaffingSelection");
+      if (confirm) confirm.addEventListener("click", () => {
+        const ids = [...picker.querySelectorAll('input[type="checkbox"]:checked')].map(input => input.value);
+        if (!ids.length) { setStatus("Selecione pelo menos um freelancer para " + roleLabel + ".", true); return; }
+        if (typeof window.rhCittaOpenScaleForDate === "function") window.rhCittaOpenScaleForDate(currentDate, roleLabel, ids);
+      });
+    } catch (error) {
+      picker.innerHTML = '<p class="form-error">Não foi possível carregar os freelancers: ' + escapeHtml(error.message) + '</p>';
+    }
   });
   document.getElementById("scheduleTeamForDate").addEventListener("click", () => {
     if (typeof window.rhCittaOpenScaleForDate === "function") window.rhCittaOpenScaleForDate(currentDate);
