@@ -897,7 +897,7 @@ async function saveHoursEntry(event){
   if(!currentEmployee.exists()||currentEmployee.data().status!=="active")throw new Error("Este colaborador não está ativo. Atualize a tela e selecione alguém da equipe ativa.");
   await setDoc(doc(collection(db,"payroll_entries")),{date,uid,employeeName:person.fullName||"Freelancer",startTime,endTime,hours:Number(hours.toFixed(2)),hourlyRate:Number(rate.toFixed(2)),totalAmount:Number((hours*rate).toFixed(2)),pixKey:person.pixKey||"",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
   document.getElementById("hoursForm").reset();updateHoursPreview();await loadHoursHistory();
- }catch(err){console.error(err);error.textContent="Não foi possível salvar. Verifique as regras do Firestore.";}
+ }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
  finally{button.disabled=false;button.textContent="Salvar lançamento de horas";}
 }
 async function loadHoursHistory(){
