@@ -11,6 +11,7 @@ form.addEventListener("submit",async event=>{
   const candidate={
     name:document.getElementById("candidateName").value.trim(),
     phone:document.getElementById("candidatePhone").value.trim(),
+    email:document.getElementById("candidateEmail").value.trim().toLowerCase(),
     role:document.getElementById("candidateRole").value.trim(),
     experience:document.getElementById("candidateExperience").value.trim(),
     availability:document.getElementById("candidateAvailability").value.trim(),
@@ -20,7 +21,7 @@ form.addEventListener("submit",async event=>{
     source:"public_link",
     privacyAccepted:document.getElementById("privacyAccepted").checked
   };
-  if(candidate.name.length<2||candidate.phone.length<8||!candidate.role||!candidate.privacyAccepted){
+  if(candidate.name.length<2||candidate.phone.length<8||!candidate.role||!candidate.privacyAccepted||(candidate.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidate.email))){
     message.className="public-message error";
     message.textContent="Confira os campos obrigatórios e autorize o uso dos dados para recrutamento.";
     return;
