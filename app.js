@@ -809,7 +809,7 @@ async function loadTimeClockAdmin(){
 }
 function payrollTemplate(){
  return `<div class="welcome-row"><div><div class="eyebrow">FECHAMENTO DA EQUIPE</div><h1>Ponto e pagamentos</h1><p class="muted">Registre a taxa de serviço de cada noite e faça o rateio entre quem trabalhou.</p></div><span class="demo-tag">RATEIO IGUALITÁRIO</span></div>
- <div class="panel"><div class="panel-heading"><div><div class="eyebrow">RESUMO MENSAL</div><h2>Prévia do fechamento por freelancer</h2></div><button class="btn btn-dark" id="reloadMonthlySummary" type="button">Atualizar</button></div><div class="goal-fields"><label>Competência<input id="payrollMonth" type="month"></label></div><div id="monthlyPayrollSummary"><p class="muted">Carregando resumo mensal...</p></div><p class="muted">Prévia calculada com lançamentos manuais de horas e rateios de taxa de serviço registrados no sistema. Ainda não representa confirmação de pagamento.</p></div>
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">RESUMO MENSAL</div><h2>Prévia do fechamento por freelancer</h2></div><button class="btn btn-dark" id="reloadMonthlySummary" type="button">Atualizar</button></div><div class="goal-fields"><label>Competência<input id="payrollMonth" type="month"></label></div><div id="monthlyPayrollSummary"><p class="muted">Carregando resumo mensal...</p></div><p class="muted">Prévia calculada com lançamentos aprovados de horas (manuais ou importados do ponto) e rateios de taxa de serviço. Ainda não representa confirmação de pagamento.</p></div>
  <div class="panel"><div class="eyebrow">TAXA DE SERVIÇO • 10%</div><h2>Fechamento da noite</h2>
  <form id="serviceForm" class="goal-form"><div class="goal-fields service-fields">
  <label>Data da noite<input id="serviceDate" type="date" required></label>
@@ -820,11 +820,11 @@ function payrollTemplate(){
  <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit">Salvar fechamento da noite</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">REGISTROS ANTERIORES</div><h2>Histórico de taxa de serviço</h2></div><button class="btn btn-dark" id="reloadServiceHistory" type="button">Atualizar</button></div><div id="serviceHistory"><p class="muted">Carregando histórico...</p></div></div>
  <div class="panel"><div class="eyebrow">VALOR DA HORA</div><h2>Configurar remuneração por freelancer</h2><p class="muted">Defina o valor combinado por hora. O sistema guardará uma cópia desse valor em cada lançamento, para não alterar pagamentos antigos.</p><div id="payrollRates"><p class="muted">Carregando equipe...</p></div></div>
- <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO PELO CELULAR</div><h2>Registros de entrada e saída</h2></div><button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button></div><div id="timeClockAdminList"><p class="muted">Carregando registros...</p></div></div>\n <div class="panel"><div class="eyebrow">LANÇAMENTO MANUAL DE PONTO</div><h2>Registrar horas trabalhadas</h2><form id="hoursForm" class="goal-form"><div class="goal-fields">
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO PELO CELULAR</div><h2>Registros de entrada e saída</h2></div><div><button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button> <button class="btn btn-dark" id="importClockEntries" type="button">Importar pontos fechados</button></div></div><p class="muted">Os registros fechados podem ser importados para a apuração. Eles entram como pendentes e só contam no resumo depois da sua aprovação.</p><p class="form-error" id="clockImportMessage" role="status"></p><div id="timeClockAdminList"><p class="muted">Carregando registros...</p></div></div>\n <div class="panel"><div class="eyebrow">LANÇAMENTO MANUAL DE PONTO</div><h2>Registrar horas trabalhadas</h2><form id="hoursForm" class="goal-form"><div class="goal-fields">
  <label>Data do turno<input id="hoursDate" type="date" required></label><label>Freelancer<select id="hoursWorker" required><option value="">Selecione</option></select></label><label>Hora de entrada<input id="hoursStart" type="time" required></label><label>Hora de saída<input id="hoursEnd" type="time" required></label>
  </div><div id="hoursPreview" class="service-preview"><p class="muted">Selecione o freelancer e informe as horas para calcular.</p></div><p class="form-error" id="hoursError" role="alert"></p><button class="btn btn-dark" id="saveHoursBtn" type="submit">Salvar lançamento de horas</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">APURAÇÃO MANUAL</div><h2>Horas e valores registrados</h2></div><button class="btn btn-dark" id="reloadHoursHistory" type="button">Atualizar</button></div><div id="hoursHistory"><p class="muted">Carregando lançamentos...</p></div></div>
- <div class="panel payroll-next"><div class="eyebrow">PRÓXIMAS ENTREGAS</div><h2>Importação do relógio de ponto</h2><p class="muted">Quando o relógio chegar, vamos validar o XML real e substituir os lançamentos manuais pela conferência automática de entradas, saídas e horas. Os registros manuais já salvos serão preservados.</p></div>`;
+ <div class="panel payroll-next"><div class="eyebrow">CONFERÊNCIA DO RH</div><h2>Importação protegida</h2><p class="muted">Somente registros com entrada e saída são importados. O sistema calcula as horas usando os horários do servidor, aplica o valor/hora cadastrado no momento da importação e aguarda sua aprovação antes de incluir no resumo mensal. Registros manuais anteriores são preservados.</p></div>`;
 }
 function selectedServiceWorkers(){return [...document.querySelectorAll(".service-worker.selected")].map(b=>({uid:b.dataset.uid,name:b.dataset.name}));}
 function updateServicePreview(){
@@ -902,15 +902,57 @@ async function saveHoursEntry(event){
  try{
   const currentEmployee=await getDoc(doc(db,"employees",uid));
   if(!currentEmployee.exists()||currentEmployee.data().status!=="active")throw new Error("Este colaborador não está ativo. Atualize a tela e selecione alguém da equipe ativa.");
-  await setDoc(doc(collection(db,"payroll_entries")),{date,uid,employeeName:person.fullName||"Freelancer",startTime,endTime,hours:Number(hours.toFixed(2)),hourlyRate:Number(rate.toFixed(2)),totalAmount:Number((hours*rate).toFixed(2)),pixKey:person.pixKey||"",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
+  await setDoc(doc(collection(db,"payroll_entries")),{date,uid,employeeName:person.fullName||"Freelancer",startTime,endTime,hours:Number(hours.toFixed(2)),hourlyRate:Number(rate.toFixed(2)),totalAmount:Number((hours*rate).toFixed(2)),pixKey:person.pixKey||"",status:"approved",source:"manual",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
   document.getElementById("hoursForm").reset();updateHoursPreview();await loadHoursHistory();
  }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
  finally{button.disabled=false;button.textContent="Salvar lançamento de horas";}
 }
+async function approveImportedHours(entryId,button){
+ if(!confirm("Aprovar este lançamento para entrar no resumo de pagamentos?"))return;
+ button.disabled=true;button.textContent="Aprovando...";
+ try{await updateDoc(doc(db,"payroll_entries",entryId),{status:"approved",approvedAt:serverTimestamp(),approvedBy:auth.currentUser.uid});await loadHoursHistory();await loadMonthlyPayrollSummary();}
+ catch(error){console.error(error);alert("Não foi possível aprovar. Verifique as permissões do Firestore.");button.disabled=false;button.textContent="Aprovar lançamento";}
+}
+function clockDateParts(value){
+ const date=value?.toDate?value.toDate():value instanceof Date?value:new Date(value);
+ const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
+ const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;
+}
+function clockTimeParts(value){
+ const date=value?.toDate?value.toDate():value instanceof Date?value:new Date(value);
+ return new Intl.DateTimeFormat("pt-BR",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(date);
+}
+async function importClosedClockEntries(){
+ const button=document.getElementById("importClockEntries"),message=document.getElementById("clockImportMessage");
+ if(!button||!message)return;
+ if(!confirm("Importar os registros de ponto que já têm entrada e saída? Eles ficarão pendentes para sua conferência e não entrarão no resumo até serem aprovados."))return;
+ button.disabled=true;button.textContent="Importando...";message.textContent="";
+ try{
+  const [clockSnap,payrollSnap,employeesSnap]=await Promise.all([getDocs(collection(db,"time_entries")),getDocs(collection(db,"payroll_entries")),getDocs(collection(db,"employees"))]);
+  const existing=new Set(payrollSnap.docs.map(d=>d.data().sourceTimeEntryId).filter(Boolean));
+  const people=new Map(employeesSnap.docs.map(d=>[d.id,d.data()]));
+  const candidates=clockSnap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.entryAt&&x.exitAt&&!existing.has(x.id));
+  let imported=0,missingRate=0,invalid=0;
+  for(const entry of candidates){
+   const person=people.get(entry.employeeId),rate=Number(person?.hourlyRate)||0;
+   const start=entry.entryAt?.toMillis?.(),end=entry.exitAt?.toMillis?.();
+   if(!start||!end||end<=start){invalid++;continue;}
+   const hours=(end-start)/3600000;
+   if(hours>16){invalid++;continue;}
+   if(!person||person.status!=="active"||rate<=0){missingRate++;continue;}
+   await setDoc(doc(collection(db,"payroll_entries")),{date:clockDateParts(entry.entryAt),uid:entry.employeeId,employeeName:entry.employeeName||person.fullName||"Freelancer",startTime:clockTimeParts(entry.entryAt),endTime:clockTimeParts(entry.exitAt),hours:Number(hours.toFixed(2)),hourlyRate:Number(rate.toFixed(2)),totalAmount:Number((hours*rate).toFixed(2)),pixKey:person.pixKey||"",source:"time_clock",sourceTimeEntryId:entry.id,status:"pending_review",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
+   existing.add(entry.id);imported++;
+  }
+  message.textContent=imported+" registro(s) importado(s) para conferência. "+missingRate+" sem valor/hora cadastrado; "+invalid+" inválido(s) ou acima de 16 horas.";
+  await Promise.all([loadHoursHistory(),loadMonthlyPayrollSummary()]);
+ }catch(error){console.error(error);message.textContent="Não foi possível importar os pontos. Confira as permissões do Firestore e tente novamente.";}
+ finally{button.disabled=false;button.textContent="Importar pontos fechados";}
+}
 async function loadHoursHistory(){
  const target=document.getElementById("hoursHistory");if(!target)return;
  try{const snap=await getDocs(collection(db,"payroll_entries")),rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
- target.innerHTML=rows.length?rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(x.date)} • ${escapeHtml(x.employeeName)}</b><small>${x.startTime&&x.endTime?`Entrada ${escapeHtml(x.startTime)} • Saída ${escapeHtml(x.endTime)} • `:""}${Number(x.hours).toLocaleString("pt-BR")} horas × ${money(x.hourlyRate)} por hora</small></div><strong>${money(x.totalAmount)}</strong></div><small class="muted">PIX: ${escapeHtml(x.pixKey||"Não informado")}</small></article>`).join(""):'<p class="muted">Nenhum lançamento de horas registrado.</p>';
+ target.innerHTML=rows.length?rows.map(x=>{const pending=x.status==="pending_review";return `<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(x.date)} • ${escapeHtml(x.employeeName)}</b><small>${x.startTime&&x.endTime?`Entrada ${escapeHtml(x.startTime)} • Saída ${escapeHtml(x.endTime)} • `:""}${Number(x.hours).toLocaleString("pt-BR")} horas × ${money(x.hourlyRate)} por hora</small><small class="muted">${pending?"PENDENTE DE CONFERÊNCIA":x.source==="time_clock"?"Ponto importado e aprovado":"Lançamento aprovado"}</small></div><strong>${money(x.totalAmount)}</strong></div><small class="muted">PIX: ${escapeHtml(x.pixKey||"Não informado")}</small>${pending?`<button class="btn btn-dark" type="button" data-approve-hours="${escapeHtml(x.id)}">Aprovar lançamento</button>`:""}</article>`;}).join(""):'<p class="muted">Nenhum lançamento de horas registrado.</p>';
+ target.querySelectorAll("[data-approve-hours]").forEach(btn=>btn.addEventListener("click",()=>approveImportedHours(btn.dataset.approveHours,btn)));
  }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar os lançamentos.</p>';}
 }
 async function loadMonthlyPayrollSummary(){
@@ -923,7 +965,7 @@ async function loadMonthlyPayrollSummary(){
   const [hoursSnap,serviceSnap]=await Promise.all([getDocs(collection(db,"payroll_entries")),getDocs(collection(db,"service_nights"))]);
   const totals=new Map();
   const getRow=(uid,name)=>{if(!totals.has(uid))totals.set(uid,{uid,name,hours:0,hourAmount:0,serviceAmount:0,entries:0,nights:0});return totals.get(uid);};
-  hoursSnap.docs.forEach(d=>{const x=d.data();if(!(x.date||"").startsWith(month))return;const row=getRow(x.uid,x.employeeName||"Freelancer");row.hours+=Number(x.hours)||0;row.hourAmount+=Number(x.totalAmount)||0;row.entries++;});
+  hoursSnap.docs.forEach(d=>{const x=d.data();if(x.status==="pending_review"||x.status==="rejected"||!(x.date||"").startsWith(month))return;const row=getRow(x.uid,x.employeeName||"Freelancer");row.hours+=Number(x.hours)||0;row.hourAmount+=Number(x.totalAmount)||0;row.entries++;});
   serviceSnap.docs.forEach(d=>{const n=d.data();if(!(n.date||"").startsWith(month))return;(n.participants||[]).forEach(p=>{const row=getRow(p.uid,p.name||"Freelancer");row.serviceAmount+=Number(p.amount)||0;row.nights++;});});
   const rows=[...totals.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
   if(!rows.length){target.innerHTML='<p class="muted">Nenhum lançamento de horas ou rateio de taxa de serviço nesta competência.</p>';return;}
@@ -934,6 +976,7 @@ async function loadMonthlyPayrollSummary(){
 function bindPayroll(){
  const monthInput=document.getElementById("payrollMonth");if(monthInput){monthInput.value=todayKey().slice(0,7);monthInput.addEventListener("change",loadMonthlyPayrollSummary);document.getElementById("reloadMonthlySummary").addEventListener("click",loadMonthlyPayrollSummary);loadMonthlyPayrollSummary();}
  document.getElementById("reloadTimeClock").addEventListener("click",loadTimeClockAdmin);
+  document.getElementById("importClockEntries").addEventListener("click",importClosedClockEntries);
   loadTimeClockAdmin();
   document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
  document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
