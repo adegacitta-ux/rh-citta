@@ -1028,10 +1028,41 @@ async function loadEmployees(){
  try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){employeeCache.clear();target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||((a.fullName||"").localeCompare(b.fullName||"","pt-BR")));
   employeeCache=new Map(rows.map(p=>[p.id,p]));
-  target.innerHTML=rows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button></div></article>";}).join("");
+  target.innerHTML=rows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button>"+(p.status==="pending"&&!p.linkedUid?"<button class='text-button employee-delete-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Excluir cadastro</button>":"")+"</div></article>";}).join("");
   target.querySelectorAll(".edit-employee-btn").forEach(btn=>btn.addEventListener("click",()=>openEmployeeEditor(btn.dataset.employeeId)));
   target.querySelectorAll(".approve-btn").forEach(btn=>btn.addEventListener("click",()=>approveEmployee(btn.dataset.uid,btn)));
+  target.querySelectorAll(".employee-delete-btn").forEach(btn=>btn.addEventListener("click",()=>deletePendingEmployee(btn.dataset.employeeId)));
  }catch(error){console.error(error);target.innerHTML="<p class='form-error'>Não foi possível carregar os cadastros. Verifique as regras do Firestore.</p>";}
+}
+async function deletePendingEmployee(employeeId){
+ if(!currentAdmin||!employeeId)return;
+ const cached=employeeCache.get(employeeId);
+ if(!cached||cached.status!=="pending"||cached.linkedUid){
+  alert("Somente cadastros pendentes e sem conta vinculada podem ser excluídos.");
+  return;
+ }
+ const label=cached.fullName||"este cadastro";
+ if(!confirm("Excluir definitivamente o cadastro pendente de "+label+" ("+(cached.email||"sem e-mail")+")? Esta ação não pode ser desfeita."))return;
+ try{
+  const employeeRef=doc(db,"employees",employeeId);
+  const latest=await getDoc(employeeRef);
+  if(!latest.exists()||latest.data().status!=="pending"||latest.data().linkedUid){
+   alert("O cadastro foi alterado ou vinculado desde que a lista foi carregada. Atualize a tela e confira novamente.");
+   await loadEmployees();
+   return;
+  }
+  const links=await getDocs(query(collection(db,"employee_auth_links"),where("employeeId","==",employeeId)));
+  if(!links.empty){
+   alert("Este cadastro possui uma conta vinculada e não pode ser excluído por esta ação.");
+   await loadEmployees();
+   return;
+  }
+  await deleteDoc(employeeRef);
+  await loadEmployees();
+ }catch(error){
+  console.error("Erro ao excluir cadastro pendente:",error);
+  alert("Não foi possível excluir o cadastro. Confira as permissões do Firestore.");
+ }
 }
 async function approveEmployee(uid,button){
  if(!currentAdmin||!uid)return;
