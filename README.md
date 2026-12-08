@@ -11,6 +11,7 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 - **Funcionários:** cadastro manual, aprovação, edição, inativação e reativação; perfis vinculados a contas Google por e-mail verificado.
 - **Banco de Talentos:** cadastro público e interno, etapas de seleção, pesquisa e promoção de candidatos aprovados para funcionários.
 - **Agenda de freelancers ativos:** escalas, indisponibilidades e sincronização com Google Calendar.
+- **Reservas e dimensionamento:** consulta somente leitura da agenda de reservas, controle de chegada/liberação às 20h, estimativa de clientes sem reserva e cálculo inicial de equipe por função.
 - **Ponto:** registro de entrada e saída pelo celular com captura de localização, histórico individual e consulta administrativa.
 - **Ponto e pagamentos:** lançamentos manuais de horas, valor-hora por funcionário, rateio igualitário da taxa de serviço e resumo mensal.
 - **Metas coletivas:** lançamento mensal, histórico, publicação do percentual e regra de elegibilidade após seis meses, com liberação manual administrativa.
