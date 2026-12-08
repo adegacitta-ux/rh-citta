@@ -23,7 +23,7 @@
     .public-talent-form label{display:grid;gap:7px;font-size:13px;font-weight:600;color:#596273}
     .public-talent-form input,.public-talent-form select,.public-talent-form textarea{width:100%;min-height:44px;border:1px solid #dce1e9;border-radius:6px;padding:11px 12px;font:14px "DM Sans",Arial,sans-serif;color:#303644;background:#fff}
     .public-talent-form textarea{min-height:92px;resize:vertical}
-    .public-talent-form .full{grid-column:1/-1}
+    .public-talent-form .full{grid-column:1/-1}\n    .interest-fieldset{border:0;padding:0;margin:0;min-width:0}.interest-fieldset legend{font-size:13px;font-weight:600;color:#596273;margin-bottom:9px}.interest-fieldset legend span{font-weight:400;color:#858b98}.interest-options{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}.interest-options label{display:flex;align-items:center;gap:8px;font-weight:400}.interest-options input{width:17px;min-height:17px;margin:0;flex:0 0 auto}
     .public-talent-form .consent{display:flex;align-items:flex-start;gap:9px;font-weight:400;line-height:1.5}
     .public-talent-form .consent input{width:17px;min-height:17px;margin-top:2px;flex:0 0 auto}
     .public-talent-form button{min-height:46px}
@@ -31,7 +31,7 @@
     .public-message{padding:12px 14px;border-radius:7px;font-size:13px;line-height:1.5;margin:14px 0}
     .public-message.error{background:#fff0ef;color:#963d36}.public-message.success{background:#eef6ed;color:#3f6d3b}
     .public-privacy{font-size:11px;line-height:1.6;color:#7c8492;margin-top:18px}
-    @media(max-width:600px){.public-talent-form{grid-template-columns:1fr}.public-talent-form .full{grid-column:auto}.public-talent-card h1{font-size:25px}}
+    @media(max-width:600px){.interest-options{grid-template-columns:1fr 1fr}.public-talent-form{grid-template-columns:1fr}.public-talent-form .full{grid-column:auto}.public-talent-card h1{font-size:25px}}
   </style>
 </head>
 <body>
@@ -45,7 +45,7 @@
         <label class="full">Nome completo<input id="candidateName" maxlength="100" autocomplete="name" required></label>
         <label>WhatsApp<input id="candidatePhone" type="tel" maxlength="25" autocomplete="tel" placeholder="(19) 99999-9999" required></label>
         <label>E-mail (opcional)<input id="candidateEmail" type="email" maxlength="120" autocomplete="email" placeholder="voce@email.com"></label>
-        <label>Área de interesse<select id="candidateRole" required><option value="">Selecione</option><option>Salão / Garçom</option><option>Bar / Bartender</option><option>Cozinha</option><option>Caixa</option><option>Limpeza / Apoio</option><option>Freelancer para eventos</option><option>Outra</option></select></label>
+        <fieldset class="full interest-fieldset"><legend>Áreas de interesse <span>(selecione uma ou mais)</span></legend><div class="interest-options"><label><input type="checkbox" name="candidateRole" value="Salão / Garçom"> Salão / Garçom</label><label><input type="checkbox" name="candidateRole" value="Bar / Bartender"> Bar / Bartender</label><label><input type="checkbox" name="candidateRole" value="Cozinha"> Cozinha</label><label><input type="checkbox" name="candidateRole" value="Caixa"> Caixa</label><label><input type="checkbox" name="candidateRole" value="Limpeza / Apoio"> Limpeza / Apoio</label><label><input type="checkbox" name="candidateRole" value="Freelancer para eventos"> Freelancer para eventos</label><label><input type="checkbox" name="candidateRole" value="Outra"> Outra</label></div></fieldset>
         <label class="full">Experiência profissional<textarea id="candidateExperience" maxlength="300" placeholder="Conte brevemente onde já trabalhou e o que sabe fazer"></textarea></label>
         <label class="full">Disponibilidade<input id="candidateAvailability" maxlength="120" placeholder="Ex.: noites, finais de semana, dias específicos"></label>
         <label class="full">Foi indicado por alguém? (opcional)<input id="candidateReferralName" maxlength="100" placeholder="Nome de quem indicou você"></label>
