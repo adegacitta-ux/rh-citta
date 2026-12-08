@@ -319,10 +319,11 @@ function renderMonthlyView() {
     const staffing = STAFFING.map(role => ({waiters:"G",bar:"B",kitchen:"C",fryer:"F"}[role.key]) + " " + (item.people > 0 ? Math.ceil(item.people / role.healthy) : 0)).join(" · ");
     const assigned = monthDayStaffSummary(date);
     const actual = assigned.map(role => role.label.slice(0,1) + " " + role.count).join(" · ");
+    const assignedNames = assigned.map(role => role.label + ": " + (role.names.length ? role.names.join(", ") : "ninguém escalado")).join(" | ");
     html += '<button type="button" class="reservation-month-day ' + level + (date === todayInSaoPaulo() ? ' is-today' : '') + '" data-open-reservation-day="' + date + '">' +
       '<span class="reservation-month-day-number">' + day + '</span><strong>' + item.people + ' <small>pessoas</small></strong>' +
       '<span>' + item.reservations + ' reserva(s)</span><span class="reservation-month-staff">Necessidade: ' + staffing + '</span>' +
-      '<span class="reservation-month-assigned">Escalados: ' + actual + '</span>' +
+      '<span class="reservation-month-assigned" title="' + escapeHtml(assignedNames) + '">Escalados: ' + actual + '</span>' +
       (item.missing ? '<em>' + item.missing + ' sem quantidade</em>' : '') + '</button>';
   }
   const trailing = (7 - ((offset + days) % 7)) % 7;
