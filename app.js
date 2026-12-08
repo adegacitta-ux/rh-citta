@@ -150,9 +150,11 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         <div class="agenda-columns"><div><h3>Minhas próximas escalas</h3><div id="myShifts"><p class="muted">Carregando...</p></div></div><div><h3>Indisponibilidades informadas</h3><div id="myUnavailable"><p class="muted">Carregando...</p></div></div></div>
       </div>
       <div class="panel employee-goal-panel" id="employeeGoalSummary"><div class="eyebrow">META COLETIVA DO MÊS</div><h2>Carregando meta...</h2><p class="muted">As informações da meta coletiva serão exibidas aqui.</p></div>
+      <section class="panel employee-feedback-panel"><div class="eyebrow">CANAL DA EQUIPE</div><h2>Enviar sugestão ou reclamação</h2><form id="employeeFeedbackForm" class="goal-form"><div class="goal-fields"><label>Tipo<select id="employeeFeedbackType"><option value="suggestion">Sugestão</option><option value="complaint">Reclamação</option><option value="praise">Elogio</option></select></label><label>Assunto<input id="employeeFeedbackSubject" maxlength="100" required></label></div><label>Mensagem<textarea id="employeeFeedbackMessage" rows="4" maxlength="2000" required></textarea></label><p class="form-error" id="employeeFeedbackError" role="alert"></p><button class="btn btn-dark" type="submit">Enviar ao RH</button><small class="muted">Sua manifestação será identificada e ficará visível somente à administração.</small></form></section>
       <button class="btn btn-dark auth-submit" id="logoutBtn">Sair da conta</button>
     </section></main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
+  document.getElementById("employeeFeedbackForm").addEventListener("submit",async event=>{event.preventDefault();const button=event.currentTarget.querySelector("button"),error=document.getElementById("employeeFeedbackError"),message=document.getElementById("employeeFeedbackMessage").value.trim(),subject=document.getElementById("employeeFeedbackSubject").value.trim();if(message.length<5){error.textContent="Escreva uma mensagem com pelo menos 5 caracteres.";return;}button.disabled=true;try{await setDoc(doc(collection(db,"employee_feedback")),{employeeId,uid:user.uid,employeeName:profile.fullName||user.displayName||"Colaborador",type:document.getElementById("employeeFeedbackType").value,subject,message,status:"open",createdAt:serverTimestamp()});event.currentTarget.reset();error.textContent="Manifestação enviada ao RH.";}catch(e){console.error(e);error.textContent="Não foi possível enviar. Tente novamente.";}finally{button.disabled=false;}});
   loadEmployeeClock(employeeId);
   loadEmployeeGoalSummary(user,profile,employeeId);
   loadEmployeeAgenda(user,employeeId);
@@ -302,6 +304,7 @@ function renderAdmin(){
     </aside>
     <main class="main-area"><header class="topbar"><button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button><div class="breadcrumb">Città <span>/</span> <b id="breadcrumbCurrent">Visão geral</b></div><div class="top-actions"><span class="today" id="todayLabel"></span><div class="avatar">RC</div></div></header><section class="content" id="appContent"></section><footer class="footer">CITTÀ BOTECO DE VINHOS • RH CITTÀ</footer></main><div class="mobile-overlay" id="mobileOverlay"></div>`;
   document.getElementById("appContent").innerHTML=dashboardTemplate();
+  document.getElementById("refreshDashboard").addEventListener("click",loadDashboard);loadDashboard();
   setToday();
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
   if(!navListenerAttached){document.addEventListener("click",handleNavigation);navListenerAttached=true;}
