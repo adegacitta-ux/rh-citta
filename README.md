@@ -11,7 +11,21 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 - **Funcionários:** cadastro manual, aprovação, edição, inativação e reativação; perfis vinculados a contas Google por e-mail verificado.
 - **Banco de Talentos:** cadastro público e interno, etapas de seleção, pesquisa e promoção de candidatos aprovados para funcionários.
 - **Agenda de freelancers ativos:** escalas, indisponibilidades e sincronização com Google Calendar.
-- **Reservas e dimensionamento:** consulta somente leitura da agenda de reservas, controle de chegada/liberação às 20h, estimativa de clientes sem reserva e cálculo inicial de equipe por função.
+- **Reservas e dimensionamento:** consulta somente leitura da agenda `adegacitta@gmail.com`, controle de chegada/liberação às 20h, estimativa manual de clientes sem reserva e cálculo inicial de equipe por função.
+
+### Parâmetros iniciais do dimensionador
+- Garçons: 20 clientes por profissional (atenção acima de 25).
+- Bar: 30 clientes por profissional (atenção acima de 40).
+- Cozinha: 30 clientes por profissional (atenção acima de 40).
+- Fritadeira: 25 clientes por profissional (atenção acima de 35).
+- Até 20h, a previsão considera as quantidades reservadas; após 20h, considera somente as chegadas confirmadas, somadas à estimativa manual de clientes sem reserva.
+- Reservas sem quantidade precisam ser completadas no painel. O sistema não inventa quantidades nem aplica percentual histórico de comparecimento nesta primeira versão.
+
+### Configuração Google OAuth para reservas
+- O módulo usa o escopo `https://www.googleapis.com/auth/calendar.events.readonly` e não altera eventos da agenda de reservas.
+- No Google Cloud Console, confirme a API Google Calendar habilitada e inclua esse escopo na tela de consentimento OAuth (Data Access), se ainda não estiver listado.
+- Autorize a conta `adegacitta@gmail.com` pelo botão **Conectar agenda** no módulo Reservas e dimensionamento.
+- A leitura de reservas e os controles de chegada ficam restritos às regras administrativas existentes do Firestore.
 - **Ponto:** registro de entrada e saída pelo celular com captura de localização, histórico individual e consulta administrativa.
 - **Ponto e pagamentos:** lançamentos manuais de horas, valor-hora por funcionário, rateio igualitário da taxa de serviço e resumo mensal.
 - **Metas coletivas:** lançamento mensal, histórico, publicação do percentual e regra de elegibilidade após seis meses, com liberação manual administrativa.
