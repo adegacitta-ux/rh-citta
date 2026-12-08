@@ -1071,7 +1071,7 @@ async function deactivateEmployee(employeeId,button){
   }
   await updateDoc(doc(db,"employees",employeeId),{status:"inactive",inactiveAt:serverTimestamp(),inactiveDate:today, deactivationReason:reason.trim().slice(0,300),deactivatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
   await loadEmployees();
-  alert("Colaborador inativado. O histórico foi mantido e "+future.length+" escala(s) futura(s) cancelada(s).");
+  alert("Colaborador inativado. O histórico foi mantido e "+future.length+" escala(s) futura(s) cancelada(s).\n\nAcesse a agenda e clique em \"Sincronizar agora\" para atualizar o Google Calendar.");
  }catch(error){
   console.error("Erro ao inativar colaborador:",error);
   alert("Não foi possível concluir a inativação. Algumas escalas futuras podem já ter sido canceladas; o cadastro não será considerado inativo até a confirmação final. Atualize a lista e confira a agenda.");
