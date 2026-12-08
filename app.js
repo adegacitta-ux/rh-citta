@@ -163,6 +163,10 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
     const button=event.target.closest("[data-remove-my-availability]");
     if(button)removeAvailability(button.dataset.removeMyAvailability,{...user,employeeId});
   });
+  document.getElementById("myShifts").addEventListener("click",event=>{
+    const button=event.target.closest("[data-respond-shift]");
+    if(button)respondToShift(button.dataset.respondShift,button.dataset.response,user,employeeId);
+  });
 }
 function renderError(user){
   shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">FALHA DE CONEXÃO</div><h1>Não foi possível verificar o acesso</h1><p class="muted">Houve um problema ao consultar a autorização da sua conta. Verifique a internet e tente novamente. Isso não significa que seu acesso foi removido.</p><button class="btn btn-dark auth-submit" id="retryBtn">Tentar novamente</button><button class="text-button" id="logoutBtn">Sair</button></section></main>`;
@@ -679,7 +683,12 @@ async function loadActiveAgenda(){
   const allEmployees=employees.docs.map(d=>({id:d.id,...d.data()}));
   const names=Object.fromEntries(allEmployees.map(e=>[e.id,e.fullName||e.email||"Freelancer"]));
   const list=document.getElementById("shiftList");
-  list.innerHTML=shiftRows.length?shiftRows.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)} • ${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small></div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
+  list.innerHTML=shiftRows.length?shiftRows.map(s=>{
+   const response=s.responseStatus||"pending";
+   const responseLabel=response==="confirmed"?"Confirmado":response==="declined"?"Recusado":"Pendente";
+   const responseClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
+   return `<article class="agenda-row"><div><b>${dateLabel(s.date)} • ${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span></div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
+  }).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
   const unavailableList=document.getElementById("unavailableList");
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   unavailableList.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)} • ${escapeHtml(names[u.uid]||"Freelancer")}</b><small>${escapeHtml(u.reason||"Sem observação")}</small></div><div class="agenda-row-actions"><span class="agenda-tag unavailable-tag">Indisponível</span><button type="button" class="text-button agenda-action" data-remove-availability="${escapeHtml(u.id)}">Remover</button></div></article>`).join(""):'<p class="muted">Nenhuma indisponibilidade informada.</p>';
@@ -696,7 +705,7 @@ async function saveShift(event){
   const batch=writeBatch(db);
   employeeIds.forEach(uid=>{
    const ref=doc(collection(db,"shifts"));
-   batch.set(ref,{uid,date,start,end,role,status:"scheduled",createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});
+   batch.set(ref,{uid,date,start,end,role,status:"scheduled",responseStatus:"pending",responseAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});
   });
   await batch.commit();
   form.reset();selectedShiftEmployees.clear();err.textContent=employeeIds.length+" escala(s) adicionada(s) à agenda.";
@@ -721,6 +730,22 @@ async function removeAvailability(id,user=null){
   window.alert("Não foi possível remover. Verifique sua conexão e as permissões.");
  }
 }
+async function respondToShift(shiftId,response,user,employeeId){
+ if(!["confirmed","declined"].includes(response))return;
+ const buttons=[...document.querySelectorAll('[data-respond-shift="'+CSS.escape(shiftId)+'"]')];
+ buttons.forEach(button=>button.disabled=true);
+ try{
+  const shiftRef=doc(db,"shifts",shiftId);
+  await updateDoc(shiftRef,{responseStatus:response,responseAt:serverTimestamp()});
+  await loadEmployeeAgenda(user,employeeId);
+ }catch(error){
+  console.error("Erro ao responder convocação:",error);
+  window.alert(error.code==="permission-denied"
+   ?"Não foi possível registrar sua resposta. Confira se as regras atualizadas do Firestore foram publicadas."
+   :"Não foi possível enviar sua resposta. Verifique a conexão e tente novamente.");
+  buttons.forEach(button=>button.disabled=false);
+ }
+}
 async function loadEmployeeAgenda(user,employeeId=user.uid){
  const shiftsTarget=document.getElementById("myShifts"),unavailableTarget=document.getElementById("myUnavailable");if(!shiftsTarget||!unavailableTarget)return;
  try{
@@ -730,7 +755,12 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
   ]);
   const today=todayKey();
   const future=shifts.docs.map(d=>d.data()).filter(s=>(s.date||"")>=today&&s.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
-  shiftsTarget.innerHTML=future.length?future.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small></div></article>`).join(""):'<p class="muted">Você ainda não possui escalas futuras.</p>';
+  shiftsTarget.innerHTML=future.length?future.map(s=>{
+   const response=s.responseStatus||"pending";
+   const statusLabel=response==="confirmed"?"Presença confirmada":response==="declined"?"Não poderá comparecer":"Aguardando sua resposta";
+   const statusClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
+   return `<article class="agenda-row employee-shift-row"><div><b>${dateLabel(s.date)}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${statusClass}">${statusLabel}</span></div><div class="shift-response-actions"><button type="button" class="btn btn-dark" data-respond-shift="${escapeHtml(s.id)}" data-response="confirmed">${response==="confirmed"?"Confirmado":"Vou"}</button><button type="button" class="btn btn-outline" data-respond-shift="${escapeHtml(s.id)}" data-response="declined">${response==="declined"?"Recusado":"Não vou"}</button></div></article>`;
+  }).join(""):'<p class="muted">Você ainda não possui escalas futuras.</p>';
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
   unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)}</b><small>${escapeHtml(u.reason||"Indisponibilidade informada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted">Nenhuma data informada.</p>';
  }catch(error){console.error(error);shiftsTarget.innerHTML='<p class="form-error">Não foi possível carregar sua agenda.</p>';}
