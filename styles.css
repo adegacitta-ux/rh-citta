@@ -326,3 +326,40 @@ body{background:var(--paper);color:var(--ink)}
 .employee-goal-panel .goal-percent-value.red{color:#c94d49}
 .employee-goal-panel .goal-percent-value.yellow{color:#c18a27}
 .employee-goal-panel .goal-percent-value.green{color:#38865a}
+
+
+/* Reservas e dimensionamento operacional */
+.reservation-connect-panel{display:grid;grid-template-columns:minmax(240px,1fr) minmax(280px,1.2fr);gap:18px;align-items:end}
+.reservation-connect-actions{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.reservation-connect-actions label,.reservation-walkin-control label,.reservation-row-controls label{display:grid;gap:6px;font-size:13px;font-weight:600;color:var(--ink,#292b27)}
+.reservation-connect-actions input,.reservation-walkin-control input,.reservation-row-controls input{min-height:42px;border:1px solid var(--line,#deddd5);border-radius:9px;padding:9px 11px;background:var(--surface,#fff);color:var(--ink,#292b27);font:inherit}
+.reservation-connect-panel .calendar-sync-status{grid-column:1/-1}
+.reservation-planning-panel{display:grid;gap:16px}
+.reservation-walkin-control{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.reservation-walkin-control label{min-width:210px}
+.reservation-staff-summary{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:16px;border-radius:12px;background:var(--surface-soft,#f5f4ef)}
+.reservation-staff-summary>div{display:grid;gap:4px}
+.reservation-staff-summary strong{font-size:26px}
+.reservation-staff-summary small,.reservation-staff-card small{color:var(--muted,#77766e);font-size:12px}
+.reservation-provisional{font-size:11px;font-weight:700;color:#946b24;background:#f8efd9;border-radius:20px;padding:7px 10px;white-space:nowrap}
+.reservation-staff-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.reservation-staff-card{display:grid;gap:7px;border:1px solid var(--line,#deddd5);border-radius:11px;padding:14px}
+.reservation-staff-card>div{display:grid;gap:4px}
+.reservation-staff-card>strong{font-size:28px}
+.reservation-state{display:inline-flex;align-items:center;border-radius:20px;padding:5px 9px;font-size:11px;font-weight:700;width:max-content}
+.reservation-state.success{background:#e5f2e9;color:#286b43}
+.reservation-state.warning{background:#fff2d8;color:#8c641c}
+.reservation-state.danger{background:#fbe7e5;color:#a63c36}
+.reservation-state.muted{background:#efeee9;color:#68675f}
+.reservation-note{font-size:12px;line-height:1.5}
+.reservation-row{padding:15px 0;border-bottom:1px solid var(--line,#e8e6df);display:grid;gap:12px}
+.reservation-row:last-child{border-bottom:0}
+.reservation-row-main{display:flex;justify-content:space-between;gap:12px;align-items:start}
+.reservation-row-main>div{display:grid;gap:5px;min-width:0}
+.reservation-row-main small{font-size:12px;color:var(--muted,#77766e);overflow-wrap:anywhere}
+.reservation-row-controls{display:flex;gap:12px;align-items:end;justify-content:space-between;flex-wrap:wrap}
+.reservation-row-controls label{min-width:190px}
+.reservation-row-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn-small{padding:8px 11px;font-size:12px}
+@media(max-width:900px){.reservation-staff-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.reservation-connect-panel{grid-template-columns:1fr}}
+@media(max-width:560px){.reservation-staff-grid{grid-template-columns:1fr 1fr}.reservation-row-controls{align-items:stretch}.reservation-row-controls label{width:100%}.reservation-row-actions{width:100%}.reservation-row-actions .btn{flex:1}.reservation-staff-summary{align-items:start;flex-direction:column}}
