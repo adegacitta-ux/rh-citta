@@ -302,3 +302,18 @@ body{background:var(--paper);color:var(--ink)}
 .shift-response-actions{display:flex;gap:7px;flex-shrink:0}
 .shift-response-actions .btn{padding:8px 10px;white-space:nowrap}
 @media(max-width:700px){.employee-shift-row{align-items:flex-start;flex-direction:column}.shift-response-actions{width:100%}.shift-response-actions button{flex:1}}
+
+
+/* Resultado mensal — tipografia consistente e indicador tricolor */
+.goal-current-panel>.eyebrow{font-family:"DM Sans",Arial,sans-serif;font-size:10px;letter-spacing:1.2px;font-weight:700;color:var(--muted,#85847b)}
+.goal-current-panel .goal-numbers strong,
+.goal-current-panel .goal-percent b{font-family:"DM Sans",Arial,sans-serif;font-weight:700}
+.goal-current-panel .goal-progress-track{display:none}
+.goal-gauge-wrap{margin:20px 0 6px}
+.goal-gauge{height:13px;position:relative;border-radius:20px;background:linear-gradient(90deg,#d9534f 0%,#e8a23b 55%,#e8c94b 70%,#5baf78 100%);box-shadow:inset 0 1px 2px rgba(0,0,0,.12)}
+.goal-gauge-marker{position:absolute;top:50%;width:5px;height:23px;border:2px solid #fff;border-radius:4px;background:#26352d;box-shadow:0 1px 4px rgba(0,0,0,.35);transform:translate(-50%,-50%);transition:left .25s ease}
+.goal-gauge-scale{display:flex;justify-content:space-between;margin-top:7px;color:var(--muted,#85847b);font:10px "DM Sans",Arial,sans-serif}
+.goal-current-panel .goal-percent{align-items:center;margin-top:13px}
+.goal-current-panel .goal-percent-value.red{color:#c94d49}
+.goal-current-panel .goal-percent-value.yellow{color:#c18a27}
+.goal-current-panel .goal-percent-value.green{color:#38865a}
