@@ -278,3 +278,8 @@ body{background:var(--paper);color:var(--ink)}
 
 /* Status de colaborador inativo */
 .employee-status.is-inactive{color:#687181;background:#eef0f3;border-color:#d9dde5}
+
+
+/* Filtro de situação dos colaboradores */
+#employeeStatusFilter{min-height:38px;padding:8px 10px;border:1px solid #d9deea;border-radius:6px;background:#fff;color:#414b5c;font:12px "DM Sans",Arial,sans-serif;max-width:190px}
+@media(max-width:640px){#employeeStatusFilter{width:100%;max-width:none}}
