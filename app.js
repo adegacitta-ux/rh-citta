@@ -435,6 +435,20 @@ async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
   }
 }
 
+let selectedShiftEmployees=new Set();
+
+function updateShiftSelectionUI(){
+ const count=document.getElementById("shiftSelectionCount");
+ if(count)count.textContent=selectedShiftEmployees.size
+  ? selectedShiftEmployees.size+" freelancer(s) selecionado(s)"
+  : "Nenhum freelancer selecionado";
+ document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>{
+  const selected=selectedShiftEmployees.has(button.dataset.employeeId);
+  button.classList.toggle("selected",selected);
+  button.setAttribute("aria-pressed",String(selected));
+ });
+}
+
 function dateLabel(value){
   if(!value)return "—";
   return new Date(value+"T12:00:00").toLocaleDateString("pt-BR");
@@ -444,7 +458,7 @@ function activeAgendaTemplate(){
  <div class="panel calendar-sync-panel"><div><div class="eyebrow">GOOGLE CALENDAR</div><h2>Sincronização da agenda</h2><p class="muted">Conecte a conta [EMAIL REMOVIDO] para sincronizar as escalas com a agenda RH Città — Freelancers.</p></div><div class="calendar-sync-actions"><button class="btn btn-dark" id="connectGoogleCalendar" type="button">Conectar Google Calendar</button><button class="btn btn-outline" id="syncGoogleCalendar" type="button">Sincronizar agora</button></div><p class="calendar-sync-status" id="calendarSyncStatus" role="status">Ainda não conectado nesta sessão.</p></div>
  <div class="panel agenda-editor"><div class="eyebrow">NOVA ESCALA</div><h2>Adicionar freelancer à agenda</h2>
  <form id="shiftForm" class="goal-form"><div class="goal-fields">
- <div class="shift-employee-field"><span class="field-label">Escolha o freelancer</span><input type="hidden" id="shiftEmployee" name="shiftEmployee" required><div id="shiftEmployeeButtons" class="employee-choice-buttons"><p class="muted">Carregando equipe...</p></div></div>
+ <div class="shift-employee-field"><span class="field-label">Escolha um ou mais freelancers</span><input type="hidden" id="shiftEmployee" name="shiftEmployee"><div class="shift-selection-actions"><button type="button" class="text-button" id="selectAllShiftEmployees">Selecionar todos</button><button type="button" class="text-button" id="clearShiftEmployees">Limpar seleção</button><span id="shiftSelectionCount" class="shift-selection-count" aria-live="polite">Carregando equipe...</span></div><div id="shiftEmployeeButtons" class="employee-choice-buttons"><p class="muted">Carregando equipe...</p></div></div>
  <label>Data<input id="shiftDate" type="date" required></label>
  <label>Horário de início (opcional)<input id="shiftStart" type="time"></label>
  <label>Horário de término (opcional)<input id="shiftEnd" type="time"></label>
@@ -660,7 +674,7 @@ async function loadActiveAgenda(){
    getDocs(collection(db,"employees")),getDocs(collection(db,"shifts")),getDocs(collection(db,"availability"))
   ]);
   const active=employees.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
-  select.value="";buttons.innerHTML=active.length?active.map(e=>`<button type="button" class="employee-choice" data-employee-id="${escapeHtml(e.id)}">${escapeHtml(e.fullName||e.email||e.id)}</button>`).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';
+  select.value="";selectedShiftEmployees.clear();buttons.innerHTML=active.length?active.map(e=>`<button type="button" class="employee-choice" data-employee-id="${escapeHtml(e.id)}" aria-pressed="false">${escapeHtml(e.fullName||e.email||e.id)}</button>`).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';updateShiftSelectionUI();
   const shiftRows=shifts.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   const allEmployees=employees.docs.map(d=>({id:d.id,...d.data()}));
   const names=Object.fromEntries(allEmployees.map(e=>[e.id,e.fullName||e.email||"Freelancer"]));
@@ -673,11 +687,21 @@ async function loadActiveAgenda(){
 }
 async function saveShift(event){
  event.preventDefault();const form=event.currentTarget,button=document.getElementById("saveShiftBtn"),err=document.getElementById("shiftError");
- const uid=document.getElementById("shiftEmployee").value,date=form.shiftDate.value,start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
- if(!uid||!date||((start&&!end)||(!start&&end))||(start&&end&&end<=start)){err.textContent="Escolha um freelancer e informe a data. Os dois horários são opcionais, mas, se preencher um, informe também o outro e deixe o término depois do início.";return;}
+ const employeeIds=[...selectedShiftEmployees],date=form.shiftDate.value,start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
+ if(!employeeIds.length||!date||((start&&!end)||(!start&&end))||(start&&end&&end<=start)){err.textContent="Selecione pelo menos um freelancer e informe a data. Os dois horários são opcionais, mas, se preencher um, informe também o outro e deixe o término depois do início.";return;}
  button.disabled=true;button.textContent="Salvando...";
- try{const employee=await getDoc(doc(db,"employees",uid));if(!employee.exists()||employee.data().status!=="active")throw new Error("Este colaborador não está ativo. Atualize a agenda e escolha alguém da equipe ativa.");const ref=doc(collection(db,"shifts"));await setDoc(ref,{uid,date,start,end,role,status:"scheduled",createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();err.textContent="";await loadActiveAgenda();}
- catch(error){console.error(error);err.textContent=error.message||"Não foi possível salvar a escala. Confira as regras do Firestore.";}
+ try{
+  const employees=await Promise.all(employeeIds.map(uid=>getDoc(doc(db,"employees",uid))));
+  if(employees.some(employee=>!employee.exists()||employee.data().status!=="active"))throw new Error("Um ou mais colaboradores não estão ativos. Atualize a agenda e selecione novamente.");
+  const batch=writeBatch(db);
+  employeeIds.forEach(uid=>{
+   const ref=doc(collection(db,"shifts"));
+   batch.set(ref,{uid,date,start,end,role,status:"scheduled",createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});
+  });
+  await batch.commit();
+  form.reset();selectedShiftEmployees.clear();err.textContent=employeeIds.length+" escala(s) adicionada(s) à agenda.";
+  await loadActiveAgenda();
+ }catch(error){console.error(error);err.textContent=error.message||"Não foi possível salvar as escalas. Confira as regras do Firestore.";}
  finally{button.disabled=false;button.textContent="Adicionar à agenda";}
 }
 async function submitUnavailable(event,user,employeeId=user.uid){
@@ -1222,7 +1246,7 @@ function navigate(view){
   document.getElementById("goalForm").addEventListener("submit",saveGoal);
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   loadGoalForMonth();loadGoalHistory();
- }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;document.getElementById("shiftEmployee").value=choice.dataset.employeeId;document.querySelectorAll(".employee-choice").forEach(b=>b.classList.toggle("selected",b===choice));document.getElementById("shiftError").textContent="";});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
+ }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();
  }else if(view==="payroll"){content.innerHTML=pageTemplate(view);bindPayroll();
