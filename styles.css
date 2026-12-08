@@ -405,3 +405,7 @@ body{background:var(--paper);color:var(--ink)}
 }
 
 .reservation-month-day .reservation-month-staff{font-size:9px!important;font-weight:700;color:var(--ink,#292b27)!important;letter-spacing:-.15px}
+
+/* Acesso rápido à escala a partir do dimensionamento diário */
+.reservation-scale-action{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--line,#e8e6df)}
+.reservation-scale-action small{font-size:12px;color:var(--muted,#77766e)}
