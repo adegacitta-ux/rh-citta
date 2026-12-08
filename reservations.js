@@ -15,6 +15,8 @@ let daySettings = { walkIns: 0 };
 let releaseRefreshTimer = null;
 let monthlyReservations = [];
 let monthlySettings = [];
+let monthlyShifts = [];
+let monthlyEmployeeNames = {};
 let currentMonth = "";
 
 
@@ -258,12 +260,16 @@ async function importReservationsForMonth() {
 }
 async function loadMonthlyData() {
   const start = monthStart(currentMonth), end = nextMonth(currentMonth) + "-01";
-  const [reservations, settings] = await Promise.all([
+  const [reservations, settings, shifts, employees] = await Promise.all([
     getDocs(query(collection(db, "reservations"), where("date", ">=", start), where("date", "<", end))),
-    getDocs(query(collection(db, "reservation_day_settings"), where("date", ">=", start), where("date", "<", end)))
+    getDocs(query(collection(db, "reservation_day_settings"), where("date", ">=", start), where("date", "<", end))),
+    getDocs(query(collection(db, "shifts"), where("date", ">=", start), where("date", "<", end))),
+    getDocs(query(collection(db, "employees"), where("status", "==", "active")))
   ]);
   monthlyReservations = reservations.docs.map(item => ({ id: item.id, ...item.data() }));
   monthlySettings = settings.docs.map(item => item.data());
+  monthlyShifts = shifts.docs.map(item => ({ id: item.id, ...item.data() })).filter(item => item.status !== "cancelled");
+  monthlyEmployeeNames = Object.fromEntries(employees.docs.map(item => [item.id, item.data().fullName || item.data().email || "Freelancer"]));
   renderMonthlyView();
 }
 function monthDaySummary(date) {
@@ -282,6 +288,19 @@ function monthDaySummary(date) {
     (date === todayInSaoPaulo() && effectiveStatus({ status: "pending" }, date) === "released");
   return { reservations: records.length, missing, people: (afterRelease ? arrived : booked) + Math.max(0, Number(settings.walkIns) || 0) };
 }
+function monthDayStaffSummary(date) {
+  const shifts = monthlyShifts.filter(item => item.date === date);
+  const roles = [
+    { label: "Garçons", match: /garçon|garcom|sal[aã]o/i },
+    { label: "Bar", match: /bar/i },
+    { label: "Cozinha", match: /cozinha/i },
+    { label: "Fritadeira", match: /fritadeira|fritura/i }
+  ];
+  return roles.map(role => {
+    const assigned = shifts.filter(item => role.match.test(item.role || ""));
+    return { label: role.label, count: assigned.length, names: assigned.map(item => monthlyEmployeeNames[item.uid] || "Freelancer") };
+  });
+}
 function renderMonthlyView() {
   const host = document.getElementById("reservationMonthlyCalendar");
   const title = document.getElementById("reservationMonthLabel");
@@ -297,10 +316,13 @@ function renderMonthlyView() {
     const date = currentMonth + "-" + String(day).padStart(2,"0");
     const item = monthDaySummary(date); summaries.push(item);
     const level = item.people >= 80 ? "high" : item.people >= 40 ? "medium" : "low";
-    const staff = STAFFING.map(role => ({waiters:"G",bar:"B",kitchen:"C",fryer:"F"}[role.key]) + " " + (item.people > 0 ? Math.ceil(item.people / role.healthy) : 0)).join(" · ");
+    const staffing = STAFFING.map(role => ({waiters:"G",bar:"B",kitchen:"C",fryer:"F"}[role.key]) + " " + (item.people > 0 ? Math.ceil(item.people / role.healthy) : 0)).join(" · ");
+    const assigned = monthDayStaffSummary(date);
+    const actual = assigned.map(role => role.label.slice(0,1) + " " + role.count).join(" · ");
     html += '<button type="button" class="reservation-month-day ' + level + (date === todayInSaoPaulo() ? ' is-today' : '') + '" data-open-reservation-day="' + date + '">' +
       '<span class="reservation-month-day-number">' + day + '</span><strong>' + item.people + ' <small>pessoas</small></strong>' +
-      '<span>' + item.reservations + ' reserva(s)</span><span class="reservation-month-staff">' + staff + '</span>' +
+      '<span>' + item.reservations + ' reserva(s)</span><span class="reservation-month-staff">Necessidade: ' + staffing + '</span>' +
+      '<span class="reservation-month-assigned">Escalados: ' + actual + '</span>' +
       (item.missing ? '<em>' + item.missing + ' sem quantidade</em>' : '') + '</button>';
   }
   const trailing = (7 - ((offset + days) % 7)) % 7;
