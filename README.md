@@ -1,41 +1,46 @@
 # RH Città
 
-Sistema interno de gestão de freelancers do Città Boteco de Vinhos.
+Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 
-## Estado atual
-- Login com Google pelo Firebase Authentication.
-- Autocadastro de freelancers após o primeiro login.
-- Dados iniciais: nome completo, celular/WhatsApp, data de nascimento e chave PIX opcional.
-- Novos cadastros ficam com status `pending` até aprovação administrativa.
-- Painel administrativo lista solicitações e permite aprovar cada freelancer.
-- Usuários aprovados entram em uma tela inicial da equipe; os demais módulos serão ativados por etapas.
-- Hospedagem estática pelo GitHub Pages e banco no Cloud Firestore.
+## Acesso
+- Aplicação: https://adegacitta-ux.github.io/rh-citta/
+- Cadastro público no Banco de Talentos: https://adegacitta-ux.github.io/rh-citta/cadastro/
+- Repositório: https://github.com/adegacitta-ux/rh-citta
 
-## Aprovação administrativa
-1. Entre com a conta Google do administrador.
-2. No Firestore, crie `admins/{UID_DO_ADMIN}` com `active: true`.
-3. Acesse Funcionários no RH Città.
-4. Clique em Aprovar no cadastro recebido.
+## Módulos
+- **Funcionários:** cadastro manual, aprovação, edição, inativação e reativação; perfis vinculados a contas Google por e-mail verificado.
+- **Banco de Talentos:** cadastro público e interno, etapas de seleção, pesquisa e promoção de candidatos aprovados para funcionários.
+- **Agenda de freelancers ativos:** escalas, indisponibilidades e sincronização com Google Calendar.
+- **Ponto:** registro de entrada e saída pelo celular com captura de localização, histórico individual e consulta administrativa.
+- **Ponto e pagamentos:** lançamentos manuais de horas, valor-hora por funcionário, rateio igualitário da taxa de serviço e resumo mensal.
+- **Metas coletivas:** lançamento mensal, histórico, publicação do percentual e regra de elegibilidade após seis meses, com liberação manual administrativa.
+- **Sugestões e reclamações:** canal identificado da equipe, com consulta e acompanhamento restritos à administração.
+- **Painel inicial:** indicadores de equipe, captação, metas, indisponibilidades, aniversários e pendências.
 
-A aprovação altera o campo `status` para `active`. O acesso administrativo continua separado do cadastro de freelancer.
-
-## Segurança
-- A configuração web do Firebase em `firebase.js` contém identificadores públicos; a proteção dos dados depende das regras.
-- Publique manualmente `firestore.rules` no Firebase Console (Firestore → Regras). O commit no GitHub não publica as regras automaticamente.
-- Cada freelancer pode consultar apenas o próprio documento. A listagem e aprovação são exclusivas de administradores ativos.
-- O freelancer não pode alterar seu próprio status de aprovação.
-- A chave PIX é opcional nesta primeira etapa; restrinja o acesso administrativo e não compartilhe os dados dos funcionários.
+## Tecnologia
+- HTML, CSS e JavaScript ES modules, hospedados no GitHub Pages.
+- Firebase Authentication (Google) e Cloud Firestore.
+- Google Calendar API via OAuth do navegador.
+- Firestore Rules em `firestore.rules`.
 
 ## Publicação
-GitHub → Settings → Pages → Deploy from a branch → main → /(root).
-O domínio publicado precisa estar em Authentication → Configurações → Domínios autorizados.
+1. Atualize os arquivos na branch principal do GitHub.
+2. Publique manualmente o conteúdo de `firestore.rules` no Firebase Console > Firestore Database > Rules.
+3. Confira o projeto Firebase `rh-citta` e a região `southamerica-east1`.
+4. O GitHub Pages publica o conteúdo estático após a atualização da branch configurada.
 
-## Próximas etapas
-Metas coletivas, disponibilidade e Google Agenda, sugestões e reclamações, importação XML do ponto, cálculo de pagamentos e premiações.
+## Segurança e limites conhecidos
+- A autorização administrativa é controlada por documentos `admins/{uid}` com `active: true`; não crie administradores pelo cliente.
+- Dados financeiros completos e cadastros internos são restritos ao RH pelas regras.
+- A localização do ponto usa GPS do navegador. Coordenadas e precisão fornecidas pelo dispositivo não constituem prova antifraude inviolável.
+- O cadastro público usa validação de campos e honeypot; não há backend para rate limiting ou verificação avançada contra robôs.
+- O envio de convite por e-mail não é automatizado: o freelancer acessa com a conta Google verificada correspondente ao e-mail cadastrado.
+- O sistema registra valores previstos e rateios, mas não confirma transferência bancária nem pagamento efetivo.
+- Importação automática de arquivo de relógio de ponto não está implementada; os lançamentos de horas continuam manuais e precisam de conferência administrativa.
 
-## Arquivos
-- `index.html`: página base.
-- `styles.css`: estilos responsivos.
-- `app.js`: login, autocadastro, aprovação e navegação.
-- `firebase.js`: inicialização do Firebase.
-- `firestore.rules`: regras de segurança do Firestore.
+## Rotinas operacionais recomendadas
+- Conferir e publicar as Firestore Rules após cada alteração de segurança.
+- Conferir candidatos aprovados antes da promoção; a promoção cria cadastro ativo e não envia convite por e-mail.
+- Conferir valores e participantes antes de salvar o rateio de taxa de serviço.
+- Conferir registros de ponto e lançamentos de horas antes do fechamento financeiro.
+- Manter cópia de segurança/exportação periódica do Firestore.
