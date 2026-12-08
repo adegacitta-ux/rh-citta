@@ -279,14 +279,12 @@ service cloud.firestore {
       );
     }
 
-    // Manifestações da equipe: o colaborador cria e não consegue ler; RH consulta e atualiza.
+    // Manifestações anônimas da equipe: nenhum identificador do colaborador é armazenado.
+    // A autenticação é exigida apenas para validar que o envio vem de alguém ativo.
     match /employee_feedback/{feedbackId} {
       allow create: if isActiveEmployee()
-        && request.resource.data.keys().hasAll(['employeeId','uid','employeeName','type','subject','message','status','createdAt'])
-        && request.resource.data.keys().hasOnly(['employeeId','uid','employeeName','type','subject','message','status','createdAt'])
-        && request.resource.data.employeeId == employeeIdForAuth()
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.employeeName is string
+        && request.resource.data.keys().hasAll(['type','subject','message','status','createdAt'])
+        && request.resource.data.keys().hasOnly(['type','subject','message','status','createdAt'])
         && request.resource.data.type in ['suggestion','complaint','praise']
         && request.resource.data.subject is string
         && request.resource.data.subject.size() <= 100
