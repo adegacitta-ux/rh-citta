@@ -21,6 +21,7 @@ let currentAdmin=false;
 function escapeHtml(value=""){
   return String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 }
+function todayKey(){const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));return values.year+"-"+values.month+"-"+values.day;}
 function setToday(){
   const el=document.getElementById("todayLabel");
   if(el)el.textContent=new Intl.DateTimeFormat("pt-BR",{weekday:"short",day:"2-digit",month:"short"}).format(new Date());
@@ -132,7 +133,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <div class="panel employee-agenda-panel" id="employeeAgendaPanel">
         <div class="eyebrow">MINHA AGENDA</div><h2>Disponibilidade e escalas</h2>
         <form id="unavailableForm" class="goal-form">
-          <div class="goal-fields"><label>Dia em que não posso trabalhar<input id="unavailableDate" type="date" required min="2026-12-07"></label><label>Motivo (opcional)<input id="unavailableReason" maxlength="120" placeholder="Ex.: compromisso pessoal"></label><div><button class="btn btn-dark" type="submit">Informar indisponibilidade</button></div></div>
+          <div class="goal-fields"><label>Dia em que não posso trabalhar<input id="unavailableDate" type="date" required min="${todayKey()}"></label><label>Motivo (opcional)<input id="unavailableReason" maxlength="120" placeholder="Ex.: compromisso pessoal"></label><div><button class="btn btn-dark" type="submit">Informar indisponibilidade</button></div></div>
           <p class="form-error" id="unavailableError" role="alert"></p>
         </form>
         <div class="agenda-columns"><div><h3>Minhas próximas escalas</h3><div id="myShifts"><p class="muted">Carregando...</p></div></div><div><h3>Indisponibilidades informadas</h3><div id="myUnavailable"><p class="muted">Carregando...</p></div></div></div>
@@ -587,7 +588,7 @@ async function runGoogleCalendarSync(){
    }else lines.push("Nenhuma escala cadastrada.");
    lines.push("","INDISPONIBILIDADES");
    if(data.availability.length){
-    for(const item of data.availability)lines.push("• "+item.name+(item.reason?" — "+item.reason:""));
+    for(const item of data.availability)lines.push("• "+item.name);
    }else lines.push("Nenhuma indisponibilidade informada.");
    lines.push("","RH_CITTA_DAILY_AGENDA:"+date);
    const summary="Equipe Città • "+data.shifts.length+" escalado(s) • "+data.availability.length+" indisponível(is)";
@@ -685,7 +686,7 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
    getDocs(query(collection(db,"shifts"),where("uid","==",employeeId))),
    getDocs(query(collection(db,"availability"),where("uid","==",employeeId)))
   ]);
-  const today=new Date().toISOString().slice(0,10);
+  const today=todayKey();
   const future=shifts.docs.map(d=>d.data()).filter(s=>(s.date||"")>=today).sort((a,b)=>a.date.localeCompare(b.date));
   shiftsTarget.innerHTML=future.length?future.map(s=>`<article class="agenda-row"><div><b>${dateLabel(s.date)}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small></div></article>`).join(""):'<p class="muted">Você ainda não possui escalas futuras.</p>';
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
@@ -909,7 +910,7 @@ async function loadMonthlyPayrollSummary(){
  }catch(error){console.error("Erro no resumo mensal:",error);target.innerHTML='<p class="form-error">Não foi possível calcular o resumo mensal. Confira as permissões do Firestore.</p>';}
 }
 function bindPayroll(){
- const monthInput=document.getElementById("payrollMonth");if(monthInput){monthInput.value=new Date().toISOString().slice(0,7);monthInput.addEventListener("change",loadMonthlyPayrollSummary);document.getElementById("reloadMonthlySummary").addEventListener("click",loadMonthlyPayrollSummary);loadMonthlyPayrollSummary();}
+ const monthInput=document.getElementById("payrollMonth");if(monthInput){monthInput.value=todayKey().slice(0,7);monthInput.addEventListener("change",loadMonthlyPayrollSummary);document.getElementById("reloadMonthlySummary").addEventListener("click",loadMonthlyPayrollSummary);loadMonthlyPayrollSummary();}
  document.getElementById("reloadTimeClock").addEventListener("click",loadTimeClockAdmin);
   loadTimeClockAdmin();
   document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
@@ -938,17 +939,8 @@ function pageTemplate(view){
  return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
 function employeesTemplate(){
- return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Funcionários</h1><p class='muted'>Cadastre freelancers manualmente ou aprove inscrições recebidas pelo link.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form><p class='muted'>Informe o e-mail da Conta Google de cada pessoa na lista abaixo. A vinculação será automática após login com e-mail verificado.</p></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Freelancers cadastrados</h2></div><div class='employee-list-actions'><button class='btn btn-outline' id='migrateGoalEligibility'>Preparar acesso às metas</button><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
+ return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Funcionários</h1><p class='muted'>Cadastre freelancers manualmente ou aprove inscrições recebidas pelo link.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Freelancers cadastrados</h2></div><div class='employee-list-actions'><button class='btn btn-outline' id='migrateGoalEligibility'>Preparar acesso às metas</button><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
 }
-const currentTeamImport=[
- {key:"[NOME REMOVIDO]",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""},
- {key:"[NOME REMOVIDO]",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""},
- {key:"[NOME REMOVIDO]",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""},
- {key:"ID_REMOVIDO",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""},
- {key:"ID_REMOVIDO",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""},
- {key:"[NOME REMOVIDO]",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""},
- {key:"[NOME REMOVIDO]",name:"[NOME REMOVIDO]",admissionDate:"",birthday:""}
-];
 async function saveManualEmployee(event){
  event.preventDefault();if(!currentAdmin)return;
  const form=event.currentTarget,button=document.getElementById("saveManualEmployee"),error=document.getElementById("manualEmployeeError");
@@ -959,52 +951,6 @@ async function saveManualEmployee(event){
  try{const ref=doc(collection(db,"employees"));await setDoc(ref,{uid:ref.id,fullName,phone,email,status:"active",birthDate:"",birthday,admissionDate,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(admissionDate)),goalsManualOverride:false,pixKey,source:"manual",linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();error.textContent="Freelancer cadastrado e ativo.";await loadEmployees();}
  catch(err){console.error(err);error.textContent="Não foi possível cadastrar. Verifique as permissões do Firestore.";}
  finally{button.disabled=false;button.textContent="Cadastrar freelancer ativo";}
-}
-async function importCurrentEmployees(){
- if(!currentAdmin)return;const button=document.getElementById("importCurrentTeam");if(!button)return;
- if(!confirm("Incluir os 7 freelancers da lista como ativos? Registros já importados serão ignorados."))return;
- button.disabled=true;button.textContent="Incluindo...";
- try{const snap=await getDocs(collection(db,"employees")),existing=new Set(snap.docs.map(d=>d.data().legacyKey).filter(Boolean));let added=0,skipped=0;
-  for(const p of currentTeamImport){if(existing.has(p.key)){skipped++;continue;}const ref=doc(collection(db,"employees"));await setDoc(ref,{uid:ref.id,fullName:p.name,phone:"",email:"",status:"active",birthDate:"",birthday:p.birthday,admissionDate:p.admissionDate,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(p.admissionDate)),goalsManualOverride:false,pixKey:"",source:"manual",legacyKey:p.key,linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});added++;}
-  await loadEmployees();alert("Importação concluída: "+added+" incluído(s), "+skipped+" já existente(s).");
- }catch(error){console.error(error);alert("Não foi possível concluir a inclusão. Atualize a lista antes de tentar novamente.");}
- finally{button.disabled=false;button.textContent="Incluir equipe atual (7)";}
-}
-let knownEmailsAutoFillStarted=false;
-async function fillKnownEmployeeEmails(){
- if(!currentAdmin||knownEmailsAutoFillStarted)return;
- knownEmailsAutoFillStarted=true;
- const known=[
-  {name:"[NOME REMOVIDO]",email:"[NOME REMOVIDO].andersongomes@gmail.com"},
-  {name:"[NOME REMOVIDO]",email:"[EMAIL REMOVIDO]"},
-  {name:"[NOME REMOVIDO]",email:"[NOME REMOVIDO]stefanie@hotmail.com"},
-  {name:"[NOME REMOVIDO]",email:"[EMAIL REMOVIDO]"},
-  {name:"[NOME REMOVIDO]",email:"[EMAIL REMOVIDO]"},
-  {name:"[NOME REMOVIDO]",email:"[NOME REMOVIDO]pinccky@gmail.com"},
-  {name:"[NOME REMOVIDO]",email:"citta[NOME REMOVIDO]@gmail.com"}
- ];
- try{
-  const snap=await getDocs(collection(db,"employees"));
-  const normalize=value=>String(value||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").trim().toLowerCase();
-  const report={saved:0,already:0,missing:[],linked:[],ambiguous:[]};
-  for(const item of known){
-   const matches=snap.docs.filter(d=>normalize(d.data().fullName)===normalize(item.name));
-   if(matches.length===0){report.missing.push(item.name);continue;}
-   if(matches.length!==1){report.ambiguous.push(item.name);continue;}
-   const ref=matches[0],data=ref.data();
-   if(data.linkedUid){report.linked.push(item.name);continue;}
-   if(data.email&&String(data.email).trim().toLowerCase()===item.email){report.already++;continue;}
-   const duplicate=snap.docs.some(d=>d.id!==ref.id&&String(d.data().email||"").trim().toLowerCase()===item.email);
-   if(duplicate){report.ambiguous.push(item.name+" (e-mail já usado)");continue;}
-   await updateDoc(doc(db,"employees",ref.id),{email:item.email,updatedAt:serverTimestamp()});
-   report.saved++;
-  }
-  console.info("RH Città — preenchimento automático de e-mails:",report);
-  await loadEmployees();
- }catch(error){
-  knownEmailsAutoFillStarted=false;
-  console.error("RH Città — não foi possível preencher automaticamente os e-mails:",error);
- }
 }
 let employeeCache=new Map();
 function closeEmployeeEditor(){document.getElementById("employeeEditModal")?.remove();}
@@ -1110,7 +1056,6 @@ function navigate(view){
   document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);
   document.getElementById("migrateGoalEligibility").addEventListener("click",migrateGoalEligibility);
   document.getElementById("manualEmployeeForm").addEventListener("submit",saveManualEmployee);
-  fillKnownEmployeeEmails();
   loadEmployees();
  }else if(view==="goals"){
   content.innerHTML=goalsTemplate();
