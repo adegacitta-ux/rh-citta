@@ -291,3 +291,14 @@ body{background:var(--paper);color:var(--ink)}
 .employee-choice-buttons{align-items:stretch}
 .employee-choice{flex:1 1 145px}
 @media(max-width:700px){.shift-selection-actions{gap:10px}.shift-selection-count{flex-basis:100%}}
+
+
+/* RH Città — confirmação de convocação */
+.shift-response{display:inline-flex;align-items:center;margin-top:7px;padding:4px 8px;border-radius:20px;font-size:11px;font-weight:700}
+.shift-response.is-pending{background:#fff5df;color:#936516}
+.shift-response.is-confirmed{background:#e8f5ef;color:#277858}
+.shift-response.is-declined{background:#fbeceb;color:#a13b35}
+.employee-shift-row{align-items:center}
+.shift-response-actions{display:flex;gap:7px;flex-shrink:0}
+.shift-response-actions .btn{padding:8px 10px;white-space:nowrap}
+@media(max-width:700px){.employee-shift-row{align-items:flex-start;flex-direction:column}.shift-response-actions{width:100%}.shift-response-actions button{flex:1}}
