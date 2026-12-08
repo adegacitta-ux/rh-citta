@@ -954,7 +954,7 @@ function pageTemplate(view){
   goals:["ACOMPANHAMENTO COLETIVO","Metas coletivas","Painel geral para toda a equipe acompanhar o objetivo do Città.",""],
   availability:["ESCALA DA EQUIPE","Agenda de freelancers ativos","Organize os turnos dos freelancers aprovados e consulte as indisponibilidades informadas pela equipe.",""],
   recruitment:["NOVOS CONTATOS","Agenda de captação","Organize pessoas em avaliação, contatos e etapas para futuras contratações.","Esta agenda será independente da equipe de freelancers já aprovada."],
-  feedback:["ESCUTA DA EQUIPE","Sugestões e reclamações","Canal reservado para ideias, elogios, reclamações e problemas operacionais.","O formulário será conectado com regras de privacidade."],
+  feedback:["ESCUTA DA EQUIPE","Sugestões e reclamações","Canal reservado para ideias, elogios, reclamações e problemas operacionais.",""],
   payroll:["FECHAMENTO MENSAL","Ponto e pagamentos","Importação XML, horas trabalhadas, remuneração e premiações.","A apuração será construída após validar um XML real do relógio."]
  };
  const p=pages[view]||pages.goals;
