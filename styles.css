@@ -420,3 +420,5 @@ body{background:var(--paper);color:var(--ink)}
 .staffing-picker-list label{display:flex;align-items:center;gap:8px;padding:10px;border:1px solid var(--line,#e8e6df);border-radius:8px;font-size:13px;cursor:pointer}
 .staffing-picker-list input{accent-color:var(--wine,#713c36)}
 @media(max-width:600px){.staffing-picker-list{grid-template-columns:1fr}}
+
+.reservation-month-assigned{font-size:9px!important;color:var(--wine,#713c36)!important;font-weight:700;line-height:1.3}
