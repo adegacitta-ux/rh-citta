@@ -21,6 +21,13 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 - Até 20h, a previsão considera as quantidades reservadas; após 20h, considera somente as chegadas confirmadas, somadas à estimativa manual de clientes sem reserva.
 - Reservas sem quantidade precisam ser completadas no painel. O sistema não inventa quantidades nem aplica percentual histórico de comparecimento nesta primeira versão.
 
+### Visão mensal de reservas
+- O módulo oferece alternância entre **Visão diária** e **Visão mensal**.
+- Na visão mensal, use **Importar mês** para consultar e atualizar as reservas de todo o mês selecionado.
+- Cada dia mostra o total previsto de pessoas, quantidade de reservas e reservas sem quantidade informada.
+- Ao selecionar um dia no calendário mensal, o painel abre a visão diária correspondente.
+- O total mensal é a soma das previsões diárias e não representa pessoas únicas.
+
 ### Configuração Google OAuth para reservas
 - O módulo usa o escopo `https://www.googleapis.com/auth/calendar.events.readonly` e não altera eventos da agenda de reservas.
 - No Google Cloud Console, confirme a API Google Calendar habilitada e inclua esse escopo na tela de consentimento OAuth (Data Access), se ainda não estiver listado.
