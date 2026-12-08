@@ -42,6 +42,7 @@ form.addEventListener("submit", async event => {
   const role = document.getElementById("candidateRole").value.trim();
   const experience = document.getElementById("candidateExperience").value.trim();
   const availability = document.getElementById("candidateAvailability").value.trim();
+  const referralName = document.getElementById("candidateReferralName").value.trim();
   const privacyAccepted = document.getElementById("privacyAccepted").checked;
 
   if (name.length < 2 || phone.length < 8 || !role || !privacyAccepted) {
@@ -55,6 +56,7 @@ form.addEventListener("submit", async event => {
     role,
     experience,
     availability,
+    referralName,
     contactDate: todayInBrazil(),
     stage: "new",
     notes: "",
