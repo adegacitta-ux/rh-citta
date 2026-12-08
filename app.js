@@ -488,7 +488,7 @@ function activeAgendaTemplate(){
  <label>Horário de término (opcional)<input id="shiftEnd" type="time"></label>
  <label>Função / observação<input id="shiftRole" maxlength="100" placeholder="Ex.: salão, cozinha, bar"></label>
  </div><p class="form-error" id="shiftError" role="alert"></p><button class="btn btn-dark" id="saveShiftBtn" type="submit">Adicionar à agenda</button></form></div>
- <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PROGRAMAÇÃO</div><h2>Escalas cadastradas</h2></div><button class="btn btn-dark" id="refreshAgenda">Atualizar</button></div><div id="shiftList"><p class="muted">Carregando escalas...</p></div></div>
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PROGRAMAÇÃO</div><h2>Escalas cadastradas</h2></div><button class="btn btn-dark" id="refreshAgenda">Atualizar</button></div><div id="shiftConfirmationAlerts" aria-live="polite"></div><div id="shiftList"><p class="muted">Carregando escalas...</p></div></div>
  <div class="panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Indisponibilidades da equipe</h2><div id="unavailableList"><p class="muted">Carregando...</p></div></div>`;
 }
 
@@ -702,6 +702,18 @@ async function loadActiveAgenda(){
   const shiftRows=shifts.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   const allEmployees=employees.docs.map(d=>({id:d.id,...d.data()}));
   const names=Object.fromEntries(allEmployees.map(e=>[e.id,e.fullName||e.email||"Freelancer"]));
+  const alerts=document.getElementById("shiftConfirmationAlerts");
+  if(alerts){
+   const now=Date.now(),deadlineMs=24*60*60*1000;
+   const overdue=shiftRows.filter(s=>{
+    if(s.status==="cancelled"||(s.responseStatus||"pending")!=="pending"||!s.createdAt)return false;
+    const created=s.createdAt?.toDate?s.createdAt.toDate().getTime():new Date(s.createdAt).getTime();
+    return Number.isFinite(created)&&now-created>=deadlineMs;
+   });
+   alerts.innerHTML=overdue.length
+    ? '<div class="status-panel" style="margin:12px 0;border-left:4px solid #b7791f"><span class="status-dot"></span><div><b>'+overdue.length+' convocação(ões) sem resposta há mais de 24 horas</b><small>'+overdue.map(s=>escapeHtml(names[s.uid]||"Freelancer")+" • "+dateLabel(s.date)).join("<br>")+'</small><small>A escala continua ativa. Você decide o que fazer.</small></div></div>'
+    : '<p class="muted" style="margin:12px 0">Nenhuma convocação pendente há mais de 24 horas.</p>';
+  }
   const list=document.getElementById("shiftList");
   const shiftsByDate=shiftRows.reduce((groups,shift)=>{
    const key=shift.date||"sem-data";
