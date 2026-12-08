@@ -32,6 +32,9 @@ service cloud.firestore {
         && request.resource.data.pixKey is string
         && request.resource.data.pixKey.size() <= 120
         && request.resource.data.email is string
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.resource.data.email == request.auth.token.email
         && request.resource.data.status == 'pending'
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
@@ -238,8 +241,7 @@ service cloud.firestore {
     match /recruitment_candidates/{candidateId} {
       allow read, update, delete: if isAdmin();
       allow create: if isAdmin() || (
-        request.auth == null
-        && request.resource.data.keys().hasAll([
+        request.resource.data.keys().hasAll([
           'name', 'phone', 'role', 'experience', 'availability',
           'contactDate', 'stage', 'notes', 'source',
           'privacyAccepted', 'createdAt', 'updatedAt'
