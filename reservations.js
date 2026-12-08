@@ -13,6 +13,10 @@ let currentDate = "";
 let currentReservations = [];
 let daySettings = { walkIns: 0 };
 let releaseRefreshTimer = null;
+let monthlyReservations = [];
+let monthlySettings = [];
+let currentMonth = "";
+
 
 const STAFFING = [
   { key: "waiters", label: "Garçons", healthy: 20, attention: 25 },
@@ -30,6 +34,14 @@ function todayInSaoPaulo() {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit"
   }).format(new Date());
+}
+function monthStart(month) { return month + "-01"; }
+function nextMonth(month) {
+  const [year, number] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, number, 1)).toISOString().slice(0, 7);
+}
+function monthLabel(month) {
+  return new Date(month + "-15T12:00:00").toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 }
 function nextDate(date) {
   const parts = date.split("-").map(Number);
@@ -164,6 +176,28 @@ async function loadSavedData() {
   renderReservationData();
   scheduleReleaseRefresh();
 }
+async function saveImportedEvent(event, date) {
+  if (event.status === "cancelled") {
+    const old = await getDoc(doc(db, "reservations", event.id));
+    if (old.exists()) await updateDoc(old.ref, { status: "cancelled", updatedAt: serverTimestamp() });
+    return;
+  }
+  const ref = doc(db, "reservations", event.id);
+  const old = await getDoc(ref);
+  const previous = old.exists() ? old.data() : {};
+  const parsedPeople = parsePeople(event);
+  const people = previous.peopleOverride === true ? previous.people : parsedPeople;
+  await setDoc(ref, {
+    googleEventId: event.id, googleCalendarId: RESERVATION_CALENDAR_ID, date,
+    name: event.summary || "Reserva sem nome", description: event.description || "",
+    people: Number.isFinite(Number(people)) && people !== null ? Number(people) : null,
+    peopleParsed: parsedPeople, peopleOverride: previous.peopleOverride === true,
+    status: previous.status || "pending",
+    actualPeople: previous.actualPeople == null ? null : previous.actualPeople,
+    allDay: Boolean(event.start && event.start.date), sourceUpdatedAt: event.updated || null,
+    updatedAt: serverTimestamp(), createdAt: previous.createdAt || serverTimestamp()
+  }, { merge: true });
+}
 async function importReservations() {
   const button = document.getElementById("syncReservations");
   if (button) { button.disabled = true; button.textContent = "Importando..."; }
@@ -173,33 +207,8 @@ async function importReservations() {
     const events = await listReservationsForDate(currentDate);
     let imported = 0;
     for (const event of events) {
-      if (event.status === "cancelled") {
-        const old = await getDoc(doc(db, "reservations", event.id));
-        if (old.exists()) await updateDoc(old.ref, { status: "cancelled", updatedAt: serverTimestamp() });
-        continue;
-      }
-      const ref = doc(db, "reservations", event.id);
-      const old = await getDoc(ref);
-      const previous = old.exists() ? old.data() : {};
-      const parsedPeople = parsePeople(event);
-      const people = previous.peopleOverride === true ? previous.people : parsedPeople;
-      await setDoc(ref, {
-        googleEventId: event.id,
-        googleCalendarId: RESERVATION_CALENDAR_ID,
-        date: currentDate,
-        name: event.summary || "Reserva sem nome",
-        description: event.description || "",
-        people: Number.isFinite(Number(people)) && people !== null ? Number(people) : null,
-        peopleParsed: parsedPeople,
-        peopleOverride: previous.peopleOverride === true,
-        status: previous.status || "pending",
-        actualPeople: previous.actualPeople == null ? null : previous.actualPeople,
-        allDay: Boolean(event.start && event.start.date),
-        sourceUpdatedAt: event.updated || null,
-        updatedAt: serverTimestamp(),
-        createdAt: previous.createdAt || serverTimestamp()
-      }, { merge: true });
-      imported++;
+      await saveImportedEvent(event, currentDate);
+      if (event.status !== "cancelled") imported++;
     }
     await loadSavedData();
     setStatus(imported + " reserva(s) importada(s)/atualizada(s). A agenda original não foi alterada.", false);
@@ -209,6 +218,104 @@ async function importReservations() {
   } finally {
     if (button) { button.disabled = false; button.textContent = "Importar / atualizar reservas"; }
   }
+}
+async function listReservationsForMonth(month) {
+  const start = monthStart(month), end = nextMonth(month) + "-01";
+  const timeMin = encodeURIComponent(start + "T00:00:00-03:00");
+  const timeMax = encodeURIComponent(end + "T00:00:00-03:00");
+  let pageToken = "";
+  const events = [];
+  do {
+    let path = "/calendars/" + encodeURIComponent(RESERVATION_CALENDAR_ID) +
+      "/events?maxResults=2500&showDeleted=true&singleEvents=true&timeMin=" + timeMin + "&timeMax=" + timeMax;
+    if (pageToken) path += "&pageToken=" + encodeURIComponent(pageToken);
+    const result = await calendarGet(path);
+    events.push(...(result.items || []));
+    pageToken = result.nextPageToken || "";
+  } while (pageToken);
+  return events.filter(event => isReservationEvent(event) && eventDate(event) >= start && eventDate(event) < end);
+}
+async function importReservationsForMonth() {
+  const button = document.getElementById("syncReservationsMonth");
+  if (button) { button.disabled = true; button.textContent = "Importando mês..."; }
+  setStatus("Consultando todas as reservas do mês...", false);
+  try {
+    if (!reservationToken) await requestReservationToken();
+    const events = await listReservationsForMonth(currentMonth);
+    let imported = 0;
+    for (const event of events) {
+      await saveImportedEvent(event, eventDate(event));
+      if (event.status !== "cancelled") imported++;
+    }
+    await loadMonthlyData();
+    if (currentDate.startsWith(currentMonth)) await loadSavedData();
+    setStatus(imported + " reserva(s) importada(s)/atualizada(s) no mês. A agenda original não foi alterada.", false);
+  } catch (error) {
+    setStatus("Não foi possível importar o mês: " + error.message, true);
+  } finally {
+    if (button) { button.disabled = false; button.textContent = "Importar mês"; }
+  }
+}
+async function loadMonthlyData() {
+  const start = monthStart(currentMonth), end = nextMonth(currentMonth) + "-01";
+  const [reservations, settings] = await Promise.all([
+    getDocs(query(collection(db, "reservations"), where("date", ">=", start), where("date", "<", end))),
+    getDocs(query(collection(db, "reservation_day_settings"), where("date", ">=", start), where("date", "<", end)))
+  ]);
+  monthlyReservations = reservations.docs.map(item => ({ id: item.id, ...item.data() }));
+  monthlySettings = settings.docs.map(item => item.data());
+  renderMonthlyView();
+}
+function monthDaySummary(date) {
+  const records = monthlyReservations.filter(item => item.date === date && item.status !== "cancelled");
+  const settings = monthlySettings.find(item => item.date === date) || {};
+  let booked = 0, arrived = 0, missing = 0;
+  records.forEach(item => {
+    const status = effectiveStatus(item, date);
+    if (item.people == null || !Number.isFinite(Number(item.people)) || Number(item.people) <= 0) missing++;
+    else {
+      if (status === "pending" || status === "arrived") booked += Number(item.people);
+      if (status === "arrived") arrived += Number(item.actualPeople == null ? item.people : item.actualPeople);
+    }
+  });
+  const afterRelease = date < todayInSaoPaulo() ||
+    (date === todayInSaoPaulo() && effectiveStatus({ status: "pending" }, date) === "released");
+  return { reservations: records.length, missing, people: (afterRelease ? arrived : booked) + Math.max(0, Number(settings.walkIns) || 0) };
+}
+function renderMonthlyView() {
+  const host = document.getElementById("reservationMonthlyCalendar");
+  const title = document.getElementById("reservationMonthLabel");
+  if (!host || !title) return;
+  title.textContent = monthLabel(currentMonth);
+  const [year, month] = currentMonth.split("-").map(Number);
+  const offset = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  let html = ["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"].map(d => '<div class="reservation-month-weekday">' + d + '</div>').join("");
+  for (let i=0;i<offset;i++) html += '<div class="reservation-month-empty"></div>';
+  const summaries = [];
+  for (let day=1;day<=days;day++) {
+    const date = currentMonth + "-" + String(day).padStart(2,"0");
+    const item = monthDaySummary(date); summaries.push(item);
+    const level = item.people >= 80 ? "high" : item.people >= 40 ? "medium" : "low";
+    html += '<button type="button" class="reservation-month-day ' + level + (date === todayInSaoPaulo() ? ' is-today' : '') + '" data-open-reservation-day="' + date + '">' +
+      '<span class="reservation-month-day-number">' + day + '</span><strong>' + item.people + ' <small>pessoas</small></strong>' +
+      '<span>' + item.reservations + ' reserva(s)</span>' + (item.missing ? '<em>' + item.missing + ' sem quantidade</em>' : '') + '</button>';
+  }
+  const trailing = (7 - ((offset + days) % 7)) % 7;
+  for (let i=0;i<trailing;i++) html += '<div class="reservation-month-empty"></div>';
+  host.innerHTML = html;
+  const total = summaries.reduce((n,item)=>n+item.people,0);
+  const count = summaries.reduce((n,item)=>n+item.reservations,0);
+  const missing = summaries.reduce((n,item)=>n+item.missing,0);
+  const summary = document.getElementById("reservationMonthSummary");
+  if (summary) summary.innerHTML = '<div><strong>' + count + '</strong><span>reservas no mês</span></div><div><strong>' + total + '</strong><span>pessoas previstas somadas por dia</span></div><div><strong>' + missing + '</strong><span>reservas sem quantidade</span></div>';
+}
+function setReservationView(view) {
+  document.getElementById("reservationDailyView").hidden = view !== "daily";
+  document.getElementById("reservationMonthlyView").hidden = view !== "monthly";
+  document.getElementById("showDailyReservations").classList.toggle("active", view === "daily");
+  document.getElementById("showMonthlyReservations").classList.toggle("active", view === "monthly");
+  if (view === "monthly") loadMonthlyData().catch(error => setStatus("Erro ao carregar mês: " + error.message, true));
 }
 function scheduleReleaseRefresh() {
   if (releaseRefreshTimer) clearTimeout(releaseRefreshTimer);
