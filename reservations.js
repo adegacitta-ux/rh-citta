@@ -297,9 +297,11 @@ function renderMonthlyView() {
     const date = currentMonth + "-" + String(day).padStart(2,"0");
     const item = monthDaySummary(date); summaries.push(item);
     const level = item.people >= 80 ? "high" : item.people >= 40 ? "medium" : "low";
+    const staff = STAFFING.map(role => ({waiters:"G",bar:"B",kitchen:"C",fryer:"F"}[role.key]) + " " + (item.people > 0 ? Math.ceil(item.people / role.healthy) : 0)).join(" · ");
     html += '<button type="button" class="reservation-month-day ' + level + (date === todayInSaoPaulo() ? ' is-today' : '') + '" data-open-reservation-day="' + date + '">' +
       '<span class="reservation-month-day-number">' + day + '</span><strong>' + item.people + ' <small>pessoas</small></strong>' +
-      '<span>' + item.reservations + ' reserva(s)</span>' + (item.missing ? '<em>' + item.missing + ' sem quantidade</em>' : '') + '</button>';
+      '<span>' + item.reservations + ' reserva(s)</span><span class="reservation-month-staff">' + staff + '</span>' +
+      (item.missing ? '<em>' + item.missing + ' sem quantidade</em>' : '') + '</button>';
   }
   const trailing = (7 - ((offset + days) % 7)) % 7;
   for (let i=0;i<trailing;i++) html += '<div class="reservation-month-empty"></div>';
