@@ -718,7 +718,8 @@ const recruitmentStages=[
  {id:"review",label:"Em avaliação",color:"amber"},
  {id:"interview",label:"Entrevista agendada",color:"purple"},
  {id:"approved",label:"Aprovado",color:"green"},
- {id:"rejected",label:"Não selecionado",color:"gray"},\n {id:"hired",label:"Contratado",color:"green"}
+ {id:"rejected",label:"Não selecionado",color:"gray"},
+ {id:"hired",label:"Contratado",color:"green"}
 ];
 let recruitmentCache=[];
 function recruitmentTemplate(){
@@ -1168,7 +1169,8 @@ function navigate(view){
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   loadGoalForMonth();loadGoalHistory();
  }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;document.getElementById("shiftEmployee").value=choice.dataset.employeeId;document.querySelectorAll(".employee-choice").forEach(b=>b.classList.toggle("selected",b===choice));document.getElementById("shiftError").textContent="";});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
- }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();\n }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();\n }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();
+ }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
+ }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();
  }else if(view==="payroll"){content.innerHTML=pageTemplate(view);bindPayroll();
  }else{content.innerHTML=pageTemplate(view);}
 }
