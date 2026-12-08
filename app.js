@@ -1324,6 +1324,13 @@ function navigate(view){
  }else if(view==="payroll"){content.innerHTML=pageTemplate(view);bindPayroll();
  }else{content.innerHTML=pageTemplate(view);}
 }
+window.rhCittaOpenScaleForDate = function(date){
+ navigate("availability");
+ const dateInput=document.getElementById("shiftDate");
+ if(dateInput)dateInput.value=date||todayKey();
+ const error=document.getElementById("shiftError");
+ if(error)error.textContent="Data selecionada na visão de dimensionamento.";
+};
 function handleNavigation(event){const target=event.target.closest("[data-view]");if(target){event.preventDefault();navigate(target.dataset.view);}}
 function closeMenu(){document.getElementById("sidebar")?.classList.remove("open");document.getElementById("mobileOverlay")?.classList.remove("show");}
 onAuthStateChanged(auth,user=>{if(!user){currentAdmin=false;renderLogin();return;}checkAccess(user);});
