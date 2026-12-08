@@ -403,3 +403,5 @@ body{background:var(--paper);color:var(--ink)}
  .reservation-month-day em{font-size:8px}
  .reservation-month-empty{min-height:75px}
 }
+
+.reservation-month-day .reservation-month-staff{font-size:9px!important;font-weight:700;color:var(--ink,#292b27)!important;letter-spacing:-.15px}
