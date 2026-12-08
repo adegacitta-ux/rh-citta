@@ -252,7 +252,7 @@ service cloud.firestore {
       allow read, update, delete: if isAdmin();
       allow create: if isAdmin() || (
         request.resource.data.keys().hasAll([
-          'name', 'phone', 'role', 'experience', 'availability', 'referralName',
+          'name', 'phone', 'role', 'roles', 'experience', 'availability', 'referralName',
           'contactDate', 'stage', 'notes', 'source',
           'privacyAccepted', 'createdAt', 'updatedAt'
         ])
@@ -268,7 +268,7 @@ service cloud.firestore {
         && request.resource.data.phone.size() >= 8
         && request.resource.data.phone.size() <= 25
         && (!('email' in request.resource.data) || (request.resource.data.email is string && request.resource.data.email.size() <= 120))
-        && request.resource.data.role is string
+        && request.resource.data.roles is list\n        && request.resource.data.roles.size() >= 1\n        && request.resource.data.roles.size() <= 7\n        && request.resource.data.role is string
         && request.resource.data.role.size() >= 2
         && request.resource.data.role.size() <= 80
         && request.resource.data.experience is string
