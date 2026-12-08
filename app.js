@@ -11,7 +11,7 @@ import {
   GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp, query, where, runTransaction
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, runTransaction
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Agenda de freelancers ativos",recruitment:"Agenda de captação",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
@@ -990,7 +990,18 @@ function bindPayroll(){
 }
 
 function feedbackTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">ESCUTA DA EQUIPE</div><h1>Sugestões e reclamações</h1><p class="muted">Mensagens enviadas pelos colaboradores, visíveis somente à administração.</p></div><button class="btn btn-outline" id="refreshFeedback" type="button">Atualizar</button></div><div class="panel"><div id="feedbackList"><p class="muted">Carregando manifestações...</p></div></div>`;}
-async function loadFeedback(){const target=document.getElementById("feedbackList");if(!target)return;try{const snap=await getDocs(collection(db,"employee_feedback"));const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));target.innerHTML=rows.length?rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${escapeHtml(x.type==="complaint"?"Reclamação":x.type==="praise"?"Elogio":"Sugestão")} • ${escapeHtml(x.employeeName||"Colaborador")}</b><small>${x.createdAt?.toDate?x.createdAt.toDate().toLocaleString("pt-BR"):"Data não disponível"}</small></div><span class="candidate-stage ${x.status==="resolved"?"stage-green":"stage-amber"}">${x.status==="resolved"?"Respondida":"Pendente"}</span></div><p><b>${escapeHtml(x.subject||"Sem assunto")}</b></p><p>${escapeHtml(x.message||"")}</p><div class="candidate-card-bottom"><label>Status<select data-feedback-status="${escapeHtml(x.id)}"><option value="open" ${x.status!=="resolved"?"selected":""}>Pendente</option><option value="resolved" ${x.status==="resolved"?"selected":""}>Concluída</option></select></label></div></article>`).join(""):'<p class="muted">Nenhuma manifestação recebida.</p>';target.querySelectorAll("[data-feedback-status]").forEach(el=>el.addEventListener("change",async()=>{try{await updateDoc(doc(db,"employee_feedback",el.dataset.feedbackStatus),{status:el.value,reviewedAt:serverTimestamp(),reviewedBy:auth.currentUser.uid});await loadFeedback();}catch(e){alert("Não foi possível atualizar o status.");console.error(e);}}));}catch(e){console.error(e);target.innerHTML='<p class="form-error">Não foi possível carregar as manifestações.</p>';}}
+async function loadFeedback(){
+ const target=document.getElementById("feedbackList");if(!target)return;
+ try{
+  const snap=await getDocs(collection(db,"employee_feedback"));
+  // Remove identificadores de manifestações antigas para que o canal passe a ser anônimo também no histórico.
+  const legacy=snap.docs.filter(d=>["employeeId","uid","employeeName"].some(key=>Object.prototype.hasOwnProperty.call(d.data(),key)));
+  await Promise.all(legacy.map(d=>updateDoc(d.ref,{employeeId:deleteField(),uid:deleteField(),employeeName:deleteField()})));
+  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
+  target.innerHTML=rows.length?rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${escapeHtml(x.type==="complaint"?"Reclamação":x.type==="praise"?"Elogio":"Sugestão")}</b><small>${x.createdAt?.toDate?x.createdAt.toDate().toLocaleString("pt-BR"):"Data não disponível"}</small></div><span class="candidate-stage ${x.status==="resolved"?"stage-green":"stage-amber"}">${x.status==="resolved"?"Concluída":"Pendente"}</span></div><p><b>${escapeHtml(x.subject||"Sem assunto")}</b></p><p>${escapeHtml(x.message||"")}</p><div class="candidate-card-bottom"><label>Status<select data-feedback-status="${escapeHtml(x.id)}"><option value="open" ${x.status!=="resolved"?"selected":""}>Pendente</option><option value="resolved" ${x.status==="resolved"?"selected":""}>Concluída</option></select></label></div></article>`).join(""):'<p class="muted">Nenhuma manifestação recebida.</p>';
+  target.querySelectorAll("[data-feedback-status]").forEach(el=>el.addEventListener("change",async()=>{try{await updateDoc(doc(db,"employee_feedback",el.dataset.feedbackStatus),{status:el.value,reviewedAt:serverTimestamp(),reviewedBy:auth.currentUser.uid});await loadFeedback();}catch(e){alert("Não foi possível atualizar o status.");console.error(e);}}));
+ }catch(e){console.error(e);target.innerHTML='<p class="form-error">Não foi possível carregar as manifestações.</p>';}
+}
 function bindFeedback(){document.getElementById("refreshFeedback").addEventListener("click",loadFeedback);loadFeedback();}
 function pageTemplate(view){
  const pages={
