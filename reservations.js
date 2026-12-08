@@ -382,7 +382,7 @@ function renderReservationData() {
   staffing.innerHTML = '<div class="reservation-staff-summary"><div><span class="eyebrow">PÚBLICO DE REFERÊNCIA</span><strong>' + expected + ' pessoas</strong><small>' +
     (counts.afterRelease ? "Após as 20h, considera somente reservas com chegada confirmada." : "Antes das 20h, considera todas as reservas com quantidade informada.") +
     '</small></div><span class="reservation-provisional">Parâmetros iniciais</span></div><div class="reservation-staff-grid">' +
-    staffingMarkup(expected) + '</div><p class="muted reservation-note">A previsão considera 100% das pessoas reservadas até as 20h. Clientes sem reserva devem ser estimados manualmente. O ERP ainda não aplica uma taxa histórica de comparecimento.</p>';
+    staffingMarkup(expected) + '</div><p class="muted reservation-note">A previsão considera 100% das pessoas reservadas até as 20h. Clientes sem reserva devem ser estimados manualmente. O ERP ainda não aplica uma taxa histórica de comparecimento.</p><div class="reservation-scale-action"><button class="btn btn-dark" id="scheduleTeamForDate" type="button">Escalar equipe para este dia</button><small>Abre a agenda de freelancers com a data já preenchida.</small></div>';
   if (!currentReservations.length) {
     list.innerHTML = '<p class="muted">Nenhuma reserva importada para esta data. Conecte a agenda e clique em “Importar / atualizar reservas”.</p>';
     return;
@@ -490,6 +490,10 @@ export async function renderReservationsPage(container) {
     currentDate = dateInput.value || todayInSaoPaulo();
     await loadSavedData();
     if (reservationToken) await importReservations();
+  });
+  document.getElementById("scheduleTeamForDate").addEventListener("click", () => {
+    if (typeof window.rhCittaOpenScaleForDate === "function") window.rhCittaOpenScaleForDate(currentDate);
+    else setStatus("Não foi possível abrir a escala. Atualize a página e tente novamente.", true);
   });
   document.getElementById("saveWalkIns").addEventListener("click", async () => {
     try { await saveWalkIns(); }
