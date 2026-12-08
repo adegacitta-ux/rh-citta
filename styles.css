@@ -274,3 +274,7 @@ body{background:var(--paper);color:var(--ink)}
 /* Localização do ponto eletrônico */
 .clock-gps-details{display:block;margin-top:5px;color:#64748b;font-size:12px;line-height:1.5}
 .clock-gps-details a{color:#5b45a5;text-decoration:underline;text-underline-offset:2px}
+
+
+/* Status de colaborador inativo */
+.employee-status.is-inactive{color:#687181;background:#eef0f3;border-color:#d9dde5}
