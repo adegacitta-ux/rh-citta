@@ -770,8 +770,8 @@ async function respondToShift(shiftId,response,user,employeeId){
  }catch(error){
   console.error("Erro ao responder convocação:",error);
   window.alert(error.code==="permission-denied"
-   ?"Não foi possível registrar sua resposta. Confira se as regras atualizadas do Firestore foram publicadas."
-   :"Não foi possível enviar sua resposta. Verifique a conexão e tente novamente.");
+   ?"Acesso negado pelo Firestore (permission-denied). Confira se as regras atualizadas foram publicadas."
+   :"Falha ao salvar resposta ("+(error.code||"sem código")+"): "+(error.message||"erro desconhecido"));
   buttons.forEach(button=>button.disabled=false);
  }
 }
