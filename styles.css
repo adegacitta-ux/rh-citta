@@ -317,3 +317,12 @@ body{background:var(--paper);color:var(--ink)}
 .goal-current-panel .goal-percent-value.red{color:#c94d49}
 .goal-current-panel .goal-percent-value.yellow{color:#c18a27}
 .goal-current-panel .goal-percent-value.green{color:#38865a}
+
+
+/* RH Città - manômetro também na visão do colaborador */
+.employee-goal-panel .employee-goal-percent{font:700 30px "DM Sans",Arial,sans-serif;margin:12px 0 0;color:var(--ink,#292b27)}
+.employee-goal-panel .goal-percent{align-items:center;margin-top:13px}
+.employee-goal-panel .goal-percent-value{font:700 22px "DM Sans",Arial,sans-serif}
+.employee-goal-panel .goal-percent-value.red{color:#c94d49}
+.employee-goal-panel .goal-percent-value.yellow{color:#c18a27}
+.employee-goal-panel .goal-percent-value.green{color:#38865a}
