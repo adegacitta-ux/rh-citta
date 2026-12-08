@@ -783,7 +783,7 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
    getDocs(query(collection(db,"availability"),where("uid","==",employeeId)))
   ]);
   const today=todayKey();
-  const future=shifts.docs.map(d=>d.data()).filter(s=>(s.date||"")>=today&&s.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
+  const future=shifts.docs.map(d=>({id:d.id,...d.data()})).filter(s=>(s.date||"")>=today&&s.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
   shiftsTarget.innerHTML=future.length?future.map(s=>{
    const response=s.responseStatus||"pending";
    const statusLabel=response==="confirmed"?"Presença confirmada":response==="declined"?"Não poderá comparecer":"Aguardando sua resposta";
