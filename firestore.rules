@@ -162,7 +162,14 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/employees/$(request.resource.data.uid))
         && get(/databases/$(database)/documents/employees/$(request.resource.data.uid)).data.status == 'active'
         && request.resource.data.createdBy == request.auth.uid;
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (isActiveEmployee()
+          && resource.data.uid == employeeIdForAuth()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['responseStatus', 'responseAt'])
+          && request.resource.data.responseStatus in ['confirmed', 'declined']
+          && request.resource.data.responseAt == request.time);
+      allow delete: if isAdmin();
     }
 
     // Indisponibilidades: colaborador registra e consulta as próprias; RH consulta todas.
