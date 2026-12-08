@@ -102,6 +102,7 @@ service cloud.firestore {
       // O freelancer pode corrigir somente dados pessoais.
       allow update: if isAdmin()
         || (signedIn()
+          && resource.data.status == 'active'
           && request.auth.uid == uid
           && request.resource.data.uid == resource.data.uid
           && request.resource.data.email == resource.data.email
