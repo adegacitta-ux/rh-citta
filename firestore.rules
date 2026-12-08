@@ -158,6 +158,8 @@ service cloud.firestore {
         && request.resource.data.start is string
         && request.resource.data.end is string
         && request.resource.data.status == 'scheduled'
+        && exists(/databases/$(database)/documents/employees/$(request.resource.data.uid))
+        && get(/databases/$(database)/documents/employees/$(request.resource.data.uid)).data.status == 'active'
         && request.resource.data.createdBy == request.auth.uid;
       allow update, delete: if isAdmin();
     }
