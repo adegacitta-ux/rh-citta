@@ -343,9 +343,16 @@ function goalsTemplate(){
 }
 function goalProgressMarkup(goal){
   const m=goalMetrics(goal);
+  const gaugeStatus=m.percent>=100?"green":m.percent>=70?"yellow":"red";
+  const gaugeLabel=m.percent>=100?"Meta atingida":m.percent>=70?"Atenção: em progresso":"Abaixo do ritmo esperado";
   return `<div class="goal-numbers"><div><small>Realizado</small><strong>${money(m.realized)}</strong></div><div><small>Meta</small><strong>${money(m.target)}</strong></div><div><small>Falta</small><strong>${money(m.remaining)}</strong></div></div>
-    <div class="goal-progress-track" role="progressbar" aria-valuenow="${Math.round(m.bar)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${m.bar}%"></span></div>
-    <div class="goal-percent"><b>${m.percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</b><span>da meta atingida</span></div>`;
+    <div class="goal-gauge-wrap">
+      <div class="goal-gauge" role="meter" aria-label="Percentual da meta atingida" aria-valuenow="${Math.round(m.percent)}" aria-valuemin="0" aria-valuemax="100">
+        <span class="goal-gauge-marker" style="left:${Math.min(100,Math.max(0,m.percent))}%"></span>
+      </div>
+      <div class="goal-gauge-scale"><span>0%</span><span>70%</span><span>100%</span></div>
+    </div>
+    <div class="goal-percent"><b class="goal-percent-value ${gaugeStatus}">${m.percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</b><span>${gaugeLabel}</span></div>`;
 }
 async function loadGoalForMonth(){
   const month=document.getElementById("goalMonth")?.value;
