@@ -12,6 +12,7 @@ let reservationTokenClient = null;
 let currentDate = "";
 let currentReservations = [];
 let daySettings = { walkIns: 0 };
+let releaseRefreshTimer = null;
 
 const STAFFING = [
   { key: "waiters", label: "Garçons", healthy: 20, attention: 25 },
@@ -161,6 +162,7 @@ async function loadSavedData() {
   daySettings = settingsSnap.exists() ? settingsSnap.data() : { walkIns: 0 };
   if (!Number.isFinite(Number(daySettings.walkIns))) daySettings.walkIns = 0;
   renderReservationData();
+  scheduleReleaseRefresh();
 }
 async function importReservations() {
   const button = document.getElementById("syncReservations");
@@ -206,6 +208,19 @@ async function importReservations() {
     setStatus("Não foi possível importar: " + error.message, true);
   } finally {
     if (button) { button.disabled = false; button.textContent = "Importar / atualizar reservas"; }
+  }
+}
+function scheduleReleaseRefresh() {
+  if (releaseRefreshTimer) clearTimeout(releaseRefreshTimer);
+  if (currentDate !== todayInSaoPaulo()) return;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+  }).formatToParts(new Date());
+  const get = type => Number(parts.find(part => part.type === type).value);
+  const minutesNow = get("hour") * 60 + get("minute") + get("second") / 60;
+  const minutesUntilRelease = 20 * 60 - minutesNow;
+  if (minutesUntilRelease > 0) {
+    releaseRefreshTimer = setTimeout(() => renderReservationData(), minutesUntilRelease * 60000 + 500);
   }
 }
 function reservationCounts() {
@@ -263,7 +278,8 @@ function renderReservationData() {
     list.innerHTML = '<p class="muted">Nenhuma reserva importada para esta data. Conecte a agenda e clique em “Importar / atualizar reservas”.</p>';
     return;
   }
-  list.innerHTML = currentReservations.map(item => {
+  const missingNotice = counts.missingCount ? "<div class=\"reservation-missing-note\">" + counts.missingCount + " reserva(s) sem quantidade de pessoas. Preencha os campos abaixo para que entrem no dimensionamento.</div>" : "";
+  list.innerHTML = missingNotice + currentReservations.map(item => {
     const status = effectiveStatus(item, currentDate);
     const statusLabels = { pending: "Aguardando", arrived: "Chegou", released: "Liberada", cancelled: "Cancelada" };
     const statusClass = { pending: "warning", arrived: "success", released: "muted", cancelled: "muted" };
@@ -287,10 +303,13 @@ async function saveReservationCount(id, markArrived) {
     return;
   }
   const patch = { people: value, peopleOverride: true, updatedAt: serverTimestamp() };
+  const current = currentReservations.find(item => item.id === id);
   if (markArrived) {
     patch.status = "arrived";
     patch.actualPeople = value;
     patch.arrivedAt = serverTimestamp();
+  } else if (current && effectiveStatus(current, currentDate) === "arrived") {
+    patch.actualPeople = value;
   }
   await updateDoc(doc(db, "reservations", id), patch);
   await loadSavedData();
@@ -319,7 +338,7 @@ export async function renderReservationsPage(container) {
   container.innerHTML = '<div class="welcome-row"><div><div class="eyebrow">PLANEJAMENTO OPERACIONAL</div><h1>Reservas e dimensionamento</h1><p class="muted">Consulte as reservas do Google Calendar e estime a equipe necessária para o dia.</p></div><span class="demo-tag">ACESSO ADMINISTRATIVO</span></div>' +
     '<div class="panel reservation-connect-panel"><div><div class="eyebrow">GOOGLE CALENDAR · SOMENTE LEITURA</div><h2>Agenda de reservas</h2><p class="muted">O ERP consulta a agenda adegacitta@gmail.com. Nenhum evento será criado, editado ou excluído.</p></div><div class="reservation-connect-actions"><label>Data de operação<input id="reservationDate" type="date"></label><button class="btn btn-outline" id="connectReservations" type="button">Conectar agenda</button><button class="btn btn-dark" id="syncReservations" type="button">Importar / atualizar reservas</button></div><p class="calendar-sync-status" id="reservationSyncStatus" role="status">Conecte sua agenda para importar as reservas. O acesso será somente de leitura.</p></div>' +
     '<div class="stats-grid" id="reservationStats"><article class="stat-card"><div class="stat-top"><span>Reservas no dia</span></div><strong>—</strong></article></div>' +
-    '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">LISTA DO DIA</div><h2>Reservas importadas</h2></div><span class="muted">Liberação automática da previsão às 20h</span></div><div id="reservationList"><p class="muted">Carregando...</p></div></div>' +
+    '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">LISTA DO DIA</div><h2>Reservas importadas</h2></div><span class="muted">Reservas não ocupadas saem da previsão às 20h</span></div><div id="reservationList"><p class="muted">Carregando...</p></div></div>' +
     '<div class="panel reservation-planning-panel"><div><div class="eyebrow">PREVISÃO DE MOVIMENTO</div><h2>Clientes sem reserva</h2><p class="muted">Informe uma estimativa adicional para clientes que chegam sem reserva. Esse número será somado ao público previsto.</p></div><div class="reservation-walkin-control"><label>Clientes adicionais estimados<input id="walkInEstimate" type="number" min="0" max="1000" step="1" value="0"></label><button class="btn btn-outline" id="saveWalkIns" type="button">Salvar estimativa</button></div><div class="eyebrow">DIMENSIONAMENTO DE FREELANCERS</div><div id="reservationStaffing"><p class="muted">Calculando...</p></div></div>';
   currentDate = todayInSaoPaulo();
   const dateInput = document.getElementById("reservationDate");
