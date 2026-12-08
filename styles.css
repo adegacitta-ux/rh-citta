@@ -363,3 +363,5 @@ body{background:var(--paper);color:var(--ink)}
 .btn-small{padding:8px 11px;font-size:12px}
 @media(max-width:900px){.reservation-staff-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.reservation-connect-panel{grid-template-columns:1fr}}
 @media(max-width:560px){.reservation-staff-grid{grid-template-columns:1fr 1fr}.reservation-row-controls{align-items:stretch}.reservation-row-controls label{width:100%}.reservation-row-actions{width:100%}.reservation-row-actions .btn{flex:1}.reservation-staff-summary{align-items:start;flex-direction:column}}
+
+.reservation-missing-note{margin:0 0 10px;padding:12px 14px;border-radius:9px;background:#fff2d8;color:#805b19;font-size:13px;line-height:1.45}
