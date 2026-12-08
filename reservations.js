@@ -442,14 +442,20 @@ async function saveWalkIns() {
   setStatus("Estimativa de clientes sem reserva salva.", false);
 }
 export async function renderReservationsPage(container) {
-  container.innerHTML = '<div class="welcome-row"><div><div class="eyebrow">PLANEJAMENTO OPERACIONAL</div><h1>Reservas e dimensionamento</h1><p class="muted">Consulte as reservas do Google Calendar e estime a equipe necessária para o dia.</p></div><span class="demo-tag">ACESSO ADMINISTRATIVO</span></div>' +
+  container.innerHTML = '<div class="welcome-row"><div><div class="eyebrow">PLANEJAMENTO OPERACIONAL</div><h1>Reservas e dimensionamento</h1><p class="muted">Consulte as reservas do Google Calendar e estime a equipe necessária.</p></div><span class="demo-tag">ACESSO ADMINISTRATIVO</span></div>' +
     '<div class="panel reservation-connect-panel"><div><div class="eyebrow">GOOGLE CALENDAR · SOMENTE LEITURA</div><h2>Agenda de reservas</h2><p class="muted">O ERP consulta a agenda adegacitta@gmail.com. Nenhum evento será criado, editado ou excluído.</p></div><div class="reservation-connect-actions"><label>Data de operação<input id="reservationDate" type="date"></label><button class="btn btn-outline" id="connectReservations" type="button">Conectar agenda</button><button class="btn btn-dark" id="syncReservations" type="button">Importar / atualizar reservas</button></div><p class="calendar-sync-status" id="reservationSyncStatus" role="status">Conecte sua agenda para importar as reservas. O acesso será somente de leitura.</p></div>' +
+    '<div class="reservation-view-switch"><button type="button" class="btn btn-outline active" id="showDailyReservations">Visão diária</button><button type="button" class="btn btn-outline" id="showMonthlyReservations">Visão mensal</button></div>' +
+    '<section id="reservationDailyView">' +
     '<div class="stats-grid" id="reservationStats"><article class="stat-card"><div class="stat-top"><span>Reservas no dia</span></div><strong>—</strong></article></div>' +
     '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">LISTA DO DIA</div><h2>Reservas importadas</h2></div><span class="muted">Reservas não ocupadas saem da previsão às 20h</span></div><div id="reservationList"><p class="muted">Carregando...</p></div></div>' +
-    '<div class="panel reservation-planning-panel"><div><div class="eyebrow">PREVISÃO DE MOVIMENTO</div><h2>Clientes sem reserva</h2><p class="muted">Informe uma estimativa adicional para clientes que chegam sem reserva. Esse número será somado ao público previsto.</p></div><div class="reservation-walkin-control"><label>Clientes adicionais estimados<input id="walkInEstimate" type="number" min="0" max="1000" step="1" value="0"></label><button class="btn btn-outline" id="saveWalkIns" type="button">Salvar estimativa</button></div><div class="eyebrow">DIMENSIONAMENTO DE FREELANCERS</div><div id="reservationStaffing"><p class="muted">Calculando...</p></div></div>';
+    '<div class="panel reservation-planning-panel"><div><div class="eyebrow">PREVISÃO DE MOVIMENTO</div><h2>Clientes sem reserva</h2><p class="muted">Informe uma estimativa adicional para clientes que chegam sem reserva. Esse número será somado ao público previsto.</p></div><div class="reservation-walkin-control"><label>Clientes adicionais estimados<input id="walkInEstimate" type="number" min="0" max="1000" step="1" value="0"></label><button class="btn btn-outline" id="saveWalkIns" type="button">Salvar estimativa</button></div><div class="eyebrow">DIMENSIONAMENTO DE FREELANCERS</div><div id="reservationStaffing"><p class="muted">Calculando...</p></div></div></section>' +
+    '<section id="reservationMonthlyView" hidden><div class="panel reservation-month-panel"><div class="reservation-month-toolbar"><div><div class="eyebrow">PLANEJAMENTO DO MÊS</div><h2 id="reservationMonthLabel">Mês</h2></div><div class="reservation-month-actions"><input id="reservationMonth" type="month"><button class="btn btn-dark" id="syncReservationsMonth" type="button">Importar mês</button></div></div><div class="reservation-month-summary" id="reservationMonthSummary"></div><div class="reservation-month-grid" id="reservationMonthlyCalendar"></div><p class="muted reservation-month-note">Selecione qualquer dia para abrir sua visão diária. A previsão mensal soma o público estimado de cada dia; não representa pessoas únicas.</p></div></section>';
   currentDate = todayInSaoPaulo();
+  currentMonth = currentDate.slice(0, 7);
   const dateInput = document.getElementById("reservationDate");
+  const monthInput = document.getElementById("reservationMonth");
   dateInput.value = currentDate;
+  monthInput.value = currentMonth;
   document.getElementById("connectReservations").addEventListener("click", async () => {
     const button = document.getElementById("connectReservations");
     button.disabled = true;
@@ -462,6 +468,22 @@ export async function renderReservationsPage(container) {
     } finally { button.disabled = false; }
   });
   document.getElementById("syncReservations").addEventListener("click", importReservations);
+  document.getElementById("showDailyReservations").addEventListener("click", () => setReservationView("daily"));
+  document.getElementById("showMonthlyReservations").addEventListener("click", () => setReservationView("monthly"));
+  monthInput.addEventListener("change", async () => {
+    currentMonth = monthInput.value || todayInSaoPaulo().slice(0, 7);
+    await loadMonthlyData();
+  });
+  document.getElementById("syncReservationsMonth").addEventListener("click", importReservationsForMonth);
+  document.getElementById("reservationMonthlyCalendar").addEventListener("click", async event => {
+    const day = event.target.closest("[data-open-reservation-day]");
+    if (!day) return;
+    currentDate = day.dataset.openReservationDay;
+    dateInput.value = currentDate;
+    setReservationView("daily");
+    await loadSavedData();
+    if (reservationToken) await importReservations();
+  });
   dateInput.addEventListener("change", async () => {
     currentDate = dateInput.value || todayInSaoPaulo();
     await loadSavedData();
