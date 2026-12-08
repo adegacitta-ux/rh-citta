@@ -844,7 +844,7 @@ async function saveServiceNight(event){
   const ref=doc(collection(db,"service_nights"));
   await setDoc(ref,{date,totalAmount:Number(amount.toFixed(2)),distributionMethod:"equal",participantCount:workers.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
   document.getElementById("serviceForm").reset();document.querySelectorAll(".service-worker").forEach(b=>b.classList.remove("selected"));updateServicePreview();await loadServiceHistory();
- }catch(err){console.error(err);error.textContent="Não foi possível salvar. Verifique as regras do Firestore.";}
+ }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
  finally{button.disabled=false;button.textContent="Salvar fechamento da noite";}
 }
 async function loadServiceHistory(){
@@ -893,6 +893,8 @@ async function saveHoursEntry(event){
  if(!confirm("Salvar este lançamento de horas?"))return;
  button.disabled=true;button.textContent="Salvando...";
  try{
+  const currentEmployee=await getDoc(doc(db,"employees",uid));
+  if(!currentEmployee.exists()||currentEmployee.data().status!=="active")throw new Error("Este colaborador não está ativo. Atualize a tela e selecione alguém da equipe ativa.");
   await setDoc(doc(collection(db,"payroll_entries")),{date,uid,employeeName:person.fullName||"Freelancer",startTime,endTime,hours:Number(hours.toFixed(2)),hourlyRate:Number(rate.toFixed(2)),totalAmount:Number((hours*rate).toFixed(2)),pixKey:person.pixKey||"",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
   document.getElementById("hoursForm").reset();updateHoursPreview();await loadHoursHistory();
  }catch(err){console.error(err);error.textContent="Não foi possível salvar. Verifique as regras do Firestore.";}
@@ -1061,6 +1063,8 @@ async function deactivateEmployee(employeeId,button){
  if(!confirm("Inativar "+label+"? O acesso será bloqueado e as escalas futuras serão canceladas. O histórico será preservado."))return;
  button.disabled=true;button.textContent="Inativando...";
  try{
+  const openEntries=await getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId)));
+  if(openEntries.docs.some(d=>!d.data().exitAt))throw new Error("Há um registro de ponto em aberto. Encerre-o no painel Ponto pelo celular antes de inativar o colaborador.");
   const today=todayKey();
   const shifts=await getDocs(query(collection(db,"shifts"),where("uid","==",employeeId)));
   const future=shifts.docs.filter(d=>(d.data().date||"")>=today&&d.data().status!=="cancelled");
@@ -1074,7 +1078,7 @@ async function deactivateEmployee(employeeId,button){
   alert("Colaborador inativado. O histórico foi mantido e "+future.length+" escala(s) futura(s) cancelada(s).\n\nAcesse a agenda e clique em \"Sincronizar agora\" para atualizar o Google Calendar.");
  }catch(error){
   console.error("Erro ao inativar colaborador:",error);
-  alert("Não foi possível concluir a inativação. Algumas escalas futuras podem já ter sido canceladas; o cadastro não será considerado inativo até a confirmação final. Atualize a lista e confira a agenda.");
+  alert(error.message||"Não foi possível concluir a inativação. Algumas escalas futuras podem já ter sido canceladas; o cadastro não será considerado inativo até a confirmação final. Atualize a lista e confira a agenda.");
   await loadEmployees();
  }
 }
