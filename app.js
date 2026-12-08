@@ -1,4 +1,5 @@
 import { auth, db } from "./firebase.js";
+import { renderReservationsPage } from "./reservations.js";
 
 // Google Calendar — agenda exclusiva do RH Città
 const GOOGLE_CALENDAR_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
@@ -14,7 +15,7 @@ import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, runTransaction
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Agenda de freelancers ativos",recruitment:"Agenda de captação",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
+const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Agenda de freelancers ativos",reservations:"Reservas e dimensionamento",recruitment:"Agenda de captação",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
 const shell=document.querySelector(".app-shell");
 let currentAdmin=false;
 
@@ -300,6 +301,7 @@ function renderAdmin(){
         <button class="nav-item" data-view="employees">♙　Funcionários</button>
         <button class="nav-item" data-view="goals">◎　Metas coletivas</button>
         <button class="nav-item" data-view="availability">▦　Agenda de freelancers ativos</button>
+        <button class="nav-item" data-view="reservations">▣　Reservas e dimensionamento</button>
         <button class="nav-item" data-view="recruitment">♧　Agenda de captação</button>
         <button class="nav-item" data-view="feedback">♡　Sugestões e reclamações</button>
         <button class="nav-item" data-view="payroll">▤　Ponto e pagamentos</button>
@@ -1304,6 +1306,7 @@ function navigate(view){
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   loadGoalForMonth();loadGoalHistory();
  }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
+ }else if(view==="reservations"){renderReservationsPage(content);
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();
  }else if(view==="payroll"){content.innerHTML=pageTemplate(view);bindPayroll();
