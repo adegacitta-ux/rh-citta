@@ -102,6 +102,17 @@ function renderRegistration(user){
     }
   });
 }
+function renderInactiveEmployee(user,profile){
+ shell.innerHTML=`
+  <main class="auth-screen"><section class="auth-card">
+   <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
+   <div class="eyebrow">ACESSO ENCERRADO</div><h1>Cadastro inativo</h1>
+   <p class="muted">O cadastro de ${escapeHtml(profile.fullName||user.displayName||"colaborador")} está inativo no RH Città. O acesso aos módulos da equipe está bloqueado.</p>
+   <div class="status-panel"><span class="status-dot"></span><div><b>Cadastro inativo</b><small>Se você acredita que isso é um engano, fale com a administração do Città.</small></div></div>
+   <button class="btn btn-dark auth-submit" id="logoutBtn">Sair da conta</button>
+  </section></main>`;
+ document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
+}
 function renderPending(user,profile){
   shell.innerHTML=`
     <main class="auth-screen"><section class="auth-card">
@@ -256,6 +267,7 @@ async function checkAccess(user){
     if(adminSnap.exists()&&adminSnap.data().active===true){currentAdmin=true;renderAdmin();return;}
     currentAdmin=false;
     const employee=await resolveEmployee(user);
+    if(employee&&employee.profile.status==='inactive'){renderInactiveEmployee(user,employee.profile);return;}
     if(employee&&employee.profile.status==='active'){
       renderEmployeeHome(user,employee.profile,employee.id);
       return;
@@ -658,8 +670,8 @@ async function saveShift(event){
  const uid=document.getElementById("shiftEmployee").value,date=form.shiftDate.value,start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
  if(!uid||!date||((start&&!end)||(!start&&end))||(start&&end&&end<=start)){err.textContent="Escolha um freelancer e informe a data. Os dois horários são opcionais, mas, se preencher um, informe também o outro e deixe o término depois do início.";return;}
  button.disabled=true;button.textContent="Salvando...";
- try{const ref=doc(collection(db,"shifts"));await setDoc(ref,{uid,date,start,end,role,status:"scheduled",createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();err.textContent="";await loadActiveAgenda();}
- catch(error){console.error(error);err.textContent="Não foi possível salvar a escala. Confira as regras do Firestore.";}
+ try{const employee=await getDoc(doc(db,"employees",uid));if(!employee.exists()||employee.data().status!=="active")throw new Error("Este colaborador não está ativo. Atualize a agenda e escolha alguém da equipe ativa.");const ref=doc(collection(db,"shifts"));await setDoc(ref,{uid,date,start,end,role,status:"scheduled",createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();err.textContent="";await loadActiveAgenda();}
+ catch(error){console.error(error);err.textContent=error.message||"Não foi possível salvar a escala. Confira as regras do Firestore.";}
  finally{button.disabled=false;button.textContent="Adicionar à agenda";}
 }
 async function submitUnavailable(event,user,employeeId=user.uid){
@@ -1028,11 +1040,54 @@ async function loadEmployees(){
  try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){employeeCache.clear();target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||((a.fullName||"").localeCompare(b.fullName||"","pt-BR")));
   employeeCache=new Map(rows.map(p=>[p.id,p]));
-  target.innerHTML=rows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button>"+(p.status==="pending"&&!p.linkedUid?"<button class='text-button employee-delete-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Excluir cadastro</button>":"")+"</div></article>";}).join("");
+  target.innerHTML=rows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="inactive"?"Inativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button>"+(p.status==="active"?"<button class='btn btn-outline deactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Inativar</button>":p.status==="inactive"?"<button class='btn btn-outline reactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Reativar</button>":"")+(p.status==="pending"&&!p.linkedUid?"<button class='text-button employee-delete-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Excluir cadastro</button>":"")+"</div></article>";}).join("");
   target.querySelectorAll(".edit-employee-btn").forEach(btn=>btn.addEventListener("click",()=>openEmployeeEditor(btn.dataset.employeeId)));
   target.querySelectorAll(".approve-btn").forEach(btn=>btn.addEventListener("click",()=>approveEmployee(btn.dataset.uid,btn)));
   target.querySelectorAll(".employee-delete-btn").forEach(btn=>btn.addEventListener("click",()=>deletePendingEmployee(btn.dataset.employeeId)));
+  target.querySelectorAll(".deactivate-employee-btn").forEach(btn=>btn.addEventListener("click",()=>deactivateEmployee(btn.dataset.employeeId,btn)));
+  target.querySelectorAll(".reactivate-employee-btn").forEach(btn=>btn.addEventListener("click",()=>reactivateEmployee(btn.dataset.employeeId,btn)));
  }catch(error){console.error(error);target.innerHTML="<p class='form-error'>Não foi possível carregar os cadastros. Verifique as regras do Firestore.</p>";}
+}
+async function deactivateEmployee(employeeId,button){
+ if(!currentAdmin||!employeeId)return;
+ const employee=employeeCache.get(employeeId);
+ if(!employee||employee.status!=="active")return;
+ const reason=prompt("Motivo interno do desligamento (opcional):","");if(reason===null)return;
+ const label=employee.fullName||"este colaborador";
+ if(!confirm("Inativar "+label+"? O acesso será bloqueado e as escalas futuras serão canceladas. O histórico será preservado."))return;
+ button.disabled=true;button.textContent="Inativando...";
+ try{
+  const today=todayKey();
+  const shifts=await getDocs(query(collection(db,"shifts"),where("uid","==",employeeId)));
+  const future=shifts.docs.filter(d=>(d.data().date||"")>=today&&d.data().status!=="cancelled");
+  for(let i=0;i<future.length;i+=450){
+   const batch=writeBatch(db);
+   future.slice(i,i+450).forEach(d=>batch.update(d.ref,{status:"cancelled",cancelledAt:serverTimestamp(),cancelledBy:auth.currentUser.uid,cancellationReason:"Desligamento do colaborador",updatedAt:serverTimestamp()}));
+   await batch.commit();
+  }
+  await updateDoc(doc(db,"employees",employeeId),{status:"inactive",inactiveAt:serverTimestamp(),inactiveDate:today, deactivationReason:reason.trim().slice(0,300),deactivatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
+  await loadEmployees();
+  alert("Colaborador inativado. O histórico foi mantido e "+future.length+" escala(s) futura(s) cancelada(s).");
+ }catch(error){
+  console.error("Erro ao inativar colaborador:",error);
+  alert("Não foi possível concluir a inativação. Algumas escalas futuras podem já ter sido canceladas; o cadastro não será considerado inativo até a confirmação final. Atualize a lista e confira a agenda.");
+  await loadEmployees();
+ }
+}
+async function reactivateEmployee(employeeId,button){
+ if(!currentAdmin||!employeeId)return;
+ const employee=employeeCache.get(employeeId);
+ if(!employee||employee.status!=="inactive")return;
+ if(!confirm("Reativar "+(employee.fullName||"este colaborador")+"? O acesso será liberado novamente. Escalas canceladas não serão restauradas."))return;
+ button.disabled=true;button.textContent="Reativando...";
+ try{
+  await updateDoc(doc(db,"employees",employeeId),{status:"active",reactivatedAt:serverTimestamp(),reactivatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
+  await loadEmployees();
+ }catch(error){
+  console.error("Erro ao reativar colaborador:",error);
+  alert("Não foi possível reativar. Confira a conexão e as permissões do Firestore.");
+  button.disabled=false;button.textContent="Reativar";
+ }
 }
 async function deletePendingEmployee(employeeId){
  if(!currentAdmin||!employeeId)return;
