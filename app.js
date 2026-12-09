@@ -12,12 +12,15 @@ import {
   GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, runTransaction
+  collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Agenda de freelancers ativos",reservations:"Reservas e dimensionamento",recruitment:"Agenda de captação",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
 const shell=document.querySelector(".app-shell");
 let currentAdmin=false;
+let agendaShiftUnsubscribe=null;
+let calendarSyncRunning=false;
+let calendarSyncQueued=false;
 
 function escapeHtml(value=""){
   return String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
@@ -818,6 +821,17 @@ async function googleCalendarRequest(path,options={}){
  }
  return data;
 }
+function watchAgendaCalendarChanges(){
+ if(agendaShiftUnsubscribe)agendaShiftUnsubscribe();
+ agendaShiftUnsubscribe=onSnapshot(collection(db,"shifts"),()=>{
+  if(!googleCalendarToken)return;
+  if(calendarSyncRunning){calendarSyncQueued=true;return;}
+  runGoogleCalendarSync();
+ },error=>{
+  console.error("RH Città — acompanhamento das escalas:",error);
+  setCalendarSyncStatus("Não foi possível acompanhar as alterações das escalas em tempo real.",true);
+ });
+}
 function calendarEventPayload(shift,employeeName){
  const description=[shift.role||"", "RH_CITTA_SHIFT_ID:"+shift.id].filter(Boolean).join("\n");
  return {
@@ -833,7 +847,8 @@ async function connectGoogleCalendar(){
  if(button){button.disabled=true;button.textContent="Conectando...";}
  try{
   await requestGoogleCalendarToken();
-  setCalendarSyncStatus("Google conectado nesta sessão. Você já pode sincronizar.");
+  watchAgendaCalendarChanges();
+  setCalendarSyncStatus("Google conectado. As escalas e respostas serão sincronizadas automaticamente nesta sessão.");
   await runGoogleCalendarSync();
  }catch(error){
   console.error("RH Città — conexão Google Calendar:",error);
@@ -845,9 +860,12 @@ async function syncGoogleCalendar(){
   try{await requestGoogleCalendarToken();}
   catch(error){setCalendarSyncStatus("Autorização não concluída: "+error.message,true);return;}
  }
+ watchAgendaCalendarChanges();
  await runGoogleCalendarSync();
 }
 async function runGoogleCalendarSync(){
+ if(calendarSyncRunning){calendarSyncQueued=true;return;}
+ calendarSyncRunning=true;
  const syncButton=document.getElementById("syncGoogleCalendar");
  if(syncButton){syncButton.disabled=true;syncButton.textContent="Sincronizando...";}
  setCalendarSyncStatus("Consolidando a agenda diária da equipe...");
@@ -912,7 +930,7 @@ async function runGoogleCalendarSync(){
    if(shift.status==="cancelled"||!shift.date)continue;
    const employee=employeeById.get(shift.uid);
    if(!employee)continue;
-   addLine(shift.date,"shifts",{name:employee.fullName||"Freelancer",start:shift.start||"",end:shift.end||"",role:shift.role||""});
+   addLine(shift.date,"shifts",{name:employee.fullName||"Freelancer",start:shift.start||"",end:shift.end||"",role:shift.role||"",responseStatus:shift.responseStatus||"pending"});
   }
   for(const item of availability){
    if(item.status==="cancelled"||!item.date)continue;
@@ -926,7 +944,10 @@ async function runGoogleCalendarSync(){
    data.availability.sort((a,b)=>a.name.localeCompare(b.name));
    const lines=["EQUIPE CITTA — "+date,"","ESCALAS"];
    if(data.shifts.length){
-    for(const item of data.shifts)lines.push("• "+item.name+(item.start&&item.end?" — "+item.start+" às "+item.end:" — Horário não definido")+(item.role?" — "+item.role:""));
+    for(const item of data.shifts){
+     const responseLabel=item.responseStatus==="confirmed"?"CONFIRMADO":item.responseStatus==="declined"?"RECUSADO":"PENDENTE";
+     lines.push("• "+item.name+(item.start&&item.end?" — "+item.start+" às "+item.end:" — Horário não definido")+(item.role?" — "+item.role:"")+" — "+responseLabel);
+    }
    }else lines.push("Nenhuma escala cadastrada.");
    lines.push("","INDISPONIBILIDADES");
    if(data.availability.length){
@@ -975,7 +996,11 @@ async function runGoogleCalendarSync(){
  }catch(error){
   console.error("RH Città — sincronização Google Calendar:",error);
   setCalendarSyncStatus("Falha na sincronização: "+error.message,true);
- }finally{if(syncButton){syncButton.disabled=false;syncButton.textContent="Sincronizar agora";}}
+ }finally{
+  if(syncButton){syncButton.disabled=false;syncButton.textContent="Sincronizar agora";}
+  calendarSyncRunning=false;
+  if(calendarSyncQueued){calendarSyncQueued=false;Promise.resolve().then(()=>runGoogleCalendarSync());}
+ }
 }
 
 async function loadActiveAgenda(){
@@ -1036,8 +1061,9 @@ async function saveShift(event){
    batch.set(ref,{uid,date,start,end,role,status:"scheduled",responseStatus:"pending",responseAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});
   });
   await batch.commit();
-  form.reset();selectedShiftEmployees.clear();err.textContent=employeeIds.length+" escala(s) adicionada(s) à agenda.";
+  form.reset();selectedShiftEmployees.clear();err.textContent=employeeIds.length+" escala(s) publicada(s) como pendentes."+(googleCalendarToken?" A sincronização com o Google Agenda será atualizada agora.":" Conecte o Google Calendar para enviá-las à agenda.");
   await loadActiveAgenda();
+  if(googleCalendarToken)await runGoogleCalendarSync();
  }catch(error){console.error(error);err.textContent=error.message||"Não foi possível salvar as escalas. Confira as regras do Firestore.";}
  finally{button.disabled=false;button.textContent="Adicionar à agenda";}
 }
@@ -1064,7 +1090,7 @@ async function respondToShift(shiftId,response,user,employeeId){
  buttons.forEach(button=>button.disabled=true);
  try{
   const shiftRef=doc(db,"shifts",shiftId);
-  await updateDoc(shiftRef,{responseStatus:response,responseAt:serverTimestamp()});
+  await updateDoc(shiftRef,{responseStatus:response,responseAt:serverTimestamp(),updatedAt:serverTimestamp()});
   await loadEmployeeAgenda(user,employeeId);
  }catch(error){
   console.error("Erro ao responder convocação:",error);
