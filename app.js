@@ -230,9 +230,11 @@ async function registerClockAction(employeeId,openEntryId){
   error.className=success?"form-error is-success":"form-error";
  };
  buttons.forEach(b=>b.disabled=true);showFeedback("");
+ let phase="gps";
  try{
   showFeedback("Verificando sua localização...");
   const location=await getClockLocation();
+  phase="firestore";
   showFeedback("Localização confirmada. Registrando horário...");
   if(openEntryId){
    const ref=doc(db,"time_entries",openEntryId),snap=await getDoc(ref);
@@ -249,7 +251,7 @@ async function registerClockAction(employeeId,openEntryId){
  }catch(err){
   console.error("RH Città - erro ao registrar ponto:",err);
   const networkCodes=["unavailable","deadline-exceeded","network-request-failed","cancelled","webchannel-connection-error"];
-  const isNetworkError=!navigator.onLine||networkCodes.includes(err.code);
+  const isNetworkError=networkCodes.includes(err.code)||(phase==="firestore"&&!navigator.onLine);
   showFeedback(isNetworkError
    ?"Sem conexão ou falha de comunicação. Não foi possível confirmar o registro do seu ponto. Verifique a internet e tente novamente."
    :(err.message||"Não foi possível registrar o ponto. Tente novamente."));
