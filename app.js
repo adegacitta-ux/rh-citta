@@ -966,8 +966,18 @@ async function runGoogleCalendarSync(){
     result=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events/"+encodeURIComponent(event.id),{method:"PATCH",body:JSON.stringify(payload)});
     updatedDaily++;
    }else{
-    result=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events",{method:"POST",body:JSON.stringify(payload)});
-    createdDaily++;
+    // Um ID determinístico por data torna o insert idempotente entre abas e sessões.
+    const stableEventId="rhagenda"+date.replace(/-/g,"");
+    payload.id=stableEventId;
+    try{
+     result=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events",{method:"POST",body:JSON.stringify(payload)});
+     createdDaily++;
+    }catch(insertError){
+     if(!/already exists|identifier already exists|duplicate/i.test(insertError.message||""))throw insertError;
+     // Outra sessão venceu a corrida do insert; atualiza o evento com a mesma chave.
+     result=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events/"+encodeURIComponent(stableEventId),{method:"PATCH",body:JSON.stringify(payload)});
+     updatedDaily++;
+    }
    }
    await setDoc(doc(db,"calendar_daily_events",date),{date,googleEventId:result.id,googleCalendarId:GOOGLE_CALENDAR_ID,updatedAt:serverTimestamp(),shiftCount:data.shifts.length,availabilityCount:data.availability.length});
   }
