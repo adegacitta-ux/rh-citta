@@ -434,3 +434,17 @@ body{background:var(--paper);color:var(--ink)}
 
 /* Retorno visual do registro de ponto */
 .form-error.is-success{color:#286b43;background:#eaf4ec;border:1px solid #d7e8d9;border-radius:6px;padding:10px 12px}
+
+/* Ponto do dia e status da diária */
+.clock-day-toolbar{display:flex;align-items:end;flex-wrap:wrap;gap:14px;margin:16px 0 8px}
+.clock-day-toolbar label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:#596273}
+.clock-day-toolbar input,.clock-day-filter input{border:1px solid #dce1e9;border-radius:6px;background:#fff;padding:9px 11px;font:13px "DM Sans",Arial,sans-serif;color:#303644}
+.clock-day-stats{font-size:13px;font-weight:600;color:#4c5565;padding-bottom:9px}
+.clock-admin-notice{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:12px 0;padding:13px 15px;border:1px solid #cfc1f2;border-radius:7px;background:#f3effc;color:#49338d}
+.clock-admin-notice[hidden]{display:none}.clock-admin-notice b,.clock-admin-notice span{display:block}.clock-admin-notice b{font-size:13px}.clock-admin-notice span{font-size:12px;margin-top:4px}
+.clock-day-filter{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:#596273}
+.clock-day-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:15px 2px;border-bottom:1px solid var(--line)}
+.clock-day-person{min-width:0}.clock-day-person>b,.clock-day-person>small{display:block}.clock-day-person>b{font-size:14px}.clock-day-person>small{font-size:12px;color:#737c8b;margin-top:5px;line-height:1.5}.clock-day-person .btn{margin-top:8px}
+.clock-payment-check{display:flex;align-items:center;gap:8px;flex-shrink:0;padding:9px 12px;border:1px solid #e9ddc7;border-radius:6px;background:#fff8e8;color:#815f1c;font-size:13px;font-weight:700;cursor:pointer}
+.clock-payment-check:has(input:checked){border-color:#dce8d7;background:#eef4eb;color:#53724e}.clock-payment-check input{width:17px;height:17px;accent-color:#53724e;cursor:pointer}
+@media(max-width:700px){.clock-day-toolbar{align-items:stretch;flex-direction:column}.clock-day-toolbar input{width:100%}.clock-admin-notice{align-items:flex-start}.clock-day-row{align-items:flex-start;flex-direction:column}.clock-payment-check{align-self:flex-start}}
