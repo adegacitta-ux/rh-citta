@@ -1061,7 +1061,7 @@ async function saveShift(event){
    batch.set(ref,{uid,date,start,end,role,status:"scheduled",responseStatus:"pending",responseAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});
   });
   await batch.commit();
-  form.reset();selectedShiftEmployees.clear();err.textContent=employeeIds.length+" escala(s) publicada(s) como pendentes.";
+  form.reset();selectedShiftEmployees.clear();err.textContent=employeeIds.length+" escala(s) publicada(s) como pendentes."+(googleCalendarToken?" A sincronização com o Google Agenda será atualizada agora.":" Conecte o Google Calendar para enviá-las à agenda.");
   await loadActiveAgenda();
   if(googleCalendarToken)await runGoogleCalendarSync();
  }catch(error){console.error(error);err.textContent=error.message||"Não foi possível salvar as escalas. Confira as regras do Firestore.";}
