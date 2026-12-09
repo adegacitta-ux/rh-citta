@@ -430,3 +430,7 @@ body{background:var(--paper);color:var(--ink)}
 .shift-day-heading span{display:block;font-size:12px;line-height:1.4;color:#77756f;font-weight:500}
 .shift-day-people{display:flex;flex-direction:column;gap:8px}
 .shift-day-people .agenda-row{padding:12px 2px}
+
+
+/* Retorno visual do registro de ponto */
+.form-error.is-success{color:#286b43;background:#eaf4ec;border:1px solid #d7e8d9;border-radius:6px;padding:10px 12px}
