@@ -1315,55 +1315,83 @@ async function saveForgottenClockEntry(event){
  const employeeId=document.getElementById("forgotEntryEmployee").value,employee=document.getElementById("forgotEntryEmployee"),date=document.getElementById("forgotEntryDate").value,time=document.getElementById("forgotEntryTime").value,reason=document.getElementById("forgotEntryReason").value.trim();
  const entryDate=saoPauloClockDate(date,time);
  if(!employeeId||!entryDate){errorEl.textContent="Selecione o colaborador, a data e o horário da entrada.";return;}
+ if(!reason){errorEl.textContent="Informe o motivo do registro manual.";return;}
  if(entryDate.getTime()>Date.now()){errorEl.textContent="O horário da entrada não pode estar no futuro.";return;}
  if(timeClockAdminRows.some(item=>(item.employeeId||item.uid)===employeeId&&clockEntryDayKey(item.entryAt)===date)){errorEl.textContent="Já há uma marcação desta pessoa neste dia. Use “Ajustar entrada” na marcação existente.";return;}
  const name=employee.selectedOptions[0]?.textContent||"Colaborador";
  button.disabled=true;
  try{
-  await setDoc(doc(collection(db,"time_entries")),{employeeId,uid:employeeId,employeeName:name,entryAt:Timestamp.fromDate(entryDate),exitAt:null,entryLatitude:null,entryLongitude:null,entryAccuracy:null,entryDistanceMeters:null,entryLocationCapturedAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"admin_manual",manuallyAdded:true,adjustmentReason:reason,createdBy:auth.currentUser.uid});
+  const entryRef=doc(collection(db,"time_entries")),batch=writeBatch(db);
+  batch.set(entryRef,{employeeId,uid:employeeId,employeeName:name,entryAt:Timestamp.fromDate(entryDate),exitAt:null,entryLatitude:null,entryLongitude:null,entryAccuracy:null,entryDistanceMeters:null,entryLocationCapturedAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"admin_manual",manuallyAdded:true,adjustmentReason:reason,createdBy:auth.currentUser.uid});
+  batch.set(doc(collection(db,"time_entries",entryRef.id,"adjustments")),clockAdjustmentRecord("manual_entry",{},{entryAt:Timestamp.fromDate(entryDate)},reason));
+  await batch.commit();
   document.getElementById("manualClockEntryError").textContent="Entrada registrada.";
   document.getElementById("forgotEntryTime").value="";
   document.getElementById("forgotEntryReason").value="";
  }catch(error){console.error(error);errorEl.textContent="Não foi possível registrar a entrada. Verifique as permissões do Firestore.";}
  finally{button.disabled=false;}
 }
+const CLOCK_MAX_SHIFT_MS=16*3600000;
+function clockAdjustmentRecord(action,before,after,reason){
+ return {action,entryAtBefore:before.entryAt||null,exitAtBefore:before.exitAt||null,entryAtAfter:after.entryAt||null,exitAtAfter:after.exitAt||null,reason,adjustedBy:auth.currentUser.uid,adjustedAt:serverTimestamp()};
+}
+function clockShiftError(entryAt,exitAt){
+ if(!entryAt)return "Registro sem horário de entrada.";
+ if(!exitAt)return "";
+ const duration=exitAt.toMillis()-entryAt.toMillis();
+ if(duration<=0)return "A saída precisa ser posterior à entrada.";
+ if(duration>CLOCK_MAX_SHIFT_MS)return "Jornada acima de 16 horas. Corrija a data ou o horário.";
+ return "";
+}
+async function confirmImportedClockEntry(entryId){
+ const snap=await getDocs(query(collection(db,"payroll_entries"),where("sourceTimeEntryId","==",entryId)));
+ if(snap.empty)return true;
+ const details=snap.docs.map(item=>{const x=item.data();return dateLabel(x.date)+" • "+Number(x.hours).toLocaleString("pt-BR")+" h • "+money(x.totalAmount)+" • "+(x.status==="pending_review"?"pendente de conferência":x.status==="rejected"?"rejeitado":"aprovado");}).join("\n");
+ return confirm("ATENÇÃO: este ponto já foi importado para pagamento.\n\n"+details+"\n\nA correção NÃO altera o lançamento de pagamento. Confira o valor manualmente.\n\nSalvar a correção mesmo assim?");
+}
+// field: "entryAt" ou "exitAt". Valida e grava marcação e histórico com os valores lidos do servidor.
+async function applyClockCorrection(entryId,field,newDate,reason){
+ const entryRef=doc(db,"time_entries",entryId),historyRef=doc(collection(db,"time_entries",entryId,"adjustments"));
+ const isEntry=field==="entryAt",prefix=isEntry?"entry":"exit",originalField=isEntry?"originalEntryAt":"originalExitAt";
+ await runTransaction(db,async transaction=>{
+  const snap=await transaction.get(entryRef);
+  if(!snap.exists())throw new ClockCorrectionError("Registro não encontrado. Atualize a tela.");
+  const current=snap.data(),value=Timestamp.fromDate(newDate);
+  const after={entryAt:current.entryAt||null,exitAt:current.exitAt||null,[field]:value};
+  const problem=clockShiftError(after.entryAt,after.exitAt);
+  if(problem)throw new ClockCorrectionError(problem);
+  const patch={[field]:value,updatedAt:serverTimestamp(),[prefix+"Adjusted"]:true,[prefix+"AdjustmentReason"]:reason,[prefix+"AdjustedBy"]:auth.currentUser.uid,[prefix+"AdjustedAt"]:serverTimestamp()};
+  // "original" guarda apenas o valor anterior à primeira correção.
+  if(current[field]&&!current[originalField]&&!current[prefix+"Adjusted"])patch[originalField]=current[field];
+  transaction.update(entryRef,patch);
+  transaction.set(historyRef,clockAdjustmentRecord(isEntry?"adjust_entry":current.exitAt?"adjust_exit":"inform_exit",current,after,reason));
+ });
+}
+class ClockCorrectionError extends Error{}
+async function submitClockCorrection({entryId,field,date,time,reason,errorEl,button,form,successText,failureText}){
+ const newDate=saoPauloClockDate(date,time),entry=timeClockAdminRows.find(item=>item.id===entryId);
+ if(!entry||!newDate){errorEl.textContent="Informe uma data e um horário válidos.";return;}
+ if(!reason){errorEl.textContent="Informe o motivo da correção.";return;}
+ if(newDate.getTime()>Date.now()){errorEl.textContent="O horário não pode estar no futuro.";return;}
+ const value=Timestamp.fromDate(newDate);
+ const problem=clockShiftError(field==="entryAt"?value:entry.entryAt,field==="exitAt"?value:entry.exitAt);
+ if(problem){errorEl.textContent=problem;alert(problem);return;}
+ button.disabled=true;
+ try{
+  if(!await confirmImportedClockEntry(entryId)){errorEl.textContent="Correção cancelada. Nada foi gravado.";return;}
+  await applyClockCorrection(entryId,field,newDate,reason);
+  errorEl.textContent=successText;
+  form.hidden=true;
+ }catch(error){console.error(error);errorEl.textContent=error instanceof ClockCorrectionError?error.message:failureText;}
+ finally{button.disabled=false;}
+}
 async function saveAdjustedClockEntry(event){
  event.preventDefault();
- const errorEl=document.getElementById("adjustClockEntryError"),button=document.getElementById("saveAdjustedClock");
- const entryId=document.getElementById("adjustClockEntryId").value,date=document.getElementById("adjustClockDate").value,time=document.getElementById("adjustClockTime").value,reason=document.getElementById("adjustClockReason").value.trim();
- const entryDate=saoPauloClockDate(date,time),entry=timeClockAdminRows.find(item=>item.id===entryId);
- if(!entry||!entryDate){errorEl.textContent="Informe uma data e um horário válidos.";return;}
- if(entryDate.getTime()>Date.now()){errorEl.textContent="O horário da entrada não pode estar no futuro.";return;}
- if(!reason){errorEl.textContent="Informe o motivo da correção.";return;}
- button.disabled=true;
- const patch={entryAt:Timestamp.fromDate(entryDate),updatedAt:serverTimestamp(),entryAdjusted:true,entryAdjustmentReason:reason,entryAdjustedBy:auth.currentUser.uid,entryAdjustedAt:serverTimestamp()};
- if(!entry.originalEntryAt)patch.originalEntryAt=entry.entryAt;
- try{
-  await updateDoc(doc(db,"time_entries",entryId),patch);
-  errorEl.textContent="Horário corrigido.";
-  document.getElementById("adjustClockEntryForm").hidden=true;
- }catch(error){console.error(error);errorEl.textContent="Não foi possível corrigir o horário. Verifique as permissões do Firestore.";}
- finally{button.disabled=false;}
+ await submitClockCorrection({entryId:document.getElementById("adjustClockEntryId").value,field:"entryAt",date:document.getElementById("adjustClockDate").value,time:document.getElementById("adjustClockTime").value,reason:document.getElementById("adjustClockReason").value.trim(),errorEl:document.getElementById("adjustClockEntryError"),button:document.getElementById("saveAdjustedClock"),form:document.getElementById("adjustClockEntryForm"),successText:"Horário corrigido.",failureText:"Não foi possível corrigir o horário. Verifique a conexão e as permissões do Firestore."});
 }
 async function saveAdjustedClockExit(event){
  event.preventDefault();
- const errorEl=document.getElementById("adjustClockExitError"),button=document.getElementById("saveAdjustedClockExit");
- const entryId=document.getElementById("adjustClockExitId").value,date=document.getElementById("adjustClockExitDate").value,time=document.getElementById("adjustClockExitTime").value,reason=document.getElementById("adjustClockExitReason").value.trim();
- const exitDate=saoPauloClockDate(date,time),entry=timeClockAdminRows.find(item=>item.id===entryId);
- if(!entry||!exitDate){errorEl.textContent="Informe uma data e um horário válidos.";return;}
- if(!reason){errorEl.textContent="Informe o motivo para registrar ou corrigir a saída.";return;}
- if(exitDate.getTime()>Date.now()){errorEl.textContent="O horário da saída não pode estar no futuro.";return;}
- const entryDate=entry.entryAt?.toDate?entry.entryAt.toDate():null;
- if(!entryDate||exitDate.getTime()<=entryDate.getTime()){errorEl.textContent="A saída precisa ser posterior à entrada.";return;}
- button.disabled=true;
- const patch={exitAt:Timestamp.fromDate(exitDate),updatedAt:serverTimestamp(),exitAdjusted:true,exitAdjustmentReason:reason,exitAdjustedBy:auth.currentUser.uid,exitAdjustedAt:serverTimestamp()};
- if(!entry.originalExitAt&&entry.exitAt)patch.originalExitAt=entry.exitAt;
- try{
-  await updateDoc(doc(db,"time_entries",entryId),patch);
-  errorEl.textContent="Saída registrada/corrigida com sucesso.";
-  document.getElementById("adjustClockExitForm").hidden=true;
- }catch(error){console.error(error);errorEl.textContent="Não foi possível registrar/corrigir a saída. Verifique as permissões do Firestore.";}
- finally{button.disabled=false;}
+ await submitClockCorrection({entryId:document.getElementById("adjustClockExitId").value,field:"exitAt",date:document.getElementById("adjustClockExitDate").value,time:document.getElementById("adjustClockExitTime").value,reason:document.getElementById("adjustClockExitReason").value.trim(),errorEl:document.getElementById("adjustClockExitError"),button:document.getElementById("saveAdjustedClockExit"),form:document.getElementById("adjustClockExitForm"),successText:"Saída registrada/corrigida com sucesso.",failureText:"Não foi possível registrar/corrigir a saída. Verifique a conexão e as permissões do Firestore."});
 }
 function loadTimeClockAdmin(){
  const target=document.getElementById("timeClockAdminList");if(!target)return;
@@ -1399,7 +1427,7 @@ function payrollTemplate(){
  <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit">Salvar fechamento da noite</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">REGISTROS ANTERIORES</div><h2>Histórico de taxa de serviço</h2></div><button class="btn btn-dark" id="reloadServiceHistory" type="button">Atualizar</button></div><div id="serviceHistory"><p class="muted">Carregando histórico...</p></div></div>
  <div class="panel"><div class="eyebrow">VALOR DA HORA</div><h2>Configurar remuneração por freelancer</h2><p class="muted">Defina o valor combinado por hora. O sistema guardará uma cópia desse valor em cada lançamento, para não alterar pagamentos antigos.</p><div id="payrollRates"><p class="muted">Carregando equipe...</p></div></div>
- <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO DO DIA</div><h2>Ponto do dia</h2></div><div><button class="btn btn-outline" id="enableClockNotifications" type="button">Ativar aviso no navegador</button> <button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button> <button class="btn btn-dark" id="importClockEntries" type="button">Importar pontos fechados</button></div></div><p class="muted">Confira quem trabalhou em cada dia. As marcações aparecem automaticamente; marque a diária como paga após o pagamento.</p><div class="clock-day-toolbar"><label>Dia<input id="clockDayFilter" type="date"></label><span id="clockDayStats" class="clock-day-stats">Carregando marcações...</span><small id="clockNotificationStatus" class="muted">Avisos nesta tela já estão ativos.</small></div><div id="clockAdminNotice" class="clock-admin-notice" role="status" aria-live="assertive" hidden></div><form id="manualClockEntryForm" class="clock-adjust-form"><div class="eyebrow">ENTRADA ESQUECIDA</div><h3>Registrar entrada manualmente</h3><div class="clock-adjust-fields"><label>Colaborador<select id="forgotEntryEmployee" required><option value="">Carregando colaboradores...</option></select></label><label>Data<input id="forgotEntryDate" type="date" required></label><label>Hora real de entrada<input id="forgotEntryTime" type="time" required></label></div><label>Motivo (opcional)<input id="forgotEntryReason" maxlength="300" placeholder="Ex.: esqueceu de registrar no celular"></label><p class="form-error" id="manualClockEntryError" role="status"></p><button class="btn btn-dark" id="saveForgottenEntry" type="submit">Registrar entrada</button></form><form id="adjustClockEntryForm" class="clock-adjust-form" hidden><div class="eyebrow">CORRIGIR MARCAÇÃO</div><h3>Ajustar horário de entrada</h3><input id="adjustClockEntryId" type="hidden"><div class="clock-adjust-fields"><label>Data<input id="adjustClockDate" type="date" required></label><label>Hora real de entrada<input id="adjustClockTime" type="time" required></label></div><label>Motivo da correção<input id="adjustClockReason" maxlength="300" required placeholder="Informe por que o horário está sendo corrigido"></label><p class="form-error" id="adjustClockEntryError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClock" type="submit">Salvar ajuste</button><button class="btn btn-outline" id="cancelAdjustedClock" type="button">Cancelar</button></div></form>
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO DO DIA</div><h2>Ponto do dia</h2></div><div><button class="btn btn-outline" id="enableClockNotifications" type="button">Ativar aviso no navegador</button> <button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button> <button class="btn btn-dark" id="importClockEntries" type="button">Importar pontos fechados</button></div></div><p class="muted">Confira quem trabalhou em cada dia. As marcações aparecem automaticamente; marque a diária como paga após o pagamento.</p><div class="clock-day-toolbar"><label>Dia<input id="clockDayFilter" type="date"></label><span id="clockDayStats" class="clock-day-stats">Carregando marcações...</span><small id="clockNotificationStatus" class="muted">Avisos nesta tela já estão ativos.</small></div><div id="clockAdminNotice" class="clock-admin-notice" role="status" aria-live="assertive" hidden></div><form id="manualClockEntryForm" class="clock-adjust-form"><div class="eyebrow">ENTRADA ESQUECIDA</div><h3>Registrar entrada manualmente</h3><div class="clock-adjust-fields"><label>Colaborador<select id="forgotEntryEmployee" required><option value="">Carregando colaboradores...</option></select></label><label>Data<input id="forgotEntryDate" type="date" required></label><label>Hora real de entrada<input id="forgotEntryTime" type="time" required></label></div><label>Motivo obrigatório<input id="forgotEntryReason" maxlength="300" required placeholder="Ex.: esqueceu de registrar no celular"></label><p class="form-error" id="manualClockEntryError" role="status"></p><button class="btn btn-dark" id="saveForgottenEntry" type="submit">Registrar entrada</button></form><form id="adjustClockEntryForm" class="clock-adjust-form" hidden><div class="eyebrow">CORRIGIR MARCAÇÃO</div><h3>Ajustar horário de entrada</h3><input id="adjustClockEntryId" type="hidden"><div class="clock-adjust-fields"><label>Data<input id="adjustClockDate" type="date" required></label><label>Hora real de entrada<input id="adjustClockTime" type="time" required></label></div><label>Motivo da correção<input id="adjustClockReason" maxlength="300" required placeholder="Informe por que o horário está sendo corrigido"></label><p class="form-error" id="adjustClockEntryError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClock" type="submit">Salvar ajuste</button><button class="btn btn-outline" id="cancelAdjustedClock" type="button">Cancelar</button></div></form>
  <form id="adjustClockExitForm" class="clock-adjust-form" hidden><div class="eyebrow">REGISTRAR OU CORRIGIR SAÍDA</div><h3>Horário efetivo de saída</h3><input id="adjustClockExitId" type="hidden"><div class="clock-adjust-fields"><label>Data da saída<input id="adjustClockExitDate" type="date" required></label><label>Hora real da saída<input id="adjustClockExitTime" type="time" required></label></div><label>Motivo obrigatório<input id="adjustClockExitReason" maxlength="300" required placeholder="Ex.: esqueceu de registrar a saída"></label><p class="form-error" id="adjustClockExitError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClockExit" type="submit">Salvar saída</button><button class="btn btn-outline" id="cancelAdjustedClockExit" type="button">Cancelar</button></div></form><p class="form-error" id="dailyPaymentMessage" role="status"></p><p class="form-error" id="clockImportMessage" role="status"></p><div id="timeClockAdminList"><p class="muted">Carregando marcações...</p></div></div>\n <div class="panel"><div class="eyebrow">LANÇAMENTO MANUAL DE PONTO</div><h2>Registrar horas trabalhadas</h2><form id="hoursForm" class="goal-form"><div class="goal-fields">
  <label>Data do turno<input id="hoursDate" type="date" required></label><label>Freelancer<select id="hoursWorker" required><option value="">Selecione</option></select></label><label>Hora de entrada<input id="hoursStart" type="time" required></label><label>Hora de saída<input id="hoursEnd" type="time" required></label>
  </div><div id="hoursPreview" class="service-preview"><p class="muted">Selecione o freelancer e informe as horas para calcular.</p></div><p class="form-error" id="hoursError" role="alert"></p><button class="btn btn-dark" id="saveHoursBtn" type="submit">Salvar lançamento de horas</button></form></div>
