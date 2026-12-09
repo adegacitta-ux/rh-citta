@@ -482,7 +482,7 @@ h2,.panel h2,.employee-clock-panel h2,.employee-goal-panel h2,.employee-modal-he
 .employee-choice:hover{border-color:#713c36;background:#f5efe8;color:#713c36}
 .employee-choice:focus-visible{outline:3px solid #d8c9b0;outline-offset:2px}
 /* Campos: mínimo 48px, texto 16px */
-input,select,textarea{min-height:48px;font-size:16px}
+input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]),select,textarea{min-height:48px;font-size:16px}
 .auth-card input,.goal-fields input,.employee-edit-fields input,.recruitment-toolbar input,.recruitment-toolbar select,.candidate-form-panel input,.candidate-form-panel select,.candidate-form-panel textarea,.candidate-card select,.reservation-connect-actions input,.reservation-walkin-control input,.reservation-row-controls input,.reservation-month-actions input,.payroll-rate-row input,#employeeStatusFilter{font-size:16px}
 .auth-card label,.goal-fields label,.employee-edit-fields label{font-size:14px}
 input:focus,select:focus,textarea:focus{outline:3px solid rgba(113,60,54,.25);border-color:#713c36}
@@ -547,4 +547,20 @@ a:focus-visible,button:focus-visible{outline:3px solid rgba(113,60,54,.35);outli
   .employee-modal-actions .btn{width:100%}
   .calendar-sync-actions{width:100%}
   .calendar-sync-actions .btn{flex:1}
+}
+
+/* Correções de revisão mobile — etapa 1 */
+input[type="checkbox"],input[type="radio"]{width:20px;height:20px;min-height:0;flex:none;accent-color:#713c36}
+input[type="hidden"]{min-height:0;height:0;padding:0;border:0}
+.employee-goal-access input[type="checkbox"]{width:20px;height:20px;min-height:0}
+.staffing-picker-list input[type="checkbox"]{width:20px;height:20px;min-height:0;flex:none}
+.goal-fields label select{display:block;width:100%;margin-top:7px}
+.goal-form>label{display:block;font-size:14px;font-weight:600;margin-top:14px}
+.goal-form>label select,.goal-form>label textarea{display:block;width:100%;margin-top:7px}
+@media(max-width:430px){
+  .breadcrumb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .today{white-space:nowrap;flex:none}
+  .reservation-month-day{overflow:hidden}
+  .reservation-month-day .reservation-month-staff,.reservation-month-day .reservation-month-assigned{display:none}
+  .reservation-month-day>strong small{display:none}
 }
