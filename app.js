@@ -12,7 +12,7 @@ import {
   GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, runTransaction
+  collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, runTransaction
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Agenda de freelancers ativos",reservations:"Reservas e dimensionamento",recruitment:"Agenda de captação",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
@@ -156,7 +156,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
     </section></main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
   document.getElementById("employeeFeedbackForm").addEventListener("submit",async event=>{event.preventDefault();const button=event.currentTarget.querySelector("button"),error=document.getElementById("employeeFeedbackError"),message=document.getElementById("employeeFeedbackMessage").value.trim(),subject=document.getElementById("employeeFeedbackSubject").value.trim();if(message.length<5){error.textContent="Escreva uma mensagem com pelo menos 5 caracteres.";return;}button.disabled=true;try{await setDoc(doc(collection(db,"employee_feedback")),{type:document.getElementById("employeeFeedbackType").value,subject,message,status:"open",createdAt:serverTimestamp()});event.currentTarget.reset();error.textContent="Manifestação enviada ao RH.";}catch(e){console.error(e);error.textContent="Não foi possível enviar. Tente novamente.";}finally{button.disabled=false;}});
-  loadEmployeeClock(employeeId);
+  loadInitialClock(employeeId);
   loadEmployeeGoalSummary(user,profile,employeeId);
   loadEmployeeAgenda(user,employeeId);
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
@@ -182,18 +182,218 @@ function clockTimeLabel(value){
  const date=value?.toDate?value.toDate():value instanceof Date?value:null;
  return date?new Intl.DateTimeFormat("pt-BR",{hour:"2-digit",minute:"2-digit"}).format(date):"—";
 }
-async function loadEmployeeClock(employeeId){
- const status=document.getElementById("employeeClockStatus"),actions=document.getElementById("employeeClockActions"),history=document.getElementById("employeeClockHistory");
- if(!status||!actions||!history)return;
+// --- Ponto: confirmação mínima (PR #8) ---
+// Trava em memória por aba; operação identificada pelo documento
+// específico; timeout local NÃO cancela a escrita; três estados
+// (confirmado / falha definitiva / ambíguo); reconciliação só pelo
+// documento específico, lido do servidor; sem transação, sem coleção nova.
+const CLOCK_WRITE_TIMEOUT_MS=20000;
+const CLOCK_RELOAD_TIMEOUT_MS=10000;
+const CLOCK_AMBIGUOUS_MESSAGE="Não foi possível confirmar seu registro. Ele pode ter sido gravado. Toque em Verificar registro antes de tentar novamente. Se o problema continuar, procure o responsável.";
+const CLOCK_PENDING_STORAGE_KEY="rhCittaPendingClockOp";
+const CLOCK_DEFINITIVE_WRITE_CODES=new Set(["permission-denied","unauthenticated","invalid-argument","failed-precondition","not-found","out-of-range","unimplemented"]);
+const CLOCK_AMBIGUOUS_CODES=new Set(["deadline-exceeded","cancelled","unavailable","unknown","internal","data-loss","resource-exhausted","aborted","network-request-failed","webchannel-connection-error","local-timeout"]);
+let clockActionInFlight=false;
+let clockOpId=0;
+let clockPendingOp=null;
+let clockAmbiguousOp=null;
+let clockVerifying=false;
+let clockRenderGeneration=0;
+function withClockTimeout(promise,ms,label){
+ let timer=null;
+ const timeoutPromise=new Promise((resolve,reject)=>{timer=setTimeout(()=>{const e=new Error(label||"Tempo esgotado.");e.code="local-timeout";reject(e);},ms);});
+ return Promise.race([Promise.resolve(promise).finally(()=>{if(timer)clearTimeout(timer);}),timeoutPromise]);
+}
+function setClockButtonsDisabled(disabled){document.querySelectorAll("#employeeClockActions button").forEach(b=>{b.disabled=disabled;});}
+function clockFeedback(message,success=false){
+ const error=document.getElementById("employeeClockError");
+ if(!error)return;
+ error.textContent=message;
+ error.className=success?"form-error is-success":"form-error";
+}
+function clockIsServerFresh(snap){
+ const m=snap&&snap.metadata;
+ return !!snap&&!!m&&m.fromCache===false&&m.hasPendingWrites===false;
+}
+function saveClockPendingOp(op){
+ try{if(typeof sessionStorage!=="undefined"&&op)sessionStorage.setItem(CLOCK_PENDING_STORAGE_KEY,JSON.stringify(op));}catch(e){}
+}
+function loadClockPendingOp(){
  try{
-  const snap=await getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId)));
+  if(typeof sessionStorage==="undefined")return null;
+  const raw=sessionStorage.getItem(CLOCK_PENDING_STORAGE_KEY);
+  return raw?JSON.parse(raw):null;
+ }catch(e){return null;}
+}
+function clearClockPendingOp(op){
+ try{
+  if(typeof sessionStorage==="undefined")return;
+  if(!op)return;
+  const cur=loadClockPendingOp();
+  if(!cur||cur.opId===op.opId)sessionStorage.removeItem(CLOCK_PENDING_STORAGE_KEY);
+ }catch(e){}
+}
+function clockWriteErrorMessage(err){
+ switch(err&&err.code){
+  case "permission-denied":return "Sem permissão para registrar o ponto. Fale com o RH.";
+  case "unauthenticated":return "Sua sessão expirou. Faça login novamente e tente registrar o ponto.";
+  case "invalid-argument":return "Não foi possível registrar o ponto porque os dados estão inválidos. Fale com o RH.";
+  case "failed-precondition":return "Não foi possível registrar o ponto neste momento. Atualize a tela e tente novamente.";
+  case "not-found":return "Este registro não foi encontrado. Atualize a tela e tente novamente.";
+  case "out-of-range":case "unimplemented":return "Não foi possível registrar o ponto. Fale com o RH.";
+  default:return "Não foi possível registrar o ponto. Fale com o RH.";
+ }
+}
+function clockKnownPortugueseMessage(err){
+ const m=err&&typeof err.message==="string"?err.message:"";
+ if(!m)return null;
+ const known=["Este aparelho ou navegador não disponibiliza localização. Ative o GPS e tente novamente.","Não foi possível obter uma localização válida. Tente novamente.","Permita o acesso à localização nas configurações do navegador para registrar o ponto.","Não foi possível determinar sua localização. Verifique o GPS e tente novamente.","O GPS demorou para responder. Tente novamente.","Falha ao consultar o GPS. Tente novamente.","Já existe uma entrada em aberto. Atualize a tela.","Este registro já foi encerrado. Atualize a tela."];
+ if(known.includes(m))return m;
+ if(m.indexOf("O GPS está impreciso (±")===0)return m;
+ if(m.indexOf("Marcação bloqueada: você está a aproximadamente ")===0)return m;
+ return null;
+}
+async function reconcileClockOperation(op){
+ if(!op||!op.docId)return {outcome:"inconclusive"};
+ try{
+  const snap=await withClockTimeout(getDocFromServer(doc(db,"time_entries",op.docId)),CLOCK_RELOAD_TIMEOUT_MS,"Tempo esgotado ao verificar seu registro.");
+  if(!clockIsServerFresh(snap))return {outcome:"inconclusive"};
+  if(!snap.exists())return {outcome:"not-applied",data:null};
+  const data=snap.data()||{};
+  if(data.employeeId&&data.employeeId!==op.employeeId)return {outcome:"inconclusive",data};
+  if(op.type==="exit")return data.exitAt?{outcome:"applied",data}:{outcome:"not-applied",data};
+  if(data.exitAt)return {outcome:"applied-closed",data};
+  return {outcome:"applied",data};
+ }catch(error){console.error("RH Città - erro ao reconciliar ponto:",error);return {outcome:"inconclusive",error};}
+}
+function renderClockVerifyButton(employeeId){
+ const actions=document.getElementById("employeeClockActions");
+ if(!actions)return;
+ actions.innerHTML='<button class="btn btn-outline" id="verifyClockBtn" type="button">Verificar registro</button>';
+ const btn=document.getElementById("verifyClockBtn");
+ if(btn)btn.addEventListener("click",()=>verifyClockRegistration(employeeId));
+}
+async function verifyClockRegistration(employeeId){
+ const op=clockAmbiguousOp||clockPendingOp||loadClockPendingOp();
+ if(!op||clockVerifying)return;
+ clockVerifying=true;
+ ++clockRenderGeneration;
+ try{
+  clockFeedback("Verificando seu registro...");
+  setClockButtonsDisabled(true);
+  const rec=await reconcileClockOperation(op);
+  if(rec.outcome==="applied-closed"){
+   const whenIn=rec.data?clockTimeLabel(rec.data.entryAt):"—";
+   const whenOut=rec.data?clockTimeLabel(rec.data.exitAt):"—";
+   clearClockPendingOp(op);clockPendingOp=null;clockAmbiguousOp=null;clockActionInFlight=false;
+   await loadEmployeeClock(employeeId,{silent:true}).catch(()=>{});
+   clockFeedback("Entrada já registrada às "+whenIn+" e expediente já encerrado às "+whenOut+". A gravação foi confirmada.",true);
+   setClockButtonsDisabled(false);
+   return;
+  }
+  if(rec.outcome==="applied"){
+   const when=rec.data?clockTimeLabel(op.type==="exit"?rec.data.exitAt:rec.data.entryAt):"—";
+   clearClockPendingOp(op);clockPendingOp=null;clockAmbiguousOp=null;clockActionInFlight=false;
+   await loadEmployeeClock(employeeId,{silent:true}).catch(()=>{});
+   clockFeedback(op.type==="exit"?("Saída já registrada às "+when+". A gravação foi confirmada."):("Entrada já registrada às "+when+". A gravação foi confirmada."),true);
+   setClockButtonsDisabled(false);
+   return;
+  }
+  if(rec.outcome==="not-applied"&&op.settled&&op.settledKind==="rejected"&&op.settledCode&&CLOCK_DEFINITIVE_WRITE_CODES.has(op.settledCode)){
+   clearClockPendingOp(op);clockPendingOp=null;clockAmbiguousOp=null;clockActionInFlight=false;
+   await loadEmployeeClock(employeeId,{silent:true}).catch(()=>{});
+   clockFeedback("Não foi registrado. Você pode tentar novamente.");
+   setClockButtonsDisabled(false);
+   return;
+  }
+  clockFeedback(CLOCK_AMBIGUOUS_MESSAGE);
+  renderClockVerifyButton(employeeId);
+ }finally{clockVerifying=false;}
+}
+async function loadEmployeeClock(employeeId,options={}){
+ const source=(options&&options.source)||"default";
+ const silent=!!(options&&options.silent);
+ const generation=(options&&typeof options.generation==="number")?options.generation:++clockRenderGeneration;
+ const status=document.getElementById("employeeClockStatus"),actions=document.getElementById("employeeClockActions"),history=document.getElementById("employeeClockHistory");
+ if(!status||!actions||!history)return {ok:false};
+ try{
+  const snap=source==="server"
+   ?await withClockTimeout(getDocsFromServer(query(collection(db,"time_entries"),where("employeeId","==",employeeId))),CLOCK_RELOAD_TIMEOUT_MS,"Tempo esgotado ao consultar seu ponto.")
+   :await getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId)));
+  if(generation!==clockRenderGeneration)return {ok:false,stale:true};
+  if(source==="server"&&!clockIsServerFresh(snap))return {ok:false,inconclusive:true};
   const entries=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.entryAt?.toMillis?.()||0)-(a.entryAt?.toMillis?.()||0));
   const open=entries.find(e=>!e.exitAt);
   status.innerHTML=open?'<div class="clock-status is-open"><span></span><div><b>Expediente em andamento</b><small>Entrada registrada hoje às '+clockTimeLabel(open.entryAt)+'</small></div></div>':'<div class="clock-status"><span></span><div><b>Nenhum expediente em andamento</b><small>Registre sua entrada quando começar a trabalhar</small></div></div>';
-  actions.innerHTML=open?'<button class="btn btn-dark" id="clockExitBtn" type="button">Registrar saída</button>':'<button class="btn btn-dark" id="clockEntryBtn" type="button">Registrar entrada</button>';
-  document.getElementById(open?"clockExitBtn":"clockEntryBtn").addEventListener("click",()=>registerClockAction(employeeId,open?.id||null));
+  if(clockAmbiguousOp){
+   renderClockVerifyButton(employeeId);
+  }else{
+   actions.innerHTML=open?'<button class="btn btn-dark" id="clockExitBtn" type="button">Registrar saída</button>':'<button class="btn btn-dark" id="clockEntryBtn" type="button">Registrar entrada</button>';
+   const btn=document.getElementById(open?"clockExitBtn":"clockEntryBtn");
+   if(btn){btn.disabled=clockActionInFlight;btn.addEventListener("click",()=>registerClockAction(employeeId,open?.id||null));}
+  }
   history.innerHTML=entries.length?entries.slice(0,10).map(e=>'<article class="clock-history-row"><div><b>'+clockDateLabel(e.entryAt)+'</b><small>Entrada '+clockTimeLabel(e.entryAt)+' • Saída '+(e.exitAt?clockTimeLabel(e.exitAt):"em aberto")+'</small></div><strong>'+(e.exitAt?clockDuration(e.entryAt,e.exitAt):"Em andamento")+'</strong></article>').join(""):'<p class="muted">Nenhum registro de ponto até agora.</p>';
- }catch(error){console.error("Erro ao carregar ponto:",error);status.innerHTML='<p class="form-error">Não foi possível consultar seu ponto. Tente novamente.</p>';actions.innerHTML='<button class="btn btn-outline" id="reloadEmployeeClock" type="button">Tentar novamente</button>';document.getElementById("reloadEmployeeClock").addEventListener("click",()=>loadEmployeeClock(employeeId));}
+  return {ok:true,openEntryId:open?open.id:null,entries};
+ }catch(error){
+  console.error("Erro ao carregar ponto:",error);
+  if(generation!==clockRenderGeneration)return {ok:false,stale:true,error};
+  if(silent)return {ok:false,error};
+  status.innerHTML='<p class="form-error">Não foi possível consultar seu ponto. Tente novamente.</p>';
+  if(clockAmbiguousOp){renderClockVerifyButton(employeeId);}
+  else{
+   actions.innerHTML='<button class="btn btn-outline" id="reloadEmployeeClock" type="button">Tentar novamente</button>';
+   const btn=document.getElementById("reloadEmployeeClock");
+   if(btn)btn.addEventListener("click",()=>loadEmployeeClock(employeeId));
+  }
+  return {ok:false,error};
+ }
+}
+async function loadInitialClock(employeeId){
+ ++clockRenderGeneration;
+ const status=document.getElementById("employeeClockStatus"),actions=document.getElementById("employeeClockActions");
+ if(!status||!actions){await loadEmployeeClock(employeeId,{source:"server",silent:true});return {ok:false};}
+ status.innerHTML='<p class="muted">Verificando seu ponto…</p>';
+ actions.innerHTML="";
+ const stored=loadClockPendingOp();
+ if(stored&&stored.employeeId===employeeId){
+  clockPendingOp=stored;clockAmbiguousOp=stored;clockActionInFlight=true;
+  clockFeedback(CLOCK_AMBIGUOUS_MESSAGE);
+  const rec=await reconcileClockOperation(stored);
+  if(rec.outcome==="applied-closed"){
+   const whenIn=rec.data?clockTimeLabel(rec.data.entryAt):"—";
+   const whenOut=rec.data?clockTimeLabel(rec.data.exitAt):"—";
+   clearClockPendingOp(stored);clockPendingOp=null;clockAmbiguousOp=null;clockActionInFlight=false;
+   await loadEmployeeClock(employeeId,{silent:true}).catch(()=>{});
+   clockFeedback("Entrada já registrada às "+whenIn+" e expediente já encerrado às "+whenOut+". A gravação foi confirmada.",true);
+   setClockButtonsDisabled(false);
+   return {ok:true,reconciled:true};
+  }
+  if(rec.outcome==="applied"){
+   const when=rec.data?clockTimeLabel(stored.type==="exit"?rec.data.exitAt:rec.data.entryAt):"—";
+   clearClockPendingOp(stored);clockPendingOp=null;clockAmbiguousOp=null;clockActionInFlight=false;
+   await loadEmployeeClock(employeeId,{silent:true}).catch(()=>{});
+   clockFeedback(stored.type==="exit"?("Saída já registrada às "+when+". A gravação foi confirmada."):("Entrada já registrada às "+when+". A gravação foi confirmada."),true);
+   setClockButtonsDisabled(false);
+   return {ok:true,reconciled:true};
+  }
+  if(rec.outcome==="not-applied"&&stored.settled&&stored.settledKind==="rejected"&&stored.settledCode&&CLOCK_DEFINITIVE_WRITE_CODES.has(stored.settledCode)){
+   clearClockPendingOp(stored);clockPendingOp=null;clockAmbiguousOp=null;clockActionInFlight=false;
+   await loadEmployeeClock(employeeId,{silent:true}).catch(()=>{});
+   clockFeedback("Não foi registrado. Você pode tentar novamente.");
+   setClockButtonsDisabled(false);
+   return {ok:true,reconciled:true};
+  }
+  clockFeedback(CLOCK_AMBIGUOUS_MESSAGE);
+  renderClockVerifyButton(employeeId);
+  return {ok:false,inconclusive:true};
+ }
+ const result=await loadEmployeeClock(employeeId,{source:"server",silent:true}).catch(e=>({ok:false,error:e}));
+ if(result&&result.ok)return {ok:true};
+ status.innerHTML='<p class="form-error">Não foi possível confirmar seu ponto. Verifique a internet e toque em Verificar registro.</p>';
+ actions.innerHTML='<button class="btn btn-outline" id="verifyClockBtn" type="button">Verificar registro</button>';
+ const btn=document.getElementById("verifyClockBtn");
+ if(btn)btn.addEventListener("click",()=>loadInitialClock(employeeId));
+ return {ok:false,inconclusive:true};
 }
 function clockDuration(start,end){
  const a=start?.toMillis?.(),b=end?.toMillis?.();if(!a||!b||b<a)return "—";
@@ -223,25 +423,112 @@ function getClockLocation(){
  });
 }
 async function registerClockAction(employeeId,openEntryId){
- const error=document.getElementById("employeeClockError"),buttons=document.querySelectorAll("#employeeClockActions button");
- buttons.forEach(b=>b.disabled=true);if(error)error.textContent="";
+ if(clockActionInFlight)return;
+ clockActionInFlight=true;
+ const opId=++clockOpId;
+ const renderGeneration=++clockRenderGeneration;
+ const showFeedback=(message,success=false)=>clockFeedback(message,success);
+ const release=()=>{clockActionInFlight=false;setClockButtonsDisabled(false);};
+ setClockButtonsDisabled(true);showFeedback("");
+ let phase="gps";
+ let pendingOp=null;
  try{
-  if(error)error.textContent="Verificando sua localização...";
+  showFeedback("Verificando sua localização...");
   const location=await getClockLocation();
-  if(error)error.textContent="Localização confirmada. Registrando horário...";
-  if(openEntryId){
-   const ref=doc(db,"time_entries",openEntryId),snap=await getDoc(ref);
-   if(!snap.exists()||snap.data().exitAt)throw new Error("Este registro já foi encerrado. Atualize a tela.");
-   await updateDoc(ref,{exitAt:serverTimestamp(),exitLatitude:location.latitude,exitLongitude:location.longitude,exitAccuracy:location.accuracyMeters,exitDistanceMeters:location.distanceMeters,exitLocationCapturedAt:serverTimestamp(),updatedAt:serverTimestamp()});
-  }else{
-   const existing=await getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId)));
-   if(existing.docs.some(d=>!d.data().exitAt))throw new Error("Já existe uma entrada em aberto. Atualize a tela.");
-   const employee=await getDoc(doc(db,"employees",employeeId));
-   await setDoc(doc(collection(db,"time_entries")),{employeeId,uid:employeeId,employeeName:employee.exists()?(employee.data().fullName||""):"",entryAt:serverTimestamp(),exitAt:null,entryLatitude:location.latitude,entryLongitude:location.longitude,entryAccuracy:location.accuracyMeters,entryDistanceMeters:location.distanceMeters,entryLocationCapturedAt:serverTimestamp(),createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"employee"});
+  phase="pre-read";
+  if(typeof navigator!=="undefined"&&navigator.onLine===false){
+   showFeedback("Sem conexão ou falha de comunicação. Não foi possível confirmar o registro do seu ponto. Verifique a internet e tente novamente.");
+   release();return;
   }
-  if(error)error.textContent="";
-  await loadEmployeeClock(employeeId);
- }catch(err){console.error(err);if(error)error.textContent=err.message||"Não foi possível registrar. Tente novamente.";buttons.forEach(b=>b.disabled=false);}
+  showFeedback("Localização confirmada. Registrando horário...");
+  let writePromise=null;
+  let docRef=null;
+  if(openEntryId){
+   docRef=doc(db,"time_entries",openEntryId);
+   const snap=await withClockTimeout(getDoc(docRef),CLOCK_WRITE_TIMEOUT_MS,"Tempo esgotado ao consultar seu registro.");
+   if(!snap.exists()||snap.data().exitAt)throw new Error("Este registro já foi encerrado. Atualize a tela.");
+   pendingOp={opId,type:"exit",employeeId,docId:openEntryId,startedAt:new Date().toISOString(),settled:false,settledKind:null,settledCode:null};
+   writePromise=updateDoc(docRef,{exitAt:serverTimestamp(),exitLatitude:location.latitude,exitLongitude:location.longitude,exitAccuracy:location.accuracyMeters,exitDistanceMeters:location.distanceMeters,exitLocationCapturedAt:serverTimestamp(),updatedAt:serverTimestamp()});
+  }else{
+   const existing=await withClockTimeout(getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId))),CLOCK_WRITE_TIMEOUT_MS,"Tempo esgotado ao consultar seu ponto.");
+   if(existing.docs.some(d=>!d.data().exitAt))throw new Error("Já existe uma entrada em aberto. Atualize a tela.");
+   const employee=await withClockTimeout(getDoc(doc(db,"employees",employeeId)),CLOCK_WRITE_TIMEOUT_MS,"Tempo esgotado ao consultar seu cadastro.");
+   docRef=doc(collection(db,"time_entries"));
+   pendingOp={opId,type:"entry",employeeId,docId:docRef.id,startedAt:new Date().toISOString(),settled:false,settledKind:null,settledCode:null};
+   writePromise=setDoc(docRef,{employeeId,uid:employeeId,employeeName:employee.exists()?(employee.data().fullName||""):"",entryAt:serverTimestamp(),exitAt:null,entryLatitude:location.latitude,entryLongitude:location.longitude,entryAccuracy:location.accuracyMeters,entryDistanceMeters:location.distanceMeters,entryLocationCapturedAt:serverTimestamp(),createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"employee"});
+  }
+  clockPendingOp=pendingOp;
+  saveClockPendingOp(pendingOp);
+  writePromise.then(()=>{pendingOp.settled=true;pendingOp.settledKind="resolved";pendingOp.settledCode=null;saveClockPendingOp(pendingOp);},(err)=>{pendingOp.settled=true;pendingOp.settledKind="rejected";pendingOp.settledCode=err&&err.code||null;saveClockPendingOp(pendingOp);});
+  phase="write";
+  await withClockTimeout(writePromise,CLOCK_WRITE_TIMEOUT_MS,"Tempo esgotado ao registrar o ponto.");
+  pendingOp.settled=true;pendingOp.settledKind="resolved";pendingOp.settledCode=null;
+  phase="reload";
+  let reloadResult={ok:false};
+  try{reloadResult=await withClockTimeout(loadEmployeeClock(employeeId,{silent:true,generation:renderGeneration}),CLOCK_RELOAD_TIMEOUT_MS,"Tempo esgotado ao atualizar a tela.");}catch(reloadErr){reloadResult={ok:false,error:reloadErr};}
+  clearClockPendingOp(pendingOp);clockPendingOp=null;clockAmbiguousOp=null;
+  if(reloadResult&&reloadResult.ok){
+   showFeedback(openEntryId?"Saída registrada com sucesso! A gravação foi confirmada.":"Entrada registrada com sucesso! A gravação foi confirmada.",true);
+   release();return;
+  }
+  ++clockRenderGeneration;
+  showFeedback(openEntryId?"Saída registrada com sucesso, mas não consegui atualizar a tela. Atualize a página para conferir o histórico.":"Entrada registrada com sucesso, mas não consegui atualizar a tela. Atualize a página para conferir o histórico.",true);
+  const actions=document.getElementById("employeeClockActions");
+  if(actions){
+   actions.innerHTML='<button class="btn btn-outline" id="reloadEmployeeClock" type="button">Atualizar tela</button>';
+   const btn=document.getElementById("reloadEmployeeClock");
+   if(btn)btn.addEventListener("click",()=>loadEmployeeClock(employeeId));
+  }
+  release();return;
+ }catch(err){
+  console.error("RH Città - erro ao registrar ponto:",err);
+  if(phase==="gps"){
+   showFeedback(clockKnownPortugueseMessage(err)||"Não foi possível registrar o ponto. Tente novamente.");
+   release();return;
+  }
+  if(phase==="pre-read"){
+   if(!err.code){showFeedback(clockKnownPortugueseMessage(err)||"Não foi possível registrar o ponto. Tente novamente.");}
+   else if(CLOCK_DEFINITIVE_WRITE_CODES.has(err.code)){showFeedback(clockWriteErrorMessage(err));}
+   else{
+    const isNetwork=CLOCK_AMBIGUOUS_CODES.has(err.code)||err.code==="local-timeout"||(typeof navigator!=="undefined"&&navigator.onLine===false);
+    showFeedback(isNetwork?"Sem conexão ou falha de comunicação. Não foi possível confirmar o registro do seu ponto. Verifique a internet e tente novamente.":"Não foi possível registrar o ponto. Tente novamente.");
+   }
+   release();return;
+  }
+  if(phase==="write"){
+   if(err&&err.code&&CLOCK_DEFINITIVE_WRITE_CODES.has(err.code)&&pendingOp){
+    const rec=await reconcileClockOperation(pendingOp);
+    if(rec.outcome==="applied-closed"){
+     const whenIn=rec.data?clockTimeLabel(rec.data.entryAt):"—";
+     const whenOut=rec.data?clockTimeLabel(rec.data.exitAt):"—";
+     clearClockPendingOp(pendingOp);clockPendingOp=null;clockAmbiguousOp=null;
+     await loadEmployeeClock(employeeId,{silent:true}).catch(()=>{});
+     showFeedback("Entrada já registrada às "+whenIn+" e expediente já encerrado às "+whenOut+". A gravação foi confirmada.",true);
+     release();return;
+    }
+    if(rec.outcome==="applied"){
+     const when=rec.data?clockTimeLabel(pendingOp.type==="exit"?rec.data.exitAt:rec.data.entryAt):"—";
+     clearClockPendingOp(pendingOp);clockPendingOp=null;clockAmbiguousOp=null;
+     await loadEmployeeClock(employeeId,{silent:true}).catch(()=>{});
+     showFeedback(pendingOp.type==="exit"?("Saída já registrada às "+when+". A gravação foi confirmada."):("Entrada já registrada às "+when+". A gravação foi confirmada."),true);
+     release();return;
+    }
+    if(rec.outcome==="not-applied"){
+     clearClockPendingOp(pendingOp);clockPendingOp=null;clockAmbiguousOp=null;
+     showFeedback(clockWriteErrorMessage(err));
+     await loadEmployeeClock(employeeId,{silent:true}).catch(()=>{});
+     release();return;
+    }
+   }
+   clockAmbiguousOp=pendingOp;
+   clockPendingOp=pendingOp;
+   showFeedback(CLOCK_AMBIGUOUS_MESSAGE);
+   renderClockVerifyButton(employeeId);
+   return;
+  }
+  showFeedback("Não foi possível registrar o ponto. Tente novamente.");
+  release();return;
+ }
 }
 async function linkEmployeeByEmail(user){
  const email=String(user.email||"").trim().toLowerCase();
