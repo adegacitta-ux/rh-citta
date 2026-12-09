@@ -1305,12 +1305,12 @@ async function loadClockEntryEmployees(){
 }
 async function saveForgottenClockEntry(event){
  event.preventDefault();
- const form=event.currentTarget,error=document.getElementById("manualClockEntryError"),button=document.getElementById("saveForgottenEntry");
+ const errorEl=document.getElementById("manualClockEntryError"),button=document.getElementById("saveForgottenEntry");
  const employeeId=document.getElementById("forgotEntryEmployee").value,employee=document.getElementById("forgotEntryEmployee"),date=document.getElementById("forgotEntryDate").value,time=document.getElementById("forgotEntryTime").value,reason=document.getElementById("forgotEntryReason").value.trim();
  const entryDate=saoPauloClockDate(date,time);
- if(!employeeId||!entryDate){error.textContent="Selecione o colaborador, a data e o horário da entrada.";return;}
- if(entryDate.getTime()>Date.now()){error.textContent="O horário da entrada não pode estar no futuro.";return;}
- if(timeClockAdminRows.some(item=>(item.employeeId||item.uid)===employeeId&&clockEntryDayKey(item.entryAt)===date)){error.textContent="Já há uma marcação desta pessoa neste dia. Use “Ajustar entrada” na marcação existente.";return;}
+ if(!employeeId||!entryDate){errorEl.textContent="Selecione o colaborador, a data e o horário da entrada.";return;}
+ if(entryDate.getTime()>Date.now()){errorEl.textContent="O horário da entrada não pode estar no futuro.";return;}
+ if(timeClockAdminRows.some(item=>(item.employeeId||item.uid)===employeeId&&clockEntryDayKey(item.entryAt)===date)){errorEl.textContent="Já há uma marcação desta pessoa neste dia. Use “Ajustar entrada” na marcação existente.";return;}
  const name=employee.selectedOptions[0]?.textContent||"Colaborador";
  button.disabled=true;
  try{
@@ -1318,24 +1318,24 @@ async function saveForgottenClockEntry(event){
   document.getElementById("manualClockEntryError").textContent="Entrada registrada.";
   document.getElementById("forgotEntryTime").value="";
   document.getElementById("forgotEntryReason").value="";
- }catch(error){console.error(error);error.textContent="Não foi possível registrar a entrada. Verifique as permissões do Firestore.";}
+ }catch(error){console.error(error);errorEl.textContent="Não foi possível registrar a entrada. Verifique as permissões do Firestore.";}
  finally{button.disabled=false;}
 }
 async function saveAdjustedClockEntry(event){
  event.preventDefault();
- const form=event.currentTarget,error=document.getElementById("adjustClockEntryError"),button=document.getElementById("saveAdjustedClock");
+ const errorEl=document.getElementById("adjustClockEntryError"),button=document.getElementById("saveAdjustedClock");
  const entryId=document.getElementById("adjustClockEntryId").value,date=document.getElementById("adjustClockDate").value,time=document.getElementById("adjustClockTime").value,reason=document.getElementById("adjustClockReason").value.trim();
  const entryDate=saoPauloClockDate(date,time),entry=timeClockAdminRows.find(item=>item.id===entryId);
- if(!entry||!entryDate){error.textContent="Informe uma data e um horário válidos.";return;}
- if(entryDate.getTime()>Date.now()){error.textContent="O horário da entrada não pode estar no futuro.";return;}
+ if(!entry||!entryDate){errorEl.textContent="Informe uma data e um horário válidos.";return;}
+ if(entryDate.getTime()>Date.now()){errorEl.textContent="O horário da entrada não pode estar no futuro.";return;}
  button.disabled=true;
  const patch={entryAt:Timestamp.fromDate(entryDate),updatedAt:serverTimestamp(),entryAdjusted:true,entryAdjustmentReason:reason,entryAdjustedBy:auth.currentUser.uid,entryAdjustedAt:serverTimestamp()};
  if(!entry.originalEntryAt)patch.originalEntryAt=entry.entryAt;
  try{
   await updateDoc(doc(db,"time_entries",entryId),patch);
-  error.textContent="Horário corrigido.";
+  errorEl.textContent="Horário corrigido.";
   document.getElementById("adjustClockEntryForm").hidden=true;
- }catch(error){console.error(error);error.textContent="Não foi possível corrigir o horário. Verifique as permissões do Firestore.";}
+ }catch(error){console.error(error);errorEl.textContent="Não foi possível corrigir o horário. Verifique as permissões do Firestore.";}
  finally{button.disabled=false;}
 }
 function loadTimeClockAdmin(){
