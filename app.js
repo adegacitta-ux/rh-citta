@@ -224,11 +224,16 @@ function getClockLocation(){
 }
 async function registerClockAction(employeeId,openEntryId){
  const error=document.getElementById("employeeClockError"),buttons=document.querySelectorAll("#employeeClockActions button");
- buttons.forEach(b=>b.disabled=true);if(error)error.textContent="";
+ const showFeedback=(message,success=false)=>{
+  if(!error)return;
+  error.textContent=message;
+  error.className=success?"form-error is-success":"form-error";
+ };
+ buttons.forEach(b=>b.disabled=true);showFeedback("");
  try{
-  if(error)error.textContent="Verificando sua localização...";
+  showFeedback("Verificando sua localização...");
   const location=await getClockLocation();
-  if(error)error.textContent="Localização confirmada. Registrando horário...";
+  showFeedback("Localização confirmada. Registrando horário...");
   if(openEntryId){
    const ref=doc(db,"time_entries",openEntryId),snap=await getDoc(ref);
    if(!snap.exists()||snap.data().exitAt)throw new Error("Este registro já foi encerrado. Atualize a tela.");
@@ -239,9 +244,17 @@ async function registerClockAction(employeeId,openEntryId){
    const employee=await getDoc(doc(db,"employees",employeeId));
    await setDoc(doc(collection(db,"time_entries")),{employeeId,uid:employeeId,employeeName:employee.exists()?(employee.data().fullName||""):"",entryAt:serverTimestamp(),exitAt:null,entryLatitude:location.latitude,entryLongitude:location.longitude,entryAccuracy:location.accuracyMeters,entryDistanceMeters:location.distanceMeters,entryLocationCapturedAt:serverTimestamp(),createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"employee"});
   }
-  if(error)error.textContent="";
   await loadEmployeeClock(employeeId);
- }catch(err){console.error(err);if(error)error.textContent=err.message||"Não foi possível registrar. Tente novamente.";buttons.forEach(b=>b.disabled=false);}
+  showFeedback(openEntryId?"Saída registrada com sucesso! A gravação foi confirmada.":"Entrada registrada com sucesso! A gravação foi confirmada.",true);
+ }catch(err){
+  console.error("RH Città - erro ao registrar ponto:",err);
+  const networkCodes=["unavailable","deadline-exceeded","network-request-failed","cancelled","webchannel-connection-error"];
+  const isNetworkError=!navigator.onLine||networkCodes.includes(err.code);
+  showFeedback(isNetworkError
+   ?"Sem conexão ou falha de comunicação. Não foi possível confirmar o registro do seu ponto. Verifique a internet e tente novamente."
+   :(err.message||"Não foi possível registrar o ponto. Tente novamente."));
+  buttons.forEach(b=>b.disabled=false);
+ }
 }
 async function linkEmployeeByEmail(user){
  const email=String(user.email||"").trim().toLowerCase();
