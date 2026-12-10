@@ -188,6 +188,53 @@ service cloud.firestore {
     }
 
 
+    // Trava de duplicidade do ponto: no máximo uma entrada aberta por colaborador.
+    // time_entry_locks/{employeeId} aponta para a entrada aberta. A entrada nova só
+    // pode ser criada no mesmo lote que ocupa a trava, e a trava só pode ser ocupada
+    // se estiver livre ou apontar para uma entrada já encerrada ou excluída.
+    function timeEntryPath(entryId) {
+      return /databases/$(database)/documents/time_entries/$(entryId);
+    }
+
+    function timeEntryLockPath(employeeId) {
+      return /databases/$(database)/documents/time_entry_locks/$(employeeId);
+    }
+
+    function clockLockIsStale(entryId) {
+      return !exists(timeEntryPath(entryId))
+        || get(timeEntryPath(entryId)).data.exitAt != null;
+    }
+
+    function validClockLockClaim(employeeId) {
+      let entryId = request.resource.data.openEntryId;
+      return isActiveEmployee()
+        && employeeId == employeeIdForAuth()
+        && request.resource.data.keys().hasAll(['employeeId','openEntryId','updatedAt'])
+        && request.resource.data.keys().hasOnly(['employeeId','openEntryId','updatedAt'])
+        && request.resource.data.employeeId == employeeId
+        && entryId is string
+        && request.resource.data.updatedAt == request.time
+        && !exists(timeEntryPath(entryId))
+        && existsAfter(timeEntryPath(entryId))
+        && getAfter(timeEntryPath(entryId)).data.employeeId == employeeId
+        && getAfter(timeEntryPath(entryId)).data.exitAt == null;
+    }
+
+    match /time_entry_locks/{employeeId} {
+      allow get: if isAdmin()
+        || (isActiveEmployee() && employeeId == employeeIdForAuth());
+      allow list: if isAdmin();
+      allow create: if isAdmin() || validClockLockClaim(employeeId);
+      allow update: if isAdmin()
+        || (validClockLockClaim(employeeId)
+          && clockLockIsStale(resource.data.openEntryId));
+      allow delete: if isAdmin()
+        || (isActiveEmployee()
+          && employeeId == employeeIdForAuth()
+          && (!existsAfter(timeEntryPath(resource.data.openEntryId))
+            || getAfter(timeEntryPath(resource.data.openEntryId)).data.exitAt != null));
+    }
+
     // Ponto simples dos freelancers: entrada e saída com horários do servidor.
     match /time_entries/{entryId} {
       allow get, list: if isAdmin() || (isActiveEmployee()
@@ -221,7 +268,8 @@ service cloud.firestore {
         && request.resource.data.entryLocationCapturedAt == request.time
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
-        && request.resource.data.source == 'employee';
+        && request.resource.data.source == 'employee'
+        && getAfter(timeEntryLockPath(employeeIdForAuth())).data.openEntryId == entryId;
       allow update: if isAdmin()
         || (isActiveEmployee()
           && resource.data.employeeId == employeeIdForAuth()
