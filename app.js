@@ -1990,12 +1990,14 @@ function legacyPayrollMarkup(){
 // Ao marcar como pago, o valor do dia fica gravado em daily_payments.
 function payScreenTemplate(){
  const panel=document.createElement("div");panel.className="panel pay-screen";
- panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período"><button class="btn btn-outline" type="button" data-pay-range="week">7 dias</button><button class="btn btn-outline" type="button" data-pay-range="month">Este mês</button><button class="btn btn-outline" type="button" data-pay-range="last">Mês passado</button></div><details class="pay-more"><summary>Outro período e opções</summary><div class="pay-period"><label>De<input id="payFrom" type="date"></label><label>Até<input id="payTo" type="date"></label></div><label class="pay-show-paid"><input id="payShowPaid" type="checkbox"> Mostrar dias já pagos dentro de cada pessoa</label></details></div><div id="paySummary" class="pay-summary" aria-live="polite"></div><div id="payBonus"></div><p class="form-error" id="payMessage" role="status"></p><div id="payList" class="pay-list"><p class="muted">Carregando...</p></div>`;
+ panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período"><button class="btn btn-outline" type="button" data-pay-range="open">Em aberto</button><button class="btn btn-outline" type="button" data-pay-range="month">Este mês</button><button class="btn btn-outline" type="button" data-pay-range="last">Mês passado</button></div><details class="pay-more"><summary>Outro período e opções</summary><div class="pay-period"><label>De<input id="payFrom" type="date"></label><label>Até<input id="payTo" type="date"></label></div><label class="pay-show-paid"><input id="payShowPaid" type="checkbox"> Mostrar dias já pagos dentro de cada pessoa</label></details></div><div id="paySummary" class="pay-summary" aria-live="polite"></div><div id="payBonus"></div><p class="form-error" id="payMessage" role="status"></p><div id="payList" class="pay-list"><p class="muted">Carregando...</p></div>`;
  return panel;
 }
 function setPayRange(kind){
  const today=todayKey();let from=today.slice(0,8)+"01",to=today;
  if(kind==="week")from=addDaysKey(today,-6);
+ // "Em aberto": tudo que não foi pago, incluindo sobras dos dois meses anteriores.
+ if(kind==="open"){const prev=addDaysKey(today.slice(0,8)+"01",-1);from=addDaysKey(prev.slice(0,8)+"01",-1).slice(0,8)+"01";}
  if(kind==="last"){to=addDaysKey(today.slice(0,8)+"01",-1);from=to.slice(0,8)+"01";}
  document.getElementById("payFrom").value=from;document.getElementById("payTo").value=to;
  document.querySelectorAll("[data-pay-range]").forEach(b=>b.classList.toggle("is-active",b.dataset.payRange===kind));
@@ -2006,7 +2008,7 @@ function bindPayScreen(){
  ["payFrom","payTo"].forEach(id=>document.getElementById(id).addEventListener("change",()=>{document.querySelectorAll("[data-pay-range]").forEach(b=>b.classList.remove("is-active"));loadPayScreen();}));
  document.getElementById("payShowPaid").addEventListener("change",renderPayScreen);
  document.getElementById("payList").addEventListener("click",handlePayClick);
- setPayRange("month");
+ setPayRange("open");
 }
 async function loadPayScreen(){
  const list=document.getElementById("payList"),from=document.getElementById("payFrom")?.value,to=document.getElementById("payTo")?.value;
