@@ -27,3 +27,14 @@ export function validateClockExit(entryAt, exitAt, now = new Date()) {
   if (durationMinutes > MAX_CLOCK_SHIFT_HOURS * 60) return { valid: false, reason: "shift-too-long" };
   return { valid: true, durationMinutes };
 }
+
+// "Noite de trabalho": até as 06h ainda vale a noite anterior (turnos passam da meia-noite).
+export const WORK_DAY_CUTOFF_HOUR = 6;
+export function workDayKeyAt(now = new Date(), cutoffHour = WORK_DAY_CUTOFF_HOUR) {
+  const shifted = new Date(now.getTime() - cutoffHour * 60 * 60 * 1000);
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(shifted);
+  const v = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return v.year + "-" + v.month + "-" + v.day;
+}
