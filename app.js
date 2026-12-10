@@ -18,7 +18,7 @@ import {
   collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, orderBy, limit, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-const viewNames={dashboard:"Visão geral",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
+const viewNames={dashboard:"Hoje",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
 const shell=document.querySelector(".app-shell");
 let currentAdmin=false;
 let agendaShiftUnsubscribe=null;
@@ -879,7 +879,7 @@ function renderAdmin(){
       <a class="brand" href="#" data-view="dashboard"><span class="brand-mark">C</span><span><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></span></a>
       <div class="side-label">GESTÃO</div>
       <nav class="main-nav" aria-label="Navegação principal">
-        <button class="nav-item active" data-view="dashboard">◫　Visão geral</button>
+        <button class="nav-item active" data-view="dashboard">◫　Hoje</button>
         <button class="nav-item" data-view="employees">♙　Equipe</button>
         <button class="nav-item" data-view="goals">◎　Metas coletivas</button>
         <button class="nav-item" data-view="availability">▦　Escala</button>
@@ -891,9 +891,8 @@ function renderAdmin(){
       </nav>
       <div class="sidebar-bottom"><div class="side-label">SISTEMA</div><div class="security-note"><span class="lock-dot"></span><span><b>Administrador autenticado</b><small>Acesso autorizado pelo Firebase</small></span></div><button class="text-button" id="logoutBtn">Sair da conta</button><div class="sidebar-foot">RH Città • gestão de pessoas</div></div>
     </aside>
-    <main class="main-area"><header class="topbar"><button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button><div class="breadcrumb">Città <span>/</span> <b id="breadcrumbCurrent">Visão geral</b></div><div class="top-actions"><span class="today" id="todayLabel"></span><div class="avatar">RC</div></div></header><section class="content" id="appContent"></section><footer class="footer">CITTÀ BOTECO DE VINHOS • RH CITTÀ</footer></main><div class="mobile-overlay" id="mobileOverlay"></div>`;
-  document.getElementById("appContent").innerHTML=dashboardTemplate();
-  document.getElementById("refreshDashboard").addEventListener("click",loadDashboard);document.getElementById("exportBackup").addEventListener("click",exportBackup);document.getElementById("saveBackupDrive").addEventListener("click",saveBackupToDrive);loadDashboard();
+    <main class="main-area"><header class="topbar"><button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button><div class="breadcrumb">Città <span>/</span> <b id="breadcrumbCurrent">Hoje</b></div><div class="top-actions"><span class="today" id="todayLabel"></span><div class="avatar">RC</div></div></header><section class="content" id="appContent"></section><footer class="footer">CITTÀ BOTECO DE VINHOS • RH CITTÀ</footer></main><div class="mobile-overlay" id="mobileOverlay"></div>`;
+  bindDashboard();
   setToday();
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
   if(!navListenerAttached){document.addEventListener("click",handleNavigation);navListenerAttached=true;}
@@ -966,9 +965,80 @@ async function saveBackupToDrive(){
  }catch(error){console.error(error);if(message)message.textContent="Não foi possível salvar no Drive: "+(error.message||error);}
  finally{button.disabled=false;button.textContent="Salvar backup no Drive";}
 }
-function dashboardTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">PAINEL DE CONTROLE</div><h1>Visão geral</h1><p class="muted">Indicadores operacionais do RH Città.</p></div><div><button class="btn btn-outline" id="saveBackupDrive" type="button" title="Salva uma cópia de todos os dados numa pasta do seu Google Drive">Salvar backup no Drive</button> <button class="btn btn-outline" id="exportBackup" type="button" title="Baixa uma cópia de todos os dados em um arquivo .json">Exportar dados (backup)</button> <button class="btn btn-outline" id="refreshDashboard" type="button">Atualizar painel</button></div></div><p class="muted" id="backupMessage" role="status"></p><div class="stats-grid"><article class="stat-card"><div class="stat-top"><span>Freelancers ativos</span><span>♙</span></div><strong id="dashActive">—</strong><small>Equipe aprovada</small></article><article class="stat-card"><div class="stat-top"><span>Captação pendente</span><span>♧</span></div><strong id="dashCandidates">—</strong><small>Contatos em aberto</small></article><article class="stat-card"><div class="stat-top"><span>Meta coletiva</span><span>◎</span></div><strong id="dashGoal">—</strong><small>Percentual do mês</small></article><article class="stat-card"><div class="stat-top"><span>Indisponibilidades futuras</span><span>▦</span></div><strong id="dashAvailability">—</strong><small>Datas informadas</small></article></div><div class="dashboard-grid"><article class="panel"><div class="eyebrow">PRÓXIMOS ANIVERSÁRIOS</div><h2>Equipe</h2><div id="dashBirthdays"><p class="muted">Carregando...</p></div></article><article class="panel"><div class="eyebrow">PENDÊNCIAS DO RH</div><h2>Atendimento</h2><div id="dashPending"><p class="muted">Carregando...</p></div></article></div>`;}
-async function loadDashboard(){const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};try{const [employees,candidates,availability,goal,feedback]=await Promise.all([getDocs(collection(db,"employees")),getDocs(collection(db,"recruitment_candidates")),getDocs(query(collection(db,"availability"),where("date",">=",todayKey()))),getDoc(doc(db,"goal_public",currentMonthKey())),getDocs(query(collection(db,"employee_feedback"),where("status","==","open")))]);const active=employees.docs.map(d=>d.data()).filter(x=>x.status==="active");const pending=candidates.docs.map(d=>d.data()).filter(x=>!["rejected","hired"].includes(x.stage));const future=availability.docs.map(d=>d.data()).filter(x=>x.status!=="cancelled"&&(x.date||"")>=todayKey());set("dashActive",active.length);set("dashCandidates",pending.length);set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");set("dashAvailability",future.length);const birthdays=active.map(x=>({name:x.fullName||"Freelancer",birthday:birthdayLabel(x)})).filter(x=>/^\d{2}\/\d{2}$/.test(x.birthday)).map(x=>({...x,sort:x.birthday.slice(3)+x.birthday.slice(0,2)})).sort((a,b)=>a.sort.localeCompare(b.sort));const now=new Date(),today=String(now.getDate()).padStart(2,"0")+"/"+String(now.getMonth()+1).padStart(2,"0");const todayKeySort=today.slice(3)+today.slice(0,2);const upcoming=[...birthdays.filter(x=>x.sort>=todayKeySort),...birthdays.filter(x=>x.sort<todayKeySort)].slice(0,5);const birthEl=document.getElementById("dashBirthdays");if(birthEl)birthEl.innerHTML=upcoming.length?upcoming.map(x=>`<article class="agenda-row"><b>${escapeHtml(x.name)}</b><small>${x.birthday}</small></article>`).join(""):'<p class="muted">Nenhum aniversário cadastrado nos próximos registros.</p>';const pendingEl=document.getElementById("dashPending");if(pendingEl)pendingEl.innerHTML=`<p>${feedback.size} manifestação(ões) da equipe aguardando consulta.</p><p>${pending.length} candidato(s) em processo de captação.</p><button class="btn btn-outline" type="button" data-view="feedback">Abrir manifestações</button>`;}catch(error){console.error("Falha no painel:",error);["dashActive","dashCandidates","dashGoal","dashAvailability"].forEach(id=>set(id,"—"));const el=document.getElementById("dashPending");if(el)el.innerHTML='<p class="form-error">Não foi possível carregar todos os indicadores. Confira as permissões do Firestore.</p>';}}
-
+// Visão geral = rotina do dia: quem está trabalhando, escala de hoje, cadastros para aprovar,
+// e o fechamento da noite (taxa + pagar) na mesma tela.
+function nightLabel(day){const d=new Date(day+"T12:00:00");const w=d.toLocaleDateString("pt-BR",{weekday:"long"});return w.charAt(0).toUpperCase()+w.slice(1)+", "+d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"});}
+function dashboardTemplate(){
+ const night=workDayKeyAt();
+ return `<div class="welcome-row"><div><div class="eyebrow">ROTINA DO DIA</div><h1>Hoje</h1><p class="muted">Noite de ${escapeHtml(nightLabel(night))}${night!==todayKey()?" (até as 6h vale a noite anterior)":""}.</p></div><div><button class="btn btn-outline" id="refreshDashboard" type="button">Atualizar</button></div></div>
+ <div class="stats-grid today-grid">
+  <article class="stat-card"><div class="stat-top"><span>Trabalhando agora</span><span>◷</span></div><strong id="dashWorking">—</strong><small id="dashWorkingNames">&nbsp;</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Escala da noite</span><span>▦</span></div><strong id="dashShifts">—</strong><small id="dashShiftsDetail">&nbsp;</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Cadastros para aprovar</span><span>♙</span></div><strong id="dashPendingCount">—</strong><small>Aprove aqui embaixo</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Meta do mês</span><span>◎</span></div><strong id="dashGoal">—</strong><small>Percentual atingido</small></article>
+ </div>
+ <div id="dashApprovals"></div>
+ <div class="dash-step"><span class="dash-step-n">1</span><div><b>Lançar a taxa de serviço da noite</b><small>Confira quem trabalhou e se alguém esqueceu de marcar a saída.</small></div></div>
+ <div id="dashService"></div>
+ <div class="dash-step"><span class="dash-step-n">2</span><div><b>Pagar</b><small>Copie o PIX, faça a transferência no banco e marque como pago.</small></div></div>
+ <div id="dashPay"></div>
+ <details class="panel dash-more"><summary>Mais: aniversários, mensagens da equipe e backup</summary>
+  <div class="dashboard-grid"><article><div class="eyebrow">PRÓXIMOS ANIVERSÁRIOS</div><div id="dashBirthdays"><p class="muted">Carregando...</p></div></article><article><div class="eyebrow">PENDÊNCIAS</div><div id="dashPending"><p class="muted">Carregando...</p></div></article></div>
+  <div class="dash-backup"><button class="btn btn-outline" id="saveBackupDrive" type="button" title="Salva uma cópia de todos os dados numa pasta do seu Google Drive">Salvar backup no Drive</button> <button class="btn btn-outline" id="exportBackup" type="button" title="Baixa uma cópia de todos os dados em um arquivo .json">Exportar dados (backup)</button><p class="muted" id="backupMessage" role="status"></p></div>
+ </details>`;
+}
+function bindDashboard(){
+ const content=document.getElementById("appContent");
+ content.innerHTML=dashboardTemplate();
+ const source=document.createElement("template");source.innerHTML=legacyPayrollMarkup();
+ const service=source.content.querySelector("#serviceForm")?.closest(".panel");
+ if(service){service.querySelector(".eyebrow")?.remove();service.querySelector("h2")?.remove();document.getElementById("dashService").append(service);}
+ document.getElementById("dashPay").append(payScreenTemplate());
+ document.getElementById("refreshDashboard").addEventListener("click",()=>{loadDashboard();loadServiceTeamForDate();loadPayScreen();});
+ document.getElementById("exportBackup").addEventListener("click",exportBackup);
+ document.getElementById("saveBackupDrive").addEventListener("click",saveBackupToDrive);
+ document.getElementById("dashApprovals").addEventListener("click",async event=>{const b=event.target.closest("[data-dash-approve]");if(!b)return;await approveEmployee(b.dataset.dashApprove,b);loadDashboard();});
+ bindServiceForm();bindPayScreen();loadDashboard();
+}
+async function loadDashboard(){
+ const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};
+ const night=workDayKeyAt();
+ try{
+  const [employees,openEntries,shifts,goal,feedback]=await Promise.all([
+   getDocs(collection(db,"employees")),
+   getDocs(query(collection(db,"time_entries"),where("exitAt","==",null))),
+   getDocs(query(collection(db,"shifts"),where("date","==",night))),
+   getDoc(doc(db,"goal_public",currentMonthKey())),
+   getDocs(query(collection(db,"employee_feedback"),where("status","==","open")))
+  ]);
+  const people=employees.docs.map(d=>({id:d.id,...d.data()}));
+  people.forEach(p=>employeeCache.set(p.id,p));
+  const names=Object.fromEntries(people.map(p=>[p.id,p.fullName||"Freelancer"]));
+  const working=openEntries.docs.map(d=>d.data()).filter(e=>e.entryAt&&!e.exitAt);
+  set("dashWorking",working.length);
+  set("dashWorkingNames",working.length?working.map(e=>(e.employeeName||names[e.employeeId]||"Freelancer").split(/\s+/)[0]+" "+clockTimeLabel(e.entryAt)).join(" • "):"Ninguém com ponto aberto");
+  const night_shifts=shifts.docs.map(d=>d.data()).filter(s=>s.status!=="cancelled");
+  const confirmed=night_shifts.filter(s=>s.responseStatus==="confirmed").length,declined=night_shifts.filter(s=>s.responseStatus==="declined").length,pendingResp=night_shifts.length-confirmed-declined;
+  set("dashShifts",night_shifts.length);
+  set("dashShiftsDetail",night_shifts.length?[confirmed+" confirmado(s)",pendingResp?pendingResp+" sem resposta":"",declined?declined+" não vai(ão)":""].filter(Boolean).join(" • "):"Ninguém escalado");
+  set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");
+  const pending=people.filter(p=>p.status==="pending").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||"","pt-BR"));
+  set("dashPendingCount",pending.length);
+  const approvals=document.getElementById("dashApprovals");
+  if(approvals)approvals.innerHTML=pending.length?`<div class="panel dash-approvals"><div class="eyebrow">CADASTROS PARA APROVAR</div>${pending.map(p=>`<div class="dash-approve-row"><div><b>${escapeHtml(p.fullName||"Sem nome")}</b><small>${escapeHtml([p.phone,p.email].filter(Boolean).join(" • "))}</small></div><button class="btn btn-dark btn-small" type="button" data-dash-approve="${escapeHtml(p.id)}">Aprovar</button></div>`).join("")}<small class="muted">Ao aprovar, o app pede o valor da hora. Para recusar ou editar, use Equipe.</small></div>`:"";
+  const active=people.filter(x=>x.status==="active");
+  const birthdays=active.map(x=>({name:x.fullName||"Freelancer",birthday:birthdayLabel(x)})).filter(x=>/^\d{2}\/\d{2}$/.test(x.birthday)).map(x=>({...x,sort:x.birthday.slice(3)+x.birthday.slice(0,2)})).sort((a,b)=>a.sort.localeCompare(b.sort));
+  const today=todayKey(),todaySort=today.slice(5,7)+today.slice(8,10);
+  const upcoming=[...birthdays.filter(x=>x.sort>=todaySort),...birthdays.filter(x=>x.sort<todaySort)].slice(0,5);
+  const birthEl=document.getElementById("dashBirthdays");
+  if(birthEl)birthEl.innerHTML=upcoming.length?upcoming.map(x=>`<article class="agenda-row"><b>${escapeHtml(x.name)}</b><small>${x.birthday}</small></article>`).join(""):'<p class="muted">Nenhum aniversário cadastrado.</p>';
+  const pendingEl=document.getElementById("dashPending");
+  if(pendingEl)pendingEl.innerHTML=`<p>${feedback.size} mensagem(ns) da equipe para ler.</p><button class="btn btn-outline" type="button" data-view="feedback">Abrir mensagens</button>`;
+ }catch(error){
+  console.error("Falha no painel:",error);
+  ["dashWorking","dashShifts","dashPendingCount","dashGoal"].forEach(id=>set(id,"—"));
+ }
+}
 function currentMonthKey(){
   const now=new Date();
   return now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
@@ -2188,7 +2258,7 @@ async function saveServiceNight(event){
  if(!date||!Number.isFinite(amount)||amount<=0||!workers.length){error.textContent="Informe a data, um valor maior que zero e confirme quem trabalhou no ponto do dia.";return;}
  const correcting=Boolean(serviceNightExisting&&serviceNightExisting.date===date);
  if(serviceOpenShifts.length&&!confirm("Atenção: "+serviceOpenShifts.map(x=>x.name).join(", ")+(serviceOpenShifts.length===1?" está":" estão")+" com a saída em aberto e vai ficar FORA do rateio.\n\nO melhor é registrar a saída antes. Salvar mesmo assim?"))return;
- if(!confirm(correcting?"Corrigir a taxa desta data? A versão anterior fica guardada no histórico.":"Salvar o fechamento desta noite? Enquanto ninguém receber, ainda dá para corrigir."))return;
+ if(correcting&&!confirm("Corrigir a taxa desta data? A versão anterior fica guardada no histórico."))return;
  button.disabled=true;button.textContent="Salvando...";
  try{
   if((await getDoc(doc(db,"payroll_closures",date.slice(0,7)))).exists())throw new Error("Esta competência já foi fechada. O snapshot histórico foi preservado.");
@@ -2211,6 +2281,7 @@ async function saveServiceNight(event){
    await batch.commit();
   }
   document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";updateServicePreview();await loadServiceHistory();
+  if(document.getElementById("payList"))loadPayScreen();
  }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
  finally{button.disabled=false;await loadServiceTeamForDate();}
 }
@@ -2280,14 +2351,17 @@ function bindTimeClockPage(){
  loadClockEntryEmployees();loadTimeClockAdmin();
 }
 function bindPaymentsPage(){
- bindPayScreen();
+ bindPayScreen();bindServiceForm();
+ document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
+ loadServiceHistory();loadPayrollRates();
+}
+function bindServiceForm(){
  document.getElementById("serviceDate").value=workDayKeyAt();
  document.getElementById("serviceDate").addEventListener("change",()=>{document.getElementById("serviceAmount").value="";loadServiceTeamForDate();});
  document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
  document.getElementById("serviceOpenWarning").addEventListener("click",event=>{const b=event.target.closest("[data-fix-open-exit]");if(b)openExitFix(b.dataset.fixOpenExit,b.dataset.fixDate);});
  document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
- document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
- loadServiceTeamForDate();loadServiceHistory();loadPayrollRates();
+ loadServiceTeamForDate();
 }
 
 function feedbackTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">ESCUTA DA EQUIPE</div><h1>Sugestões e reclamações</h1><p class="muted">Mensagens enviadas pelos colaboradores, visíveis somente à administração.</p></div><button class="btn btn-outline" id="refreshFeedback" type="button">Atualizar</button></div><div class="panel"><div id="feedbackList"><p class="muted">Carregando manifestações...</p></div></div>`;}
@@ -2553,7 +2627,7 @@ function navigate(view){
  document.getElementById("breadcrumbCurrent").textContent=viewNames[view];
  document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
  closeMenu();window.scrollTo({top:0,behavior:"smooth"});
- if(view==="dashboard"){content.innerHTML=dashboardTemplate();document.getElementById("refreshDashboard").addEventListener("click",loadDashboard);document.getElementById("exportBackup").addEventListener("click",exportBackup);document.getElementById("saveBackupDrive").addEventListener("click",saveBackupToDrive);loadDashboard();
+ if(view==="dashboard"){bindDashboard();
  }else if(view==="employees"){
   content.innerHTML=employeesTemplate();
   document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);
