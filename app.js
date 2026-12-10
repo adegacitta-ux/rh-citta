@@ -179,6 +179,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   const initials=(name.split(/\s+/).filter(Boolean).slice(0,2).map(p=>p[0]).join("")||"C").toUpperCase();
   shell.innerHTML=`
     <main class="emp-app">
+      <div class="emp-watermark" aria-hidden="true">${Array.from({length:60},()=>`<span>${escapeHtml(name||firstName)} · ${escapeHtml(clockShortDateLabel(new Date()))}</span>`).join("")}</div>
       <header class="emp-top">
         <details class="emp-account">
           <summary><span class="emp-avatar" aria-hidden="true">${escapeHtml(initials)}</span><span class="emp-hello"><small>CITTÀ</small><b>Olá, ${escapeHtml(firstName)}</b></span></summary>
@@ -296,17 +297,31 @@ function fetchEmployeeRecentEntries(employeeId){
 function employeeMonthMinutes(entries,month=currentMonthKey()){
  return entries.filter(e=>e.exitAt&&clockEntryDayKey(e.entryAt).startsWith(month)).reduce((sum,e)=>sum+(clockDurationMinutes(e.entryAt,e.exitAt)||0),0);
 }
+// Valores em R$ do colaborador ficam ocultos (R$ ••••) até ele tocar para ver,
+// e voltam a se esconder sozinhos depois de 30 s. Evita print com valores à mostra.
+function empMoney(value){return `<span class="emp-money" data-emp-money>${money(value)}</span>`;}
+let empMoneyTimer=null;
+function setEmployeeMoneyVisible(visible){
+ const wrap=document.getElementById("employeeEarnings");if(!wrap)return;
+ wrap.classList.toggle("money-hidden",!visible);
+ const btn=document.getElementById("toggleEmpMoney");if(btn){btn.textContent=visible?"🙈 Esconder valores":"👁 Mostrar valores";btn.setAttribute("aria-pressed",String(visible));}
+ clearTimeout(empMoneyTimer);if(visible)empMoneyTimer=setTimeout(()=>setEmployeeMoneyVisible(false),30000);
+}
+function bindEmployeeMoneyToggle(){
+ const wrap=document.getElementById("employeeEarnings");if(!wrap||wrap.dataset.moneyBound)return;wrap.dataset.moneyBound="1";
+ wrap.addEventListener("click",event=>{if(event.target.closest("#toggleEmpMoney")||(event.target.closest("[data-emp-money]")&&wrap.classList.contains("money-hidden"))){event.preventDefault();setEmployeeMoneyVisible(wrap.classList.contains("money-hidden"));}});
+}
 function employeeEarningsDayRow(day){
  const shown=day.paid&&day.paidSnapshot?day.paidSnapshot:day;
  const parts=[];
- if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+money(shown.hourlyRate):""));
- if(shown.serviceAmount>0)parts.push("taxa "+money(shown.serviceAmount));
+ if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+empMoney(shown.hourlyRate):""));
+ if(shown.serviceAmount>0)parts.push("taxa "+empMoney(shown.serviceAmount));
  let note="";
  if(day.problems.includes("open-shift"))note="Saída em aberto";
  else if(day.problems.includes("missing-rate"))note="Valor da hora a definir";
  else if(!day.paid&&day.serviceMissing)note="Taxa ainda não lançada";
  const working=day.openShifts>0&&!shown.minutes;
- return `<li class="emp-earn-row"><div><b>${clockShortDateLabel(new Date(day.date+"T12:00:00"))}</b>${working?"":`<small>${escapeHtml(parts.join(" + ")||"—")}</small>`}${note?`<small class="emp-earn-note">${working?"Turno em andamento":note}</small>`:""}</div><strong>${working?"…":money(shown.totalAmount)}</strong></li>`;
+ return `<li class="emp-earn-row"><div><b>${clockShortDateLabel(new Date(day.date+"T12:00:00"))}</b>${working?"":`<small>${parts.join(" + ")||"—"}</small>`}${note?`<small class="emp-earn-note">${working?"Turno em andamento":note}</small>`:""}</div><strong>${working?"…":empMoney(shown.totalAmount)}</strong></li>`;
 }
 async function loadEmployeeEarnings(profile,employeeId){
  const target=document.getElementById("employeeEarnings");if(!target)return;
@@ -335,15 +350,17 @@ async function loadEmployeeEarnings(profile,employeeId){
   const dueTotal=due.reduce((s,d)=>s+d.totalAmount,0),dueMinutes=due.reduce((s,d)=>s+d.minutes,0);
   const paidTotal=paidMonth.reduce((s,d)=>s+(d.paidSnapshot?.totalAmount??d.totalAmount),0);
   const partial=paymentsResult.status!=="fulfilled"||sharesResult.status!=="fulfilled";
+  target.classList.add("money-hidden");bindEmployeeMoneyToggle();
   target.innerHTML=`
+   <div class="emp-money-bar"><button class="emp-money-toggle" id="toggleEmpMoney" type="button" aria-pressed="false">👁 Mostrar valores</button></div>
    <div class="emp-earn-hero">
     <small>A receber</small>
-    <strong>${money(dueTotal)}</strong>
+    <strong>${empMoney(dueTotal)}</strong>
     <span>${dueDays?dueDays+(dueDays===1?" dia":" dias")+" · "+clockFormatMinutes(dueMinutes):due.length?"Turno em andamento":"Tudo pago 👍"}</span>
    </div>
    ${partial?'<p class="emp-earn-warning">Pagamentos e taxa ainda não aparecem aqui. Avise o RH.</p>':""}
    ${due.length?`<div class="emp-card"><h3>Dias em aberto</h3><ul class="emp-earn-list">${due.map(employeeEarningsDayRow).join("")}</ul></div>`:""}
-   <details class="emp-card emp-collapse"><summary><span>Recebido em ${new Intl.DateTimeFormat("pt-BR",{month:"long"}).format(new Date())}</span><b>${money(paidTotal)}</b></summary>
+   <details class="emp-card emp-collapse"><summary><span>Recebido em ${new Intl.DateTimeFormat("pt-BR",{month:"long"}).format(new Date())}</span><b>${empMoney(paidTotal)}</b></summary>
     ${paidMonth.length?`<ul class="emp-earn-list">${paidMonth.map(employeeEarningsDayRow).join("")}</ul>`:'<p class="muted">Nenhum pagamento neste mês.</p>'}
    </details>`;
  }catch(error){
