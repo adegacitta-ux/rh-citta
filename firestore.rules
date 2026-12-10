@@ -257,7 +257,7 @@ service cloud.firestore {
           'privacyAccepted', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.keys().hasOnly([
-          'name', 'phone', 'email', 'role', 'roles', 'experience', 'availability', 'referralName',
+          'name', 'phone', 'email', 'role', 'roles', 'hasExperience', 'ownTransport', 'experience', 'availability', 'referralName',
           'contactDate', 'stage', 'notes', 'source',
           'privacyAccepted', 'createdAt', 'updatedAt'
         ])
@@ -274,6 +274,8 @@ service cloud.firestore {
         && request.resource.data.role is string
         && request.resource.data.role.size() >= 2
         && request.resource.data.role.size() <= 80
+        && (!('hasExperience' in request.resource.data) || request.resource.data.hasExperience in ['sim', 'nao'])
+        && (!('ownTransport' in request.resource.data) || request.resource.data.ownTransport in ['sim', 'nao'])
         && request.resource.data.experience is string
         && request.resource.data.experience.size() <= 300
         && request.resource.data.availability is string
