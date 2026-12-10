@@ -1414,6 +1414,20 @@ async function saveForgottenClockEntry(event){
  }catch(error){console.error(error);errorEl.textContent="Não foi possível registrar o turno. Verifique as permissões do Firestore.";}
  finally{button.disabled=false;}
 }
+// Travas comuns às correções de ponto: não altera ponto importado, de competência fechada ou já pago.
+async function assertClockEntryEditable(entry,workDates){
+ const employeeId=entry.employeeId||entry.uid||"";
+ const linkedPayroll=await getDocs(query(collection(db,"payroll_entries"),where("sourceTimeEntryId","==",entry.id)));
+ if(!linkedPayroll.empty)throw new Error("Este ponto já foi importado para conferência da folha. O registro de origem foi preservado.");
+ for(const workDate of [...new Set(workDates.filter(Boolean))]){
+  const [closureSnap,dayPaymentSnap]=await Promise.all([
+   getDoc(doc(db,"payroll_closures",workDate.slice(0,7))),
+   employeeId?getDoc(doc(db,"daily_payments",clockDayPaymentId(workDate,employeeId))):Promise.resolve(null)
+  ]);
+  if(closureSnap.exists())throw new Error("A competência deste ponto já foi fechada. O snapshot histórico foi preservado.");
+  if(dayPaymentSnap?.exists()&&dayPaymentSnap.data().status==="paid")throw new Error("A diária de "+dateLabel(workDate)+" já foi marcada como paga. Desmarque o pagamento antes de corrigir.");
+ }
+}
 async function saveAdjustedClockEntry(event){
  event.preventDefault();
  const errorEl=document.getElementById("adjustClockEntryError"),button=document.getElementById("saveAdjustedClock");
@@ -1421,15 +1435,23 @@ async function saveAdjustedClockEntry(event){
  const entryDate=saoPauloClockDate(date,time),entry=timeClockAdminRows.find(item=>item.id===entryId);
  if(!entry||!entryDate){errorEl.textContent="Informe uma data e um horário válidos.";return;}
  if(entryDate.getTime()>Date.now()){errorEl.textContent="O horário da entrada não pode estar no futuro.";return;}
- button.disabled=true;
- const patch={entryAt:Timestamp.fromDate(entryDate),updatedAt:serverTimestamp(),entryAdjusted:true,entryAdjustmentReason:reason,entryAdjustedBy:auth.currentUser.uid,entryAdjustedAt:serverTimestamp()};
- if(!entry.originalEntryAt)patch.originalEntryAt=entry.entryAt;
+ const exitDate=entry.exitAt?.toDate?.();
+ if(exitDate){
+  const validation=validateClockExit(entryDate,exitDate,new Date(Math.max(Date.now(),exitDate.getTime())));
+  if(!validation.valid){errorEl.textContent=validation.reason==="exit-before-entry"?"A entrada precisa ser antes da saída ("+clockDateLabel(exitDate)+" "+clockTimeLabel(exitDate)+"). Se a saída está errada, corrija a saída primeiro.":validation.reason==="shift-too-long"?"Com essa entrada o turno passaria de 16 horas; confira a data e o horário.":"Não foi possível validar as datas do turno.";return;}
+ }else if(Date.now()-entryDate.getTime()>16*3600000){errorEl.textContent="Com essa entrada o turno em aberto passaria de 16 horas. Confira a data ou registre a saída.";return;}
+ button.disabled=true;button.textContent="Verificando...";
  try{
+  await assertClockEntryEditable(entry,[clockEntryDayKey(entry.entryAt),date]);
+  const history=Array.isArray(entry.entryAdjustmentHistory)?[...entry.entryAdjustmentHistory]:[];
+  history.push({previousEntryAt:entry.entryAt?.toDate?.().toISOString()||null,correctedEntryAt:entryDate.toISOString(),reason,adjustedBy:auth.currentUser.uid,adjustedAt:new Date().toISOString()});
+  const patch={entryAt:Timestamp.fromDate(entryDate),updatedAt:serverTimestamp(),entryAdjusted:true,entryAdjustmentReason:reason,entryAdjustedBy:auth.currentUser.uid,entryAdjustedAt:serverTimestamp(),entryAdjustmentHistory:history};
+  if(!entry.originalEntryAt)patch.originalEntryAt=entry.entryAt;
   await updateDoc(doc(db,"time_entries",entryId),patch);
-  errorEl.textContent="Horário corrigido.";
+  errorEl.textContent="Horário corrigido. O horário anterior ficou no histórico.";
   document.getElementById("adjustClockEntryForm").hidden=true;
- }catch(error){console.error(error);errorEl.textContent="Não foi possível corrigir o horário. Verifique as permissões do Firestore.";}
- finally{button.disabled=false;}
+ }catch(error){console.error(error);errorEl.textContent=error.message||"Não foi possível corrigir o horário. Verifique as permissões do Firestore.";}
+ finally{button.disabled=false;button.textContent="Salvar ajuste";}
 }
 async function saveAdjustedClockExit(event){
  event.preventDefault();
@@ -1444,14 +1466,7 @@ async function saveAdjustedClockExit(event){
  }
  button.disabled=true;button.textContent="Verificando...";
  try{
-  const workDate=clockEntryDayKey(entry.entryAt),linkedPayroll=await getDocs(query(collection(db,"payroll_entries"),where("sourceTimeEntryId","==",entryId)));
-  if(!linkedPayroll.empty)throw new Error("Este ponto já foi importado para conferência da folha. O registro de origem foi preservado.");
-  const [closureSnap,dayPaymentSnap]=await Promise.all([
-   getDoc(doc(db,"payroll_closures",workDate.slice(0,7))),
-   getDoc(doc(db,"daily_payments",clockDayPaymentId(workDate,entry.employeeId||entry.uid)))
-  ]);
-  if(closureSnap.exists())throw new Error("A competência deste ponto já foi fechada. O snapshot histórico foi preservado.");
-  if(dayPaymentSnap.exists()&&dayPaymentSnap.data().status==="paid")throw new Error("A diária deste ponto já foi marcada como paga. O registro foi preservado.");
+  await assertClockEntryEditable(entry,[clockEntryDayKey(entry.entryAt)]);
   const history=Array.isArray(entry.exitAdjustmentHistory)?[...entry.exitAdjustmentHistory]:[];
   history.push({previousExitAt:entry.exitAt?.toDate?.().toISOString()||null,correctedExitAt:exitDate.toISOString(),reason,adjustedBy:auth.currentUser.uid});
   const patch={exitAt:Timestamp.fromDate(exitDate),updatedAt:serverTimestamp(),exitAdjusted:true,exitAdjustmentReason:reason,exitAdjustedBy:auth.currentUser.uid,exitAdjustedAt:serverTimestamp(),exitAdjustmentHistory:history};
