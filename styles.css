@@ -482,9 +482,9 @@ body{background:var(--paper);color:var(--ink)}
 .pay-period{display:flex;gap:10px;margin:6px 0}.pay-period label{flex:1;display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--muted)}
 .pay-period input{width:100%;border:1px solid #dedbd2;border-radius:6px;padding:9px;font:13px "DM Sans",Arial,sans-serif;color:var(--ink);background:#fff}
 .pay-show-paid{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-top:4px}
-.pay-summary{display:grid;grid-template-columns:2fr 1fr;gap:10px;margin:14px 0 8px}
+.pay-summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 8px}
 .pay-summary>div{border-radius:12px;padding:14px 16px;background:#f7f6f2;border:1px solid var(--line)}
-.pay-summary .pay-summary-main{background:var(--brand-purple);border-color:var(--brand-purple);color:#fff}
+.pay-summary .pay-summary-main{grid-column:1/-1;background:var(--brand-purple);border-color:var(--brand-purple);color:#fff}
 .pay-summary span,.pay-summary small{display:block;font-size:11px;opacity:.85}.pay-summary b{display:block;font-size:28px;margin:4px 0 2px;letter-spacing:-.5px}
 .pay-summary-paid{color:var(--muted)}.pay-summary .pay-summary-paid b{font-size:17px;color:var(--ink)}
 .pay-list{display:grid;gap:12px;margin-top:8px}
@@ -497,6 +497,8 @@ body{background:var(--paper);color:var(--ink)}
 .pay-card-total{text-align:right;flex-shrink:0}.pay-card-total strong{display:block;font-size:24px;letter-spacing:-.5px}.pay-card-total small{display:block;font-size:10px;color:var(--muted)}
 .pay-parts{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
 .pay-parts span{font-size:13px;font-weight:600;background:#f7f6f2;border-radius:8px;padding:6px 10px}.pay-parts small{display:block;font-size:10px;font-weight:400;color:var(--muted)}
+.pay-worked{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin:12px 0 0;padding:8px 10px;border-radius:8px;background:#efeafb;font-size:12px;color:var(--brand-purple-dark)}.pay-worked b{font-size:14px;white-space:nowrap}
+.pay-paid-section{margin-top:6px}.pay-paid-section>summary{cursor:pointer;list-style:none;padding:12px 14px;border-radius:12px;background:#f6faf4;border:1px solid #dce8d7;color:#53724e;font-weight:700;font-size:13px}.pay-paid-section>summary::-webkit-details-marker{display:none}.pay-paid-section[open]>summary{margin-bottom:10px}
 .pay-warn{margin:10px 0 0;font-size:12px;color:#9a6a1f}
 .pay-actions{display:flex;gap:8px;margin-top:12px;align-items:center}
 .pay-actions .pay-all{flex:1;margin:0;padding:13px;font-size:14px}

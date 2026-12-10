@@ -1916,7 +1916,7 @@ function legacyPayrollMarkup(){
 // Ao marcar como pago, o valor do dia fica gravado em daily_payments.
 function payScreenTemplate(){
  const panel=document.createElement("div");panel.className="panel pay-screen";
- panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período"><button class="btn btn-outline" type="button" data-pay-range="week">7 dias</button><button class="btn btn-outline" type="button" data-pay-range="month">Este mês</button><button class="btn btn-outline" type="button" data-pay-range="last">Mês passado</button></div><details class="pay-more"><summary>Outro período e opções</summary><div class="pay-period"><label>De<input id="payFrom" type="date"></label><label>Até<input id="payTo" type="date"></label></div><label class="pay-show-paid"><input id="payShowPaid" type="checkbox"> Mostrar também quem já está pago</label></details></div><div id="paySummary" class="pay-summary" aria-live="polite"></div><div id="payBonus"></div><p class="form-error" id="payMessage" role="status"></p><div id="payList" class="pay-list"><p class="muted">Carregando...</p></div>`;
+ panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período"><button class="btn btn-outline" type="button" data-pay-range="week">7 dias</button><button class="btn btn-outline" type="button" data-pay-range="month">Este mês</button><button class="btn btn-outline" type="button" data-pay-range="last">Mês passado</button></div><details class="pay-more"><summary>Outro período e opções</summary><div class="pay-period"><label>De<input id="payFrom" type="date"></label><label>Até<input id="payTo" type="date"></label></div><label class="pay-show-paid"><input id="payShowPaid" type="checkbox"> Mostrar dias já pagos dentro de cada pessoa</label></details></div><div id="paySummary" class="pay-summary" aria-live="polite"></div><div id="payBonus"></div><p class="form-error" id="payMessage" role="status"></p><div id="payList" class="pay-list"><p class="muted">Carregando...</p></div>`;
  return panel;
 }
 function setPayRange(kind){
@@ -1976,26 +1976,28 @@ function payInitials(name){return String(name||"?").trim().split(/\s+/).slice(0,
 function payCard(p,showPaid){
  const visible=p.days.filter(d=>showPaid||!d.paid);
  const parts=[];
- if(p.dueHourAmount>0)parts.push(`<span><small>Horas</small>${money(p.dueHourAmount)}</span>`);
+ if(p.dueHourAmount>0)parts.push(`<span><small>Horas a pagar (${clockFormatMinutes(p.dueMinutes)})</small>${money(p.dueHourAmount)}</span>`);
  if(p.dueServiceAmount>0)parts.push(`<span><small>Taxa</small>${money(p.dueServiceAmount)}</span>`);
  if(p.bonusDue>0)parts.push(`<span><small>Bônus</small>${money(p.bonusDue)}</span>`);
- const meta=[p.dueMinutes?clockFormatMinutes(p.dueMinutes):"",p.dueDays?p.dueDays+(p.dueDays===1?" dia":" dias"):""].filter(Boolean).join(" • ");
+ const meta=[p.dueDays?p.dueDays+(p.dueDays===1?" dia a pagar":" dias a pagar"):"",p.paidTotal?"já recebeu "+money(p.paidTotal):""].filter(Boolean).join(" • ");
+ const worked=p.workedMinutes?`<p class="pay-worked"><span>Horas trabalhadas no período</span><b>${clockFormatMinutes(p.workedMinutes)}${p.workedHourAmount?" = "+money(p.workedHourAmount):""}</b></p>`:"";
  const warn=p.problemDays?`<p class="pay-warn">⚠ ${p.problemDays===1?"1 dia com pendência fica de fora":p.problemDays+" dias com pendência ficam de fora"} (veja os dias)</p>`:"";
  const pix=p.pixKey?`<button class="btn btn-outline pay-pix-btn" type="button" data-copy-pix="${escapeHtml(p.pixKey)}" title="${escapeHtml(p.pixKey)}">Copiar PIX</button>`:'<span class="pay-nopix">Sem PIX</span>';
- const pay=p.payable?`<button class="btn btn-dark pay-all" type="button" data-pay-person="${escapeHtml(p.employeeId)}">Pagar ${money(p.payableTotal)}</button>`:(p.dueTotal>0?"":'<span class="pay-done">✓ Tudo pago</span>');
+ const pay=p.payable?`<button class="btn btn-dark pay-all" type="button" data-pay-person="${escapeHtml(p.employeeId)}">✓ Marcar pago • ${money(p.payableTotal)}</button>`:(p.dueTotal>0?"":`<span class="pay-done">✓ Pago${p.paidTotal?" • "+money(p.paidTotal):""}</span>`);
  const detailCount=visible.length+(p.bonus&&(showPaid||!p.bonus.paid)?1:0);
- return `<article class="pay-card ${p.dueTotal>0?"":"is-done"}"><header class="pay-card-head"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(p.name))}</span><div class="pay-who"><b>${escapeHtml(p.name)}</b><small>${meta||(p.paidTotal?"Já recebeu "+money(p.paidTotal):"")}</small></div><div class="pay-card-total"><strong>${money(p.dueTotal)}</strong><small>a pagar</small></div></header>${parts.length?`<div class="pay-parts">${parts.join("")}</div>`:""}${warn}<div class="pay-actions">${pix}${pay}</div>${detailCount?`<details class="pay-details"><summary>Ver dias (${detailCount})</summary><ul class="pay-days">${visible.map(payDayLine).join("")}${p.bonus&&(showPaid||!p.bonus.paid)?payBonusLine(p):""}</ul></details>`:""}</article>`;
+ return `<article class="pay-card ${p.dueTotal>0?"":"is-done"}"><header class="pay-card-head"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(p.name))}</span><div class="pay-who"><b>${escapeHtml(p.name)}</b><small>${meta}</small></div><div class="pay-card-total"><strong>${money(p.dueTotal)}</strong><small>a pagar</small></div></header>${worked}${parts.length?`<div class="pay-parts">${parts.join("")}</div>`:""}${warn}<div class="pay-actions">${pix}${pay}</div>${detailCount?`<details class="pay-details"><summary>Ver dias (${detailCount})</summary><ul class="pay-days">${visible.map(payDayLine).join("")}${p.bonus&&(showPaid||!p.bonus.paid)?payBonusLine(p):""}</ul></details>`:""}</article>`;
 }
 let payPeople=[];
 function renderPayScreen(){
  const list=document.getElementById("payList"),summary=document.getElementById("paySummary");if(!list)return;
  const showPaid=document.getElementById("payShowPaid")?.checked;
  payPeople=buildPayPeople(payScreenRows,goalBonusState);
- const owing=payPeople.filter(p=>p.dueTotal>0),due=owing.reduce((s,p)=>s+p.dueTotal,0),paid=payPeople.reduce((s,p)=>s+p.paidTotal,0);
- if(summary)summary.innerHTML=`<div class="pay-summary-main"><span>Total a pagar</span><b>${money(due)}</b><small>${owing.length?owing.length+(owing.length===1?" pessoa":" pessoas"):"Ninguém para pagar"}</small></div><div class="pay-summary-paid"><span>Já pago no período</span><b>${money(paid)}</b></div>`;
+ const owing=payPeople.filter(p=>p.dueTotal>0),due=owing.reduce((s,p)=>s+p.dueTotal,0),paid=payPeople.reduce((s,p)=>s+p.paidTotal,0),workedMin=payPeople.reduce((s,p)=>s+p.workedMinutes,0),workedAmount=payPeople.reduce((s,p)=>s+p.workedHourAmount,0);
+ if(summary)summary.innerHTML=`<div class="pay-summary-main"><span>Total a pagar</span><b>${money(due)}</b><small>${owing.length?owing.length+(owing.length===1?" pessoa":" pessoas"):"Ninguém para pagar"}</small></div><div class="pay-summary-paid"><span>Horas trabalhadas</span><b>${clockFormatMinutes(workedMin)}</b><small>= ${money(workedAmount)}</small></div><div class="pay-summary-paid"><span>Já pago</span><b>${money(paid)}</b></div>`;
  renderGoalBonus();
- const shown=showPaid?payPeople:owing;
- list.innerHTML=shown.length?shown.map(p=>payCard(p,showPaid)).join(""):'<p class="pay-empty">'+(showPaid?"Nenhum turno neste período.":"✓ Nada a pagar neste período.")+'</p>';
+ const settled=payPeople.filter(p=>p.dueTotal<=0&&p.paidTotal>0);
+ const paidSection=settled.length?`<details class="pay-paid-section"><summary>✓ Já pagos no período (${settled.length}) • ${money(settled.reduce((s,p)=>s+p.paidTotal,0))}</summary><div class="pay-list">${settled.map(p=>payCard(p,true)).join("")}</div></details>`:"";
+ list.innerHTML=(owing.length?owing.map(p=>payCard(p,showPaid)).join(""):'<p class="pay-empty">✓ Nada a pagar neste período.</p>')+paidSection;
 }
 // Bônus da meta: entra no cartão de cada pessoa para o mês da data "Até".
 // Regra de quem recebe: "worked" = todos com ponto no mês; "six_months" = mesma regra de ver a meta.
@@ -2044,14 +2046,15 @@ async function handlePayClick(event){
  const pix=event.target.closest("[data-copy-pix]");
  if(pix){try{await navigator.clipboard.writeText(pix.dataset.copyPix);message.textContent="Chave PIX copiada: "+pix.dataset.copyPix;message.className="form-error is-success";}catch(e){message.textContent="Não foi possível copiar. PIX: "+pix.dataset.copyPix;message.className="form-error";}return;}
  const button=event.target.closest("[data-pay-day],[data-unpay],[data-pay-person],[data-unpay-bonus]");if(!button)return;
- const batch=writeBatch(db);let question="",paid=true,count=0;
+ const batch=writeBatch(db);let question="",paid=true,count=0,done="";
  if(button.dataset.payPerson){
   const p=payPeople.find(x=>x.employeeId===button.dataset.payPerson);if(!p)return;
   const days=p.days.filter(d=>d.payable);
   days.forEach(d=>{batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count++;});
   if(p.bonusDue>0&&goalBonusState){batch.set(doc(db,"goal_bonus_payments",goalBonusState.month+"_"+p.employeeId),payBonusDoc(goalBonusState.month,p.bonus,true),{merge:true});count++;}
   const what=[days.length?days.length+(days.length===1?" dia":" dias"):"",p.bonusDue>0?"bônus da meta":""].filter(Boolean).join(" + ");
-  question=`Pagar ${p.name}: ${money(p.payableTotal)}?\n(${what})${p.pixKey?"\nPIX: "+p.pixKey:""}`;
+  question=`Confirmar que você pagou ${p.name}: ${money(p.payableTotal)}?\n(${what})${p.pixKey?"\nPIX: "+p.pixKey:""}\n\nO valor sai do total a pagar.`;
+  done=`✓ Pagamento de ${p.name} registrado (${money(p.payableTotal)}). O valor saiu do total a pagar.`;
  }else if(button.dataset.payDay){
   const d=findPayDay(button.dataset.payDay);if(!d?.payable)return;
   batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count=1;question=`Pagar só ${dateLabel(d.date)} de ${d.name}: ${money(d.totalAmount)}?`;
@@ -2064,7 +2067,7 @@ async function handlePayClick(event){
  }
  if(!count||!confirm(question))return;
  button.disabled=true;message.textContent="";message.className="form-error";
- try{await batch.commit();await loadPayScreen();message.textContent=paid?"Pagamento registrado.":"Pagamento desfeito.";message.className="form-error is-success";}
+ try{await batch.commit();await loadPayScreen();message.textContent=done||(paid?"Pagamento registrado.":"Pagamento desfeito.");message.className="form-error is-success";}
  catch(error){console.error(error);message.textContent="Não foi possível salvar. Verifique a conexão.";button.disabled=false;}
 }
 function payrollTemplate(view){

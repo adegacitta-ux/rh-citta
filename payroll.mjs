@@ -245,8 +245,11 @@ export function buildPayPeople(people = [], bonus = null) {
   const byId = new Map();
   for (const p of people) {
     const due = p.days.filter((d) => !d.paid);
+    const shown = (d) => (d.paid && d.paidSnapshot ? d.paidSnapshot : d);
     byId.set(p.employeeId, {
       employeeId: p.employeeId, name: p.name, pixKey: p.pixKey || "", days: p.days,
+      workedMinutes: p.days.reduce((s, d) => s + (shown(d).minutes || 0), 0),
+      workedHourAmount: roundMoney(p.days.reduce((s, d) => s + (shown(d).hourAmount || 0), 0)),
       dueMinutes: due.reduce((s, d) => s + (d.minutes || 0), 0),
       dueHourAmount: roundMoney(due.reduce((s, d) => s + (d.hourAmount || 0), 0)),
       dueServiceAmount: roundMoney(due.reduce((s, d) => s + (d.serviceAmount || 0), 0)),
@@ -260,7 +263,7 @@ export function buildPayPeople(people = [], bonus = null) {
     for (const r of bonus.rows || []) {
       if (!(r.amount > 0) && !r.paid) continue;
       if (!byId.has(r.employeeId)) byId.set(r.employeeId, {
-        employeeId: r.employeeId, name: r.name, pixKey: r.pixKey || "", days: [],
+        employeeId: r.employeeId, name: r.name, pixKey: r.pixKey || "", days: [], workedMinutes: 0, workedHourAmount: 0,
         dueMinutes: 0, dueHourAmount: 0, dueServiceAmount: 0, dueDays: 0, dayDueTotal: 0,
         payableDays: 0, payableDayTotal: 0, problemDays: 0, paidTotal: 0, bonus: null,
       });
