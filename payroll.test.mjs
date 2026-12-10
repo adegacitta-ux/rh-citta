@@ -6,6 +6,8 @@ import {
   buildPayrollClosure,
   calculateHourlyAmount,
   getHourlyRateForDate,
+  addDaysToDateKey,
+  calculateShiftHours,
 } from "./payroll.mjs";
 
 test("calculates approved actual hours against the rate effective on the work date", () => {
@@ -58,4 +60,25 @@ test("rejects invalid and empty daily distributions", () => {
   assert.throws(() => buildDailyServiceShares(0, [{ uid: "a" }]), RangeError);
   assert.throws(() => buildDailyServiceShares(10, []), RangeError);
   assert.throws(() => calculateHourlyAmount(-1, 20), RangeError);
+});
+
+test("adds days to a date key across month and year boundaries", () => {
+  assert.equal(addDaysToDateKey("2026-12-31", 1), "2027-01-01");
+  assert.equal(addDaysToDateKey("2028-02-28", 1), "2028-02-29");
+  assert.equal(addDaysToDateKey("10/12/2026", 1), "");
+});
+
+test("calculates manual shift hours using an explicit exit date", () => {
+  assert.equal(calculateShiftHours("2026-12-09", "18:00", "2026-12-09", "23:30"), 5.5);
+  assert.equal(calculateShiftHours("2026-12-09", "18:00", "2026-12-10", "02:00"), 8);
+  assert.equal(calculateShiftHours("2026-12-31", "20:00", "2027-01-01", "03:15"), 7.25);
+});
+
+test("rejects manual shifts whose exit is not after the entry", () => {
+  // Saída antes da entrada no mesmo dia não vira mais "dia seguinte" automaticamente.
+  assert.equal(calculateShiftHours("2026-12-09", "18:00", "2026-12-09", "02:00"), 0);
+  assert.equal(calculateShiftHours("2026-12-09", "18:00", "2026-12-09", "18:00"), 0);
+  assert.equal(calculateShiftHours("2026-12-09", "18:00", "2026-12-08", "20:00"), 0);
+  assert.equal(calculateShiftHours("2026-12-09", "18:00", "2026-12-11", "01:00"), 0);
+  assert.equal(calculateShiftHours("2026-12-09", "", "2026-12-09", "20:00"), 0);
 });

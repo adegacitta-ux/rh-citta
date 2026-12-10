@@ -90,3 +90,26 @@ export function buildPayrollClosure(month, rows, sourceEntryIds, sourceNightIds)
     sourceNightIds: [...sourceNightIds],
   };
 }
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_KEY = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// Soma dias a uma data AAAA-MM-DD sem depender do fuso do navegador.
+export function addDaysToDateKey(dateKey, days) {
+  if (!DATE_KEY.test(dateKey || "")) return "";
+  const [y, m, d] = dateKey.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + Number(days))).toISOString().slice(0, 10);
+}
+
+// Duração de um turno lançado manualmente, com data de saída explícita.
+// A saída precisa ser no mesmo dia do turno ou no dia seguinte e depois da entrada.
+// Retorna as horas (sem arredondar) ou 0 quando os dados não formam um turno válido.
+export function calculateShiftHours(startDate, startTime, endDate, endTime) {
+  if (!DATE_KEY.test(startDate || "") || !DATE_KEY.test(endDate || "")) return 0;
+  if (!TIME_KEY.test(startTime || "") || !TIME_KEY.test(endTime || "")) return 0;
+  if (endDate !== startDate && endDate !== addDaysToDateKey(startDate, 1)) return 0;
+  const [sh, sm] = startTime.split(":").map(Number);
+  const [eh, em] = endTime.split(":").map(Number);
+  const minutes = (endDate === startDate ? 0 : 1440) + (eh * 60 + em) - (sh * 60 + sm);
+  return minutes > 0 ? minutes / 60 : 0;
+}
