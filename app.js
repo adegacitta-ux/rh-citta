@@ -2139,6 +2139,7 @@ let employeeCache=new Map();
 function closeEmployeeEditor(){document.getElementById("employeeEditModal")?.remove();}
 function openEmployeeEditor(employeeId){
  const p=employeeCache.get(employeeId);if(!p)return;
+ if(p.status==="inactive")getDoc(doc(db,"employee_private",employeeId)).then(snap=>{const reason=snap.exists()?snap.data().deactivationReason:"";const host=document.querySelector("#employeeEditModal .employee-modal");if(reason&&host&&!host.querySelector(".employee-private-note")){const note=document.createElement("p");note.className="muted employee-private-note";note.textContent="Motivo interno do desligamento (só o RH vê): "+reason;host.insertBefore(note,host.querySelector("form"));}}).catch(()=>{});
  closeEmployeeEditor();
  const linked=!!p.linkedUid;
  const modal=document.createElement("div");
@@ -2206,11 +2207,28 @@ async function migrateGoalEligibility(){
  }catch(error){console.error("RH Città - erro ao preparar acesso às metas:",error);alert("Não foi possível preparar os cadastros. Confira as permissões do Firestore e tente novamente.");}
  finally{button.disabled=false;button.textContent="Preparar acesso às metas";}
 }
+// Cadastros antigos guardavam o motivo do desligamento no próprio documento do colaborador,
+// que ele consegue ler. Move esses dados para employee_private (somente RH) uma única vez.
+const INTERNAL_EMPLOYEE_FIELDS=["deactivationReason"];
+async function moveInternalEmployeeFields(docs){
+ const legacy=docs.filter(d=>INTERNAL_EMPLOYEE_FIELDS.some(key=>Object.prototype.hasOwnProperty.call(d.data(),key)));
+ for(let i=0;i<legacy.length;i+=200){
+  const batch=writeBatch(db);
+  legacy.slice(i,i+200).forEach(d=>{
+   const data=d.data(),privateData={updatedAt:serverTimestamp()},cleanup={};
+   INTERNAL_EMPLOYEE_FIELDS.forEach(key=>{if(Object.prototype.hasOwnProperty.call(data,key)){privateData[key]=data[key];cleanup[key]=deleteField();}});
+   batch.set(doc(db,"employee_private",d.id),privateData,{merge:true});
+   batch.update(d.ref,cleanup);
+  });
+  await batch.commit();
+ }
+}
 async function loadEmployees(){
  const target=document.getElementById("employeeList");if(!target)return;target.innerHTML="<p class='muted'>Carregando cadastros...</p>";
  try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){employeeCache.clear();target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||((a.fullName||"").localeCompare(b.fullName||"","pt-BR")));
   employeeCache=new Map(rows.map(p=>[p.id,p]));
+  moveInternalEmployeeFields(snap.docs).catch(error=>console.warn("RH Città - não foi possível mover dados internos:",error));
   const filterValue=document.getElementById("employeeStatusFilter")?.value||"all";
   const visibleRows=filterValue==="all"?rows:rows.filter(p=>p.status===filterValue);
   if(!visibleRows.length){target.innerHTML="<p class='muted'>Nenhum cadastro nesta categoria.</p>";return;}
@@ -2241,7 +2259,11 @@ async function deactivateEmployee(employeeId,button){
    future.slice(i,i+450).forEach(d=>batch.update(d.ref,{status:"cancelled",cancelledAt:serverTimestamp(),cancelledBy:auth.currentUser.uid,cancellationReason:"Desligamento do colaborador",updatedAt:serverTimestamp()}));
    await batch.commit();
   }
-  await updateDoc(doc(db,"employees",employeeId),{status:"inactive",inactiveAt:serverTimestamp(),inactiveDate:today, deactivationReason:reason.trim().slice(0,300),deactivatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
+  // O motivo é interno: fica em employee_private (só o RH lê), não no cadastro que o freelancer consegue ler.
+  const batch=writeBatch(db);
+  batch.update(doc(db,"employees",employeeId),{status:"inactive",inactiveAt:serverTimestamp(),inactiveDate:today,deactivatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
+  batch.set(doc(db,"employee_private",employeeId),{deactivationReason:reason.trim().slice(0,300),deactivatedAt:serverTimestamp(),deactivatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()},{merge:true});
+  await batch.commit();
   await loadEmployees();
   alert("Colaborador inativado. O histórico foi mantido e "+future.length+" escala(s) futura(s) cancelada(s).\n\nAcesse a agenda e clique em \"Sincronizar agora\" para atualizar o Google Calendar.");
  }catch(error){
