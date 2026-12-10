@@ -14,7 +14,7 @@ import {
   GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, runTransaction, onSnapshot
+  collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, orderBy, limit, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const viewNames={dashboard:"Visão geral",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
@@ -37,6 +37,13 @@ function escapeHtml(value=""){
   return String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 }
 function todayKey(){const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));return values.year+"-"+values.month+"-"+values.day;}
+// Leituras por período (cota grátis do Firestore): limites de um dia em São Paulo.
+function saoPauloDayStart(dayKey){return new Date(dayKey+"T00:00:00-03:00");}
+function addDaysKey(dayKey,days){const [y,m,d]=dayKey.split("-").map(Number);return new Date(Date.UTC(y,m-1,d+days)).toISOString().slice(0,10);}
+// Marcações cuja entrada cai entre os dias "from" e "to" (inclusive).
+function clockEntriesRangeQuery(fromDay,toDay){
+ return query(collection(db,"time_entries"),where("entryAt",">=",Timestamp.fromDate(saoPauloDayStart(fromDay))),where("entryAt","<",Timestamp.fromDate(saoPauloDayStart(addDaysKey(toDay,1)))));
+}
 function setToday(){
   const el=document.getElementById("todayLabel");
   if(el)el.textContent=new Intl.DateTimeFormat("pt-BR",{weekday:"short",day:"2-digit",month:"short"}).format(new Date());
@@ -361,6 +368,26 @@ async function verifyClockRegistration(employeeId){
   renderClockVerifyButton(employeeId);
  }finally{clockVerifying=false;}
 }
+// Celular do freelancer: lê só a marcação em aberto e os últimos registros,
+// em vez de todo o histórico. Sem o índice composto (employeeId + entryAt),
+// cai na consulta antiga para não travar o ponto.
+const EMPLOYEE_CLOCK_HISTORY_LIMIT=10;
+let employeeClockIndexMissing=false;
+async function fetchEmployeeClockSnaps(employeeId,fromServer){
+ const run=fromServer?getDocsFromServer:getDocs;
+ const base=collection(db,"time_entries");
+ const openQuery=query(base,where("employeeId","==",employeeId),where("exitAt","==",null));
+ if(!employeeClockIndexMissing){
+  try{
+   return await Promise.all([run(openQuery),run(query(base,where("employeeId","==",employeeId),orderBy("entryAt","desc"),limit(EMPLOYEE_CLOCK_HISTORY_LIMIT)))]);
+  }catch(error){
+   if(error?.code!=="failed-precondition")throw error;
+   console.warn("RH Città - índice de ponto ainda não criado; usando consulta completa.",error);
+   employeeClockIndexMissing=true;
+  }
+ }
+ return [await run(query(base,where("employeeId","==",employeeId)))];
+}
 async function loadEmployeeClock(employeeId,options={}){
  const source=(options&&options.source)||"default";
  const silent=!!(options&&options.silent);
@@ -368,12 +395,11 @@ async function loadEmployeeClock(employeeId,options={}){
  const status=document.getElementById("employeeClockStatus"),actions=document.getElementById("employeeClockActions"),history=document.getElementById("employeeClockHistory");
  if(!status||!actions||!history)return {ok:false};
  try{
-  const snap=source==="server"
-   ?await withClockTimeout(getDocsFromServer(query(collection(db,"time_entries"),where("employeeId","==",employeeId))),CLOCK_RELOAD_TIMEOUT_MS,"Tempo esgotado ao consultar seu ponto.")
-   :await getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId)));
+  const snaps=await withClockTimeout(fetchEmployeeClockSnaps(employeeId,source==="server"),CLOCK_RELOAD_TIMEOUT_MS,"Tempo esgotado ao consultar seu ponto.");
   if(generation!==clockRenderGeneration)return {ok:false,stale:true};
-  if(source==="server"&&!clockIsServerFresh(snap))return {ok:false,inconclusive:true};
-  const entries=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.entryAt?.toMillis?.()||0)-(a.entryAt?.toMillis?.()||0));
+  if(source==="server"&&!snaps.every(clockIsServerFresh))return {ok:false,inconclusive:true};
+  const byId=new Map();snaps.forEach(snap=>snap.docs.forEach(d=>byId.set(d.id,{id:d.id,...d.data()})));
+  const entries=[...byId.values()].sort((a,b)=>(b.entryAt?.toMillis?.()||0)-(a.entryAt?.toMillis?.()||0));
   const open=entries.find(e=>!e.exitAt);
   updateEmployeeClockReminder(open);
   status.innerHTML=open?'<div class="clock-status is-open"><span></span><div><b>Expediente em andamento</b><small>Entrada registrada hoje às '+clockTimeLabel(open.entryAt)+'</small></div></div>':'<div class="clock-status"><span></span><div><b>Nenhum expediente em andamento</b><small>Registre sua entrada quando começar a trabalhar</small></div></div>';
@@ -514,7 +540,7 @@ async function registerClockAction(employeeId,openEntryId){
    if(lockSnap.exists()&&lockSnap.data().openEntryId===openEntryId)batch.delete(lockRef);
    writePromise=batch.commit();
   }else{
-   const existing=await withClockTimeout(getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId))),CLOCK_WRITE_TIMEOUT_MS,"Tempo esgotado ao consultar seu ponto.");
+   const existing=await withClockTimeout(getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId),where("exitAt","==",null))),CLOCK_WRITE_TIMEOUT_MS,"Tempo esgotado ao consultar seu ponto.");
    if(existing.docs.some(d=>!d.data().exitAt))throw new Error("Já existe uma entrada em aberto. Atualize a tela.");
    const employee=await withClockTimeout(getDoc(doc(db,"employees",employeeId)),CLOCK_WRITE_TIMEOUT_MS,"Tempo esgotado ao consultar seu cadastro.");
    docRef=doc(collection(db,"time_entries"));
@@ -679,7 +705,7 @@ function renderAdmin(){
   document.getElementById("mobileOverlay").addEventListener("click",closeMenu);
 }
 function dashboardTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">PAINEL DE CONTROLE</div><h1>Visão geral</h1><p class="muted">Indicadores operacionais do RH Città.</p></div><button class="btn btn-outline" id="refreshDashboard" type="button">Atualizar painel</button></div><div class="stats-grid"><article class="stat-card"><div class="stat-top"><span>Freelancers ativos</span><span>♙</span></div><strong id="dashActive">—</strong><small>Equipe aprovada</small></article><article class="stat-card"><div class="stat-top"><span>Captação pendente</span><span>♧</span></div><strong id="dashCandidates">—</strong><small>Contatos em aberto</small></article><article class="stat-card"><div class="stat-top"><span>Meta coletiva</span><span>◎</span></div><strong id="dashGoal">—</strong><small>Percentual do mês</small></article><article class="stat-card"><div class="stat-top"><span>Indisponibilidades futuras</span><span>▦</span></div><strong id="dashAvailability">—</strong><small>Datas informadas</small></article></div><div class="dashboard-grid"><article class="panel"><div class="eyebrow">PRÓXIMOS ANIVERSÁRIOS</div><h2>Equipe</h2><div id="dashBirthdays"><p class="muted">Carregando...</p></div></article><article class="panel"><div class="eyebrow">PENDÊNCIAS DO RH</div><h2>Atendimento</h2><div id="dashPending"><p class="muted">Carregando...</p></div></article></div>`;}
-async function loadDashboard(){const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};try{const [employees,candidates,availability,goal,feedback]=await Promise.all([getDocs(collection(db,"employees")),getDocs(collection(db,"recruitment_candidates")),getDocs(collection(db,"availability")),getDoc(doc(db,"goal_public",currentMonthKey())),getDocs(collection(db,"employee_feedback"))]);const active=employees.docs.map(d=>d.data()).filter(x=>x.status==="active");const pending=candidates.docs.map(d=>d.data()).filter(x=>!["rejected","hired"].includes(x.stage));const future=availability.docs.map(d=>d.data()).filter(x=>x.status!=="cancelled"&&(x.date||"")>=todayKey());set("dashActive",active.length);set("dashCandidates",pending.length);set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");set("dashAvailability",future.length);const birthdays=active.map(x=>({name:x.fullName||"Freelancer",birthday:x.birthday||""})).filter(x=>/^\d{2}\/\d{2}$/.test(x.birthday)).map(x=>({...x,sort:x.birthday.slice(3)+x.birthday.slice(0,2)})).sort((a,b)=>a.sort.localeCompare(b.sort));const now=new Date(),today=String(now.getDate()).padStart(2,"0")+"/"+String(now.getMonth()+1).padStart(2,"0");const todayKeySort=today.slice(3)+today.slice(0,2);const upcoming=[...birthdays.filter(x=>x.sort>=todayKeySort),...birthdays.filter(x=>x.sort<todayKeySort)].slice(0,5);const birthEl=document.getElementById("dashBirthdays");if(birthEl)birthEl.innerHTML=upcoming.length?upcoming.map(x=>`<article class="agenda-row"><b>${escapeHtml(x.name)}</b><small>${x.birthday}</small></article>`).join(""):'<p class="muted">Nenhum aniversário cadastrado nos próximos registros.</p>';const pendingEl=document.getElementById("dashPending");if(pendingEl)pendingEl.innerHTML=`<p>${feedback.size} manifestação(ões) da equipe aguardando consulta.</p><p>${pending.length} candidato(s) em processo de captação.</p><button class="btn btn-outline" type="button" data-view="feedback">Abrir manifestações</button>`;}catch(error){console.error("Falha no painel:",error);["dashActive","dashCandidates","dashGoal","dashAvailability"].forEach(id=>set(id,"—"));const el=document.getElementById("dashPending");if(el)el.innerHTML='<p class="form-error">Não foi possível carregar todos os indicadores. Confira as permissões do Firestore.</p>';}}
+async function loadDashboard(){const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};try{const [employees,candidates,availability,goal,feedback]=await Promise.all([getDocs(collection(db,"employees")),getDocs(collection(db,"recruitment_candidates")),getDocs(query(collection(db,"availability"),where("date",">=",todayKey()))),getDoc(doc(db,"goal_public",currentMonthKey())),getDocs(query(collection(db,"employee_feedback"),where("status","==","open")))]);const active=employees.docs.map(d=>d.data()).filter(x=>x.status==="active");const pending=candidates.docs.map(d=>d.data()).filter(x=>!["rejected","hired"].includes(x.stage));const future=availability.docs.map(d=>d.data()).filter(x=>x.status!=="cancelled"&&(x.date||"")>=todayKey());set("dashActive",active.length);set("dashCandidates",pending.length);set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");set("dashAvailability",future.length);const birthdays=active.map(x=>({name:x.fullName||"Freelancer",birthday:x.birthday||""})).filter(x=>/^\d{2}\/\d{2}$/.test(x.birthday)).map(x=>({...x,sort:x.birthday.slice(3)+x.birthday.slice(0,2)})).sort((a,b)=>a.sort.localeCompare(b.sort));const now=new Date(),today=String(now.getDate()).padStart(2,"0")+"/"+String(now.getMonth()+1).padStart(2,"0");const todayKeySort=today.slice(3)+today.slice(0,2);const upcoming=[...birthdays.filter(x=>x.sort>=todayKeySort),...birthdays.filter(x=>x.sort<todayKeySort)].slice(0,5);const birthEl=document.getElementById("dashBirthdays");if(birthEl)birthEl.innerHTML=upcoming.length?upcoming.map(x=>`<article class="agenda-row"><b>${escapeHtml(x.name)}</b><small>${x.birthday}</small></article>`).join(""):'<p class="muted">Nenhum aniversário cadastrado nos próximos registros.</p>';const pendingEl=document.getElementById("dashPending");if(pendingEl)pendingEl.innerHTML=`<p>${feedback.size} manifestação(ões) da equipe aguardando consulta.</p><p>${pending.length} candidato(s) em processo de captação.</p><button class="btn btn-outline" type="button" data-view="feedback">Abrir manifestações</button>`;}catch(error){console.error("Falha no painel:",error);["dashActive","dashCandidates","dashGoal","dashAvailability"].forEach(id=>set(id,"—"));const el=document.getElementById("dashPending");if(el)el.innerHTML='<p class="form-error">Não foi possível carregar todos os indicadores. Confira as permissões do Firestore.</p>';}}
 
 function currentMonthKey(){
   const now=new Date();
@@ -899,7 +925,7 @@ async function googleCalendarRequest(path,options={}){
 }
 function watchAgendaCalendarChanges(){
  if(agendaShiftUnsubscribe)agendaShiftUnsubscribe();
- agendaShiftUnsubscribe=onSnapshot(collection(db,"shifts"),()=>{
+ agendaShiftUnsubscribe=onSnapshot(query(collection(db,"shifts"),where("date",">=",addDaysKey(todayKey(),-1))),()=>{
   if(!googleCalendarToken)return;
   if(calendarSyncRunning){calendarSyncQueued=true;return;}
   runGoogleCalendarSync();
@@ -946,9 +972,11 @@ async function runGoogleCalendarSync(){
  if(syncButton){syncButton.disabled=true;syncButton.textContent="Sincronizando...";}
  setCalendarSyncStatus("Consolidando a agenda diária da equipe...");
  try{
+  // Sincroniza só de ontem em diante: dias passados no Google ficam como estão.
+  const syncFrom=addDaysKey(todayKey(),-1);
   const [employeeSnap,shiftSnap,availabilitySnap,dailySnap]=await Promise.all([
-   getDocs(collection(db,"employees")),getDocs(collection(db,"shifts")),
-   getDocs(collection(db,"availability")),getDocs(collection(db,"calendar_daily_events"))
+   getDocs(collection(db,"employees")),getDocs(query(collection(db,"shifts"),where("date",">=",syncFrom))),
+   getDocs(query(collection(db,"availability"),where("date",">=",syncFrom))),getDocs(query(collection(db,"calendar_daily_events"),where("date",">=",syncFrom)))
   ]);
   const employees=employeeSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.status==="active");
   const normalizeCalendarName=value=>(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim().toLocaleLowerCase("pt-BR");
@@ -957,7 +985,7 @@ async function runGoogleCalendarSync(){
   const shifts=shiftSnap.docs.map(d=>({id:d.id,...d.data()}));
   const availability=availabilitySnap.docs.map(d=>({id:d.id,...d.data()}));
   const dailyDocs=new Map(dailySnap.docs.map(d=>[d.id,{id:d.id,...d.data()}]));
-  const eventsData=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events?maxResults=2500&showDeleted=true&singleEvents=true&orderBy=startTime");
+  const eventsData=await googleCalendarRequest("/calendars/"+encodeURIComponent(GOOGLE_CALENDAR_ID)+"/events?maxResults=2500&showDeleted=true&singleEvents=true&orderBy=startTime&timeMin="+encodeURIComponent(saoPauloDayStart(syncFrom).toISOString()));
   const events=eventsData.items||[];
   let imported=0,skipped=0,createdDaily=0,updatedDaily=0,deletedLegacy=0;
   // Continua aceitando eventos individuais criados manualmente no Google e os importa uma única vez.
@@ -1093,7 +1121,7 @@ async function loadActiveAgenda(){
  const select=document.getElementById("shiftEmployee");const buttons=document.getElementById("shiftEmployeeButtons");if(!select||!buttons)return;
  try{
   const [employees,shifts,unavailable]=await Promise.all([
-   getDocs(collection(db,"employees")),getDocs(collection(db,"shifts")),getDocs(collection(db,"availability"))
+   getDocs(collection(db,"employees")),getDocs(query(collection(db,"shifts"),where("date",">=",addDaysKey(todayKey(),-7)))),getDocs(query(collection(db,"availability"),where("date",">=",todayKey())))
   ]);
   const active=employees.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
   select.value="";selectedShiftEmployees.clear();buttons.innerHTML=active.length?active.map(e=>`<button type="button" class="employee-choice" data-employee-id="${escapeHtml(e.id)}" aria-pressed="false">${escapeHtml(e.fullName||e.email||e.id)}</button>`).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';updateShiftSelectionUI();
@@ -1440,7 +1468,8 @@ async function saveForgottenClockEntry(event){
   const validation=validateClockExit(entryDate,exitDate,new Date());
   if(!validation.valid){errorEl.textContent=validation.reason==="exit-before-entry"?"A saída deve ser posterior à entrada. Se o turno passou da meia-noite, marque a saída no dia seguinte.":validation.reason==="exit-in-future"?"A saída não pode estar no futuro.":validation.reason==="shift-too-long"?"O turno não pode ultrapassar 16 horas; confira a data e o horário.":"Não foi possível validar as datas do turno.";return;}
  }
- if(timeClockAdminRows.some(item=>(item.employeeId||item.uid)===employeeId&&clockEntryDayKey(item.entryAt)===date)){errorEl.textContent="Já há uma marcação desta pessoa neste dia. Use “Ajustar entrada” ou “Corrigir saída” na marcação existente.";return;}
+ const sameDay=await getDocs(clockEntriesRangeQuery(date,date)).catch(()=>null);
+ if((sameDay?sameDay.docs.map(d=>d.data()):timeClockAdminRows).some(item=>(item.employeeId||item.uid)===employeeId&&clockEntryDayKey(item.entryAt)===date)){errorEl.textContent="Já há uma marcação desta pessoa neste dia. Use “Ajustar entrada” ou “Corrigir saída” na marcação existente.";return;}
  const name=employee.selectedOptions[0]?.textContent||"Colaborador";
  button.disabled=true;
  try{
@@ -1551,7 +1580,8 @@ function loadTimeClockAdmin(){
  const target=document.getElementById("timeClockAdminList");if(!target)return;
  if(timeClockAdminUnsubscribe)timeClockAdminUnsubscribe();
  timeClockAdminKnownIds=null;target.innerHTML='<p class="muted">Carregando marcações...</p>';
- timeClockAdminUnsubscribe=onSnapshot(collection(db,"time_entries"),{includeMetadataChanges:true},snap=>{
+ const day=document.getElementById("clockDayFilter")?.value||todayKey();
+ timeClockAdminUnsubscribe=onSnapshot(clockEntriesRangeQuery(day,day),{includeMetadataChanges:true},snap=>{
   const serverSnapshot=!snap.metadata.fromCache;
   if(serverSnapshot&&timeClockAdminKnownIds===null)timeClockAdminKnownIds=new Set(snap.docs.map(item=>item.id));
   else if(serverSnapshot){
@@ -1660,7 +1690,7 @@ async function loadClockReport(){
  if(!from||!to||from>to){target.innerHTML='<p class="form-error">Confira o intervalo informado.</p>';return;}
  target.innerHTML='<p class="muted">Gerando relatório...</p>';
  try{
-  const snap=await getDocs(collection(db,"time_entries")),rows=snap.docs.map(item=>({id:item.id,...item.data()})).filter(entry=>{const day=clockEntryDayKey(entry.entryAt);return day>=from&&day<=to&&(!employeeId||(entry.employeeId||entry.uid)===employeeId);}).sort((a,b)=>(a.entryAt?.toMillis?.()||0)-(b.entryAt?.toMillis?.()||0));
+  const snap=await getDocs(clockEntriesRangeQuery(from,to)),rows=snap.docs.map(item=>({id:item.id,...item.data()})).filter(entry=>{const day=clockEntryDayKey(entry.entryAt);return day>=from&&day<=to&&(!employeeId||(entry.employeeId||entry.uid)===employeeId);}).sort((a,b)=>(a.entryAt?.toMillis?.()||0)-(b.entryAt?.toMillis?.()||0));
   const minutes=rows.reduce((sum,entry)=>sum+(entry.exitAt?clockDurationMinutes(entry.entryAt,entry.exitAt)||0:0),0);
   const body=rows.map(entry=>{const entryDay=clockEntryDayKey(entry.entryAt),exitDay=entry.exitAt?clockEntryDayKey(entry.exitAt):"",exit=entry.exitAt?(exitDay!==entryDay?dateLabel(exitDay)+" "+clockTimeLabel(entry.exitAt):clockTimeLabel(entry.exitAt)):"Em aberto";return `<tr><td>${dateLabel(entryDay)}</td><td>${escapeHtml(entry.employeeName||"Freelancer")}</td><td>${clockTimeLabel(entry.entryAt)}</td><td>${exit}</td><td>${entry.exitAt?clockDuration(entry.entryAt,entry.exitAt):"Em andamento"}</td></tr>`;}).join("");
   target.innerHTML=rows.length?`<div class="clock-report-summary">${rows.length} marcação(ões) • ${clockFormatMinutes(minutes)} encerradas</div><div class="table-scroll"><table class="clock-report-table"><thead><tr><th>Data do turno</th><th>Freelancer</th><th>Entrada</th><th>Saída</th><th>Total</th></tr></thead><tbody>${body}</tbody></table></div>`:'<p class="muted">Nenhuma marcação encontrada nesse intervalo.</p>';
@@ -1678,7 +1708,7 @@ async function loadServiceTeamForDate(){
  const target=document.getElementById("serviceTeamButtons"),date=document.getElementById("serviceDate")?.value;if(!target||!date)return;
  target.innerHTML='<p class="muted">Consultando registros de trabalho...</p>';serviceDayWorkers=[];
  try{
-  const [clockSnap,payrollSnap,existingSnap]=await Promise.all([getDocs(collection(db,"time_entries")),getDocs(collection(db,"payroll_entries")),getDocs(query(collection(db,"service_nights"),where("date","==",date)))]);
+  const [clockSnap,payrollSnap,existingSnap]=await Promise.all([getDocs(clockEntriesRangeQuery(date,date)),getDocs(query(collection(db,"payroll_entries"),where("date","==",date))),getDocs(query(collection(db,"service_nights"),where("date","==",date)))]);
   const workers=new Map();
   clockSnap.docs.forEach(d=>{const x=d.data();if(x.entryAt&&x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId)workers.set(x.employeeId,{uid:x.employeeId,name:x.employeeName||"Freelancer"});});
   payrollSnap.docs.forEach(d=>{const x=d.data();if(x.date===date&&["approved","paid"].includes(x.status)&&x.uid)workers.set(x.uid,{uid:x.uid,name:x.employeeName||"Freelancer"});});
@@ -1825,7 +1855,7 @@ function bindTimeClockPage(){
  document.getElementById("reloadTimeClock").addEventListener("click",loadTimeClockAdmin);
  document.getElementById("importClockEntries")?.addEventListener("click",importClosedClockEntries);
  document.getElementById("clockDayFilter").value=todayKey();
- document.getElementById("clockDayFilter").addEventListener("change",renderTimeClockAdmin);
+ document.getElementById("clockDayFilter").addEventListener("change",loadTimeClockAdmin);
  document.getElementById("enableClockNotifications").addEventListener("click",enableClockBrowserNotifications);
  document.getElementById("clockAdminNotice").addEventListener("click",event=>{if(event.target.closest("[data-dismiss-clock-notice]"))event.currentTarget.hidden=true;});
  document.getElementById("forgotEntryDate").value=todayKey();syncForgotExitDate(true);
@@ -1995,7 +2025,7 @@ async function deactivateEmployee(employeeId,button){
  if(!confirm("Inativar "+label+"? O acesso será bloqueado e as escalas futuras serão canceladas. O histórico será preservado."))return;
  button.disabled=true;button.textContent="Inativando...";
  try{
-  const openEntries=await getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId)));
+  const openEntries=await getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId),where("exitAt","==",null)));
   if(openEntries.docs.some(d=>!d.data().exitAt))throw new Error("Há um registro de ponto em aberto. Encerre-o no painel Ponto pelo celular antes de inativar o colaborador.");
   const today=todayKey();
   const shifts=await getDocs(query(collection(db,"shifts"),where("uid","==",employeeId)));
