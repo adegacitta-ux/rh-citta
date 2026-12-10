@@ -35,6 +35,8 @@ test("one total per person: open days + service share + goal bonus", () => {
   assert.equal(ana.dueTotal, 122);
   assert.equal(ana.payableTotal, 122);
   assert.equal(ana.paidTotal, 30);
+  assert.equal(ana.workedMinutes, 360); // pagos + em aberto
+  assert.equal(ana.workedHourAmount, 90);
   const bia = rows.find((r) => r.employeeId === "b");
   assert.equal(bia.bonusDue, 0);
   assert.equal(bia.problemDays, 1); // turno em aberto não entra no Pagar
