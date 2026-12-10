@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { normalizeWhatsAppPhone, buildShiftWhatsAppMessage, shiftWhatsAppLink } from "./whatsapp.mjs";
+
+test("normalizes Brazilian phones to 55 + DDD + number", () => {
+  assert.equal(normalizeWhatsAppPhone("(19) 99999-8888"), "5519999998888");
+  assert.equal(normalizeWhatsAppPhone("019 99999-8888"), "5519999998888");
+  assert.equal(normalizeWhatsAppPhone("+55 19 99999-8888"), "5519999998888");
+  assert.equal(normalizeWhatsAppPhone("19 3333-4444"), "551933334444");
+  assert.equal(normalizeWhatsAppPhone("99999-8888"), "");
+  assert.equal(normalizeWhatsAppPhone(""), "");
+  assert.equal(normalizeWhatsAppPhone(undefined), "");
+});
+
+test("builds the shift message with weekday, overnight time and role", () => {
+  const text = buildShiftWhatsAppMessage({ name: "Maria Souza", date: "2026-12-12", start: "18:00", end: "02:00", role: "salão", appUrl: "https://x.test/" });
+  assert.match(text, /^Oi, Maria! Você foi escalado\(a\)/);
+  assert.match(text, /sábado, 12\/12/);
+  assert.match(text, /18:00 às 02:00 \(termina no dia seguinte\)/);
+  assert.match(text, /salão/);
+  assert.match(text, /https:\/\/x\.test\//);
+});
+
+test("omits time and role when not informed", () => {
+  const text = buildShiftWhatsAppMessage({ name: "", date: "2026-12-14" });
+  assert.match(text, /^Oi! /);
+  assert.match(text, /segunda, 14\/12/);
+  assert.doesNotMatch(text, /🕒|📍/);
+});
+
+test("link is empty without a valid phone and encodes the text", () => {
+  assert.equal(shiftWhatsAppLink("123", "oi"), "");
+  assert.equal(shiftWhatsAppLink("(19) 99999-8888", "oi & tchau"), "https://wa.me/5519999998888?text=oi%20%26%20tchau");
+});
