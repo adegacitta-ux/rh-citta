@@ -677,3 +677,11 @@ body{background:var(--paper);color:var(--ink)}
 .dash-more{margin-top:22px}.dash-more>summary{cursor:pointer;font-weight:600;color:#786b4c}
 .dash-more .dashboard-grid{margin-top:14px}.dash-backup{margin-top:10px}
 .today-grid .stat-card small{display:block;line-height:1.4}
+/* Escala: quem não pode / já escalado, ações da escala */
+.employee-choice.is-unavailable{border-color:#d9a3a3;background:#fbf1f1;color:#8a3b3b}
+.employee-choice.is-busy{opacity:.6}
+.employee-choice small{font-size:10px;font-weight:600}
+.shift-repeat{display:block;margin-top:6px;text-align:left}
+.shift-row-actions{display:inline-flex;gap:10px;margin-left:10px}.shift-cancel{color:#a33}
+.goal-auto{margin:8px 0 4px;display:flex;flex-direction:column;gap:4px}.goal-auto label{font-size:12px}
+.side-label-more{margin-top:18px}
