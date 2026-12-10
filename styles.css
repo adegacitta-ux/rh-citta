@@ -685,3 +685,41 @@ body{background:var(--paper);color:var(--ink)}
 .shift-row-actions{display:inline-flex;gap:10px;margin-left:10px}.shift-cancel{color:#a33}
 .goal-auto{margin:8px 0 4px;display:flex;flex-direction:column;gap:4px}.goal-auto label{font-size:12px}
 .side-label-more{margin-top:18px}
+
+/* RH Città - Dashboard do período */
+.painel-toolbar{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.painel-hero{border-radius:14px;padding:18px;background:var(--brand-purple);color:#fff;margin-bottom:12px}
+.painel-hero>span{display:block;font-size:12px;opacity:.85}
+.painel-hero>b{display:block;font-size:30px;font-weight:700;margin:4px 0}
+.painel-hero>small{display:block;font-size:11px;opacity:.85}
+.painel-split{height:10px;border-radius:10px;background:#ffffff40;overflow:hidden;margin:14px 0 8px}
+.painel-split i{display:block;height:100%;background:#fff;border-radius:10px}
+.painel-split-legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px}
+.painel-split-legend span{display:flex;align-items:center;gap:6px}
+.painel-split-legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.painel-split-legend .dot-paid{background:#fff}.painel-split-legend .dot-open{background:#ffffff40;outline:1px solid #ffffff80}
+.painel-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+.painel-tile{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px}
+.painel-tile span,.painel-tile small{display:block;font-size:11px;color:var(--muted)}
+.painel-tile b{display:block;font-size:20px;margin:4px 0}
+.painel-open{background:#fff7e8;border:1px solid #f0dcb4;border-radius:10px;padding:10px 12px;font-size:13px;margin:0 0 14px}
+.painel-goal{margin-bottom:14px}
+.painel-goal-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin:6px 0 10px}
+.painel-goal-row strong{font-size:24px}.painel-goal-row span{font-size:12px;color:var(--muted)}
+.painel-hint{margin:2px 0 10px;font-size:12px}
+.painel-cols{position:relative;display:flex;align-items:flex-end;gap:2px;height:160px;padding-top:18px;border-bottom:1px solid var(--line);overflow-x:auto}
+.painel-cols-max{position:absolute;top:0;left:0;font-size:10px;color:var(--muted)}
+.painel-col{flex:1 0 14px;max-width:44px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;border:0;background:none;padding:0;cursor:pointer}
+.painel-col-bar{display:block;width:100%;background:#c9bfe0;border-radius:4px 4px 0 0;transition:background .15s}
+.painel-col:hover .painel-col-bar,.painel-col.is-active .painel-col-bar{background:var(--brand-purple)}
+.painel-col small{font-size:9px;color:var(--muted);line-height:1}
+.painel-night-detail{display:flex;flex-direction:column;gap:2px;margin-top:10px;font-size:12px;color:var(--muted)}
+.painel-night-detail b{color:var(--ink);font-size:13px}
+.painel-bars{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:12px}
+.painel-bar-top{display:flex;justify-content:space-between;gap:10px;font-size:13px}
+.painel-bar-track{height:8px;background:#eeece5;border-radius:8px;margin:5px 0 4px;overflow:hidden}
+.painel-bar-track i{display:block;height:100%;background:var(--brand-purple);border-radius:8px}
+.painel-bars small{font-size:11px;color:var(--muted)}
+@media(max-width:900px){.painel-tiles{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.painel-hero>b{font-size:26px}.painel-tile b{font-size:17px}.painel-col small{font-size:8px}}
+#painelBody>.panel{margin-bottom:14px}
