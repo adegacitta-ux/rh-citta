@@ -158,7 +158,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         <div id="employeeClockStatus"><p class="muted">Consultando seu registro...</p></div>
         <p class="clock-exit-reminder" id="employeeClockReminder" role="alert" hidden></p>
         <div id="employeeClockActions"></div>
-        <p class="form-error" id="employeeClockError" role="alert"></p>
+        <p class="clock-feedback" id="employeeClockError" role="alert" hidden></p>
         <div class="employee-clock-history"><h3>Meus últimos registros</h3><div id="employeeClockHistory"><p class="muted">Carregando...</p></div></div>
       </div>
       <div class="panel employee-agenda-panel" id="employeeAgendaPanel">
@@ -223,12 +223,33 @@ function withClockTimeout(promise,ms,label){
  const timeoutPromise=new Promise((resolve,reject)=>{timer=setTimeout(()=>{const e=new Error(label||"Tempo esgotado.");e.code="local-timeout";reject(e);},ms);});
  return Promise.race([Promise.resolve(promise).finally(()=>{if(timer)clearTimeout(timer);}),timeoutPromise]);
 }
-function setClockButtonsDisabled(disabled){document.querySelectorAll("#employeeClockActions button").forEach(b=>{b.disabled=disabled;});}
-function clockFeedback(message,success=false){
- const error=document.getElementById("employeeClockError");
- if(!error)return;
- error.textContent=message;
- error.className=success?"form-error is-success":"form-error";
+function setClockButtonsDisabled(disabled,busyLabel){
+ document.querySelectorAll("#employeeClockActions button").forEach(b=>{
+  b.disabled=disabled;
+  if(disabled&&busyLabel){if(!b.dataset.idleLabel)b.dataset.idleLabel=b.textContent;b.textContent=busyLabel;b.setAttribute("aria-busy","true");}
+  else if(!disabled&&b.dataset.idleLabel){b.textContent=b.dataset.idleLabel;delete b.dataset.idleLabel;b.removeAttribute("aria-busy");}
+ });
+}
+// kind: true/"success" (verde), "info" (andamento), "warning" (confirmar), false/"error" (vermelho).
+function clockFeedback(message,kind=false){
+ const box=document.getElementById("employeeClockError");
+ if(!box)return;
+ const type=kind===true?"success":(kind||"error");
+ box.textContent=message;
+ box.hidden=!message;
+ box.className=message?"clock-feedback is-"+type:"clock-feedback";
+ box.setAttribute("role",type==="info"?"status":"alert");
+ if(message&&(type==="success"||type==="error")){
+  try{if(typeof navigator!=="undefined"&&navigator.vibrate)navigator.vibrate(type==="success"?120:[80,60,80]);}catch(e){}
+  try{box.scrollIntoView({block:"nearest",behavior:"smooth"});}catch(e){}
+ }
+}
+const CLOCK_DUPLICATE_MESSAGE_PREFIX="Você já tem uma entrada aberta desde ";
+async function explainRejectedClockEntry(employeeId){
+ const result=await loadEmployeeClock(employeeId,{silent:true}).catch(()=>null);
+ const open=result&&result.ok&&result.entries?result.entries.find(e=>!e.exitAt):null;
+ if(open){clockFeedback(CLOCK_DUPLICATE_MESSAGE_PREFIX+clockTimeLabel(open.entryAt)+". Não foi registrada outra entrada. Quando terminar, toque em Registrar saída.");return true;}
+ return false;
 }
 function updateEmployeeClockReminder(openEntry){
  if(employeeClockReminderTimer){clearTimeout(employeeClockReminderTimer);employeeClockReminderTimer=null;}
@@ -313,7 +334,7 @@ async function verifyClockRegistration(employeeId){
  clockVerifying=true;
  ++clockRenderGeneration;
  try{
-  clockFeedback("Verificando seu registro...");
+  clockFeedback("Verificando seu registro...","info");
   setClockButtonsDisabled(true);
   const rec=await reconcileClockOperation(op);
   if(rec.outcome==="applied-closed"){
@@ -340,7 +361,7 @@ async function verifyClockRegistration(employeeId){
    setClockButtonsDisabled(false);
    return;
   }
-  clockFeedback(CLOCK_AMBIGUOUS_MESSAGE);
+  clockFeedback(CLOCK_AMBIGUOUS_MESSAGE,"warning");
   renderClockVerifyButton(employeeId);
  }finally{clockVerifying=false;}
 }
@@ -411,7 +432,7 @@ async function loadInitialClock(employeeId){
  const stored=loadClockPendingOp();
  if(stored&&stored.employeeId===employeeId){
   clockPendingOp=stored;clockAmbiguousOp=stored;clockActionInFlight=true;
-  clockFeedback(CLOCK_AMBIGUOUS_MESSAGE);
+  clockFeedback(CLOCK_AMBIGUOUS_MESSAGE,"warning");
   const rec=await reconcileClockOperation(stored);
   if(rec.outcome==="applied-closed"){
    const whenIn=rec.data?clockTimeLabel(rec.data.entryAt):"—";
@@ -437,7 +458,7 @@ async function loadInitialClock(employeeId){
    setClockButtonsDisabled(false);
    return {ok:true,reconciled:true};
   }
-  clockFeedback(CLOCK_AMBIGUOUS_MESSAGE);
+  clockFeedback(CLOCK_AMBIGUOUS_MESSAGE,"warning");
   renderClockVerifyButton(employeeId);
   return {ok:false,inconclusive:true};
  }
@@ -489,33 +510,44 @@ async function registerClockAction(employeeId,openEntryId){
  const renderGeneration=++clockRenderGeneration;
  const showFeedback=(message,success=false)=>clockFeedback(message,success);
  const release=()=>{clockActionInFlight=false;setClockButtonsDisabled(false);};
- setClockButtonsDisabled(true);showFeedback("");
+ setClockButtonsDisabled(true,openEntryId?"Registrando saída...":"Registrando entrada...");showFeedback("");
  let phase="gps";
  let pendingOp=null;
  try{
-  showFeedback("Verificando sua localização...");
+  showFeedback("Verificando sua localização...","info");
   const location=await getClockLocation();
   phase="pre-read";
   if(typeof navigator!=="undefined"&&navigator.onLine===false){
    showFeedback("Sem conexão ou falha de comunicação. Não foi possível confirmar o registro do seu ponto. Verifique a internet e tente novamente.");
    release();return;
   }
-  showFeedback("Localização confirmada. Registrando horário...");
+  showFeedback("Localização confirmada. Registrando horário...","info");
   let writePromise=null;
   let docRef=null;
   if(openEntryId){
    docRef=doc(db,"time_entries",openEntryId);
    const snap=await withClockTimeout(getDoc(docRef),CLOCK_WRITE_TIMEOUT_MS,"Tempo esgotado ao consultar seu registro.");
    if(!snap.exists()||snap.data().exitAt)throw new Error("Este registro já foi encerrado. Atualize a tela.");
+   const lockRef=doc(db,"time_entry_locks",employeeId);
+   const lockSnap=await withClockTimeout(getDoc(lockRef),CLOCK_WRITE_TIMEOUT_MS,"Tempo esgotado ao consultar seu registro.");
    pendingOp={opId,type:"exit",employeeId,docId:openEntryId,startedAt:new Date().toISOString(),settled:false,settledKind:null,settledCode:null};
-   writePromise=updateDoc(docRef,{exitAt:serverTimestamp(),exitLatitude:location.latitude,exitLongitude:location.longitude,exitAccuracy:location.accuracyMeters,exitDistanceMeters:location.distanceMeters,exitLocationCapturedAt:serverTimestamp(),updatedAt:serverTimestamp()});
+   const batch=writeBatch(db);
+   batch.update(docRef,{exitAt:serverTimestamp(),exitLatitude:location.latitude,exitLongitude:location.longitude,exitAccuracy:location.accuracyMeters,exitDistanceMeters:location.distanceMeters,exitLocationCapturedAt:serverTimestamp(),updatedAt:serverTimestamp()});
+   // Libera a trava de duplicidade junto com a saída (só se ela aponta para esta entrada).
+   if(lockSnap.exists()&&lockSnap.data().openEntryId===openEntryId)batch.delete(lockRef);
+   writePromise=batch.commit();
   }else{
    const existing=await withClockTimeout(getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId),where("exitAt","==",null))),CLOCK_WRITE_TIMEOUT_MS,"Tempo esgotado ao consultar seu ponto.");
    if(existing.docs.some(d=>!d.data().exitAt))throw new Error("Já existe uma entrada em aberto. Atualize a tela.");
    const employee=await withClockTimeout(getDoc(doc(db,"employees",employeeId)),CLOCK_WRITE_TIMEOUT_MS,"Tempo esgotado ao consultar seu cadastro.");
    docRef=doc(collection(db,"time_entries"));
    pendingOp={opId,type:"entry",employeeId,docId:docRef.id,startedAt:new Date().toISOString(),settled:false,settledKind:null,settledCode:null};
-   writePromise=setDoc(docRef,{employeeId,uid:employeeId,employeeName:employee.exists()?(employee.data().fullName||""):"",entryAt:serverTimestamp(),exitAt:null,entryLatitude:location.latitude,entryLongitude:location.longitude,entryAccuracy:location.accuracyMeters,entryDistanceMeters:location.distanceMeters,entryLocationCapturedAt:serverTimestamp(),createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"employee"});
+   // Trava de duplicidade: a entrada só é gravada junto com a trava do colaborador.
+   // As regras recusam o lote se já existir outra entrada aberta (outra aba, outro aparelho ou nova tentativa).
+   const batch=writeBatch(db);
+   batch.set(docRef,{employeeId,uid:employeeId,employeeName:employee.exists()?(employee.data().fullName||""):"",entryAt:serverTimestamp(),exitAt:null,entryLatitude:location.latitude,entryLongitude:location.longitude,entryAccuracy:location.accuracyMeters,entryDistanceMeters:location.distanceMeters,entryLocationCapturedAt:serverTimestamp(),createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"employee"});
+   batch.set(doc(db,"time_entry_locks",employeeId),{employeeId,openEntryId:docRef.id,updatedAt:serverTimestamp()});
+   writePromise=batch.commit();
   }
   clockPendingOp=pendingOp;
   saveClockPendingOp(pendingOp);
@@ -528,7 +560,9 @@ async function registerClockAction(employeeId,openEntryId){
   try{reloadResult=await withClockTimeout(loadEmployeeClock(employeeId,{silent:true,generation:renderGeneration}),CLOCK_RELOAD_TIMEOUT_MS,"Tempo esgotado ao atualizar a tela.");}catch(reloadErr){reloadResult={ok:false,error:reloadErr};}
   clearClockPendingOp(pendingOp);clockPendingOp=null;clockAmbiguousOp=null;
   if(reloadResult&&reloadResult.ok){
-   showFeedback(openEntryId?"Saída registrada com sucesso! A gravação foi confirmada.":"Entrada registrada com sucesso! A gravação foi confirmada.",true);
+   const saved=(reloadResult.entries||[]).find(e=>e.id===pendingOp.docId);
+   const savedAt=saved?clockTimeLabel(openEntryId?saved.exitAt:saved.entryAt):"";
+   showFeedback(openEntryId?("✓ Saída registrada"+(savedAt&&savedAt!=="—"?" às "+savedAt:"")+". Bom descanso!"):("✓ Entrada registrada"+(savedAt&&savedAt!=="—"?" às "+savedAt:"")+". Bom trabalho!"),true);
    release();return;
   }
   ++clockRenderGeneration;
@@ -547,6 +581,7 @@ async function registerClockAction(employeeId,openEntryId){
    release();return;
   }
   if(phase==="pre-read"){
+   if(!err.code&&err.message==="Já existe uma entrada em aberto. Atualize a tela."&&await explainRejectedClockEntry(employeeId)){release();return;}
    if(!err.code){showFeedback(clockKnownPortugueseMessage(err)||"Não foi possível registrar o ponto. Tente novamente.");}
    else if(CLOCK_DEFINITIVE_WRITE_CODES.has(err.code)){showFeedback(clockWriteErrorMessage(err));}
    else{
@@ -575,6 +610,7 @@ async function registerClockAction(employeeId,openEntryId){
     }
     if(rec.outcome==="not-applied"){
      clearClockPendingOp(pendingOp);clockPendingOp=null;clockAmbiguousOp=null;
+     if(pendingOp.type==="entry"&&err.code==="permission-denied"&&await explainRejectedClockEntry(employeeId)){release();return;}
      showFeedback(clockWriteErrorMessage(err));
      await loadEmployeeClock(employeeId,{silent:true}).catch(()=>{});
      release();return;
@@ -582,7 +618,7 @@ async function registerClockAction(employeeId,openEntryId){
    }
    clockAmbiguousOp=pendingOp;
    clockPendingOp=pendingOp;
-   showFeedback(CLOCK_AMBIGUOUS_MESSAGE);
+   showFeedback(CLOCK_AMBIGUOUS_MESSAGE,"warning");
    renderClockVerifyButton(employeeId);
    return;
   }
@@ -1218,7 +1254,7 @@ function renderRecruitmentCards(){
  const grid=document.getElementById("candidateGrid");if(!grid)return;
  grid.innerHTML=filtered.length?filtered.map(c=>{
   const s=recruitmentStages.find(x=>x.id===c.stage)||recruitmentStages[0];
-  return `<article class="candidate-card"><div class="candidate-card-top"><span class="candidate-stage stage-${s.color}">${s.label}</span><small>${dateLabel(c.contactDate)}</small></div><div class="candidate-source">${c.source==="public_link"?"Cadastro pelo link público":"Cadastro interno"}</div><h2>${escapeHtml(c.name)}</h2><p class="candidate-role">${escapeHtml(Array.isArray(c.roles)&&c.roles.length?c.roles.join(" • "):c.role||"")}</p><div class="candidate-meta"><span>☎ ${escapeHtml(c.phone)}</span>${c.experience?`<span>Experiência: ${escapeHtml(c.experience)}</span>`:""}${c.availability?`<span>Disponibilidade: ${escapeHtml(c.availability)}</span>`:""}${c.referralName?`<span>Indicado por: ${escapeHtml(c.referralName)}</span>`:""}</div>${c.notes?`<p class="candidate-notes">${escapeHtml(c.notes)}</p>`:""}<div class="candidate-card-bottom"><label>Atualizar etapa<select class="candidate-stage-select" data-candidate-id="${escapeHtml(c.id)}">${recruitmentStages.map(x=>`<option value="${x.id}" ${x.id===c.stage?"selected":""}>${x.label}</option>`).join("")}</select></label>${c.email?`<small>${escapeHtml(c.email)}</small>`:""}${c.stage==="approved"?`<button class="btn btn-dark candidate-promote" data-candidate-id="${escapeHtml(c.id)}" type="button">Promover para equipe</button>`:""}<button class="text-button candidate-delete" data-candidate-id="${escapeHtml(c.id)}" type="button">Excluir</button></div></article>`;
+  return `<article class="candidate-card"><div class="candidate-card-top"><span class="candidate-stage stage-${s.color}">${s.label}</span><small>${dateLabel(c.contactDate)}</small></div><div class="candidate-source">${c.source==="public_link"?"Cadastro pelo link público":"Cadastro interno"}</div><h2>${escapeHtml(c.name)}</h2><p class="candidate-role">${escapeHtml(Array.isArray(c.roles)&&c.roles.length?c.roles.join(" • "):c.role||"")}</p><div class="candidate-meta"><span>☎ ${escapeHtml(c.phone)}</span>${c.hasExperience?`<span>Já trabalhou em bar/restaurante: ${c.hasExperience==="sim"?"Sim":"Não"}</span>`:""}${c.ownTransport?`<span>Transporte próprio: ${c.ownTransport==="sim"?"Sim":"Não"}</span>`:""}${c.experience?`<span>Experiência: ${escapeHtml(c.experience)}</span>`:""}${c.availability?`<span>Disponibilidade: ${escapeHtml(c.availability)}</span>`:""}${c.referralName?`<span>Indicado por: ${escapeHtml(c.referralName)}</span>`:""}</div>${c.notes?`<p class="candidate-notes">${escapeHtml(c.notes)}</p>`:""}<div class="candidate-card-bottom"><label>Atualizar etapa<select class="candidate-stage-select" data-candidate-id="${escapeHtml(c.id)}">${recruitmentStages.map(x=>`<option value="${x.id}" ${x.id===c.stage?"selected":""}>${x.label}</option>`).join("")}</select></label>${c.email?`<small>${escapeHtml(c.email)}</small>`:""}${c.stage==="approved"?`<button class="btn btn-dark candidate-promote" data-candidate-id="${escapeHtml(c.id)}" type="button">Promover para equipe</button>`:""}<button class="text-button candidate-delete" data-candidate-id="${escapeHtml(c.id)}" type="button">Excluir</button></div></article>`;
  }).join(""):'<div class="panel candidate-empty"><b>Nenhum candidato encontrado</b><p class="muted">Ajuste os filtros ou cadastre um novo contato.</p></div>';
 }
 async function loadRecruitment(){

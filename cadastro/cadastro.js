@@ -9,6 +9,7 @@ form.addEventListener("submit",async event=>{
   event.preventDefault();
   if(document.getElementById("website").value.trim())return;
 
+  const pick=name=>form.querySelector(`input[name="${name}"]:checked`)?.value||"";
   const roles=[...form.querySelectorAll('input[name="candidateRole"]:checked')].map(input=>input.value);
   const candidate={
     name:document.getElementById("candidateName").value.trim(),
@@ -16,6 +17,8 @@ form.addEventListener("submit",async event=>{
     email:document.getElementById("candidateEmail").value.trim().toLowerCase(),
     role:roles[0] || "",
     roles,
+    hasExperience:pick("candidateHasExperience"),
+    ownTransport:pick("candidateOwnTransport"),
     experience:document.getElementById("candidateExperience").value.trim(),
     availability:document.getElementById("candidateAvailability").value.trim(),
     referralName:document.getElementById("candidateReferralName").value.trim(),
@@ -30,10 +33,11 @@ form.addEventListener("submit",async event=>{
   };
 
   if(candidate.name.length<2||candidate.phone.length<8||roles.length<1||
+    !candidate.hasExperience||!candidate.ownTransport||
     candidate.role.length>80||!candidate.privacyAccepted||
     (candidate.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidate.email))){
     message.className="public-message error";
-    message.textContent="Confira nome, WhatsApp, ao menos uma área de interesse e a autorização para uso dos dados.";
+    message.textContent="Confira nome, WhatsApp, ao menos uma área de interesse, as perguntas de Sim/Não e a autorização para uso dos dados.";
     return;
   }
 

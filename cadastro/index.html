@@ -23,7 +23,9 @@
     .public-talent-form label{display:grid;gap:7px;font-size:13px;font-weight:600;color:#596273}
     .public-talent-form input,.public-talent-form select,.public-talent-form textarea{width:100%;min-height:44px;border:1px solid #dce1e9;border-radius:6px;padding:11px 12px;font:14px "DM Sans",Arial,sans-serif;color:#303644;background:#fff}
     .public-talent-form textarea{min-height:92px;resize:vertical}
-    .public-talent-form .full{grid-column:1/-1}\n    .interest-fieldset{border:0;padding:0;margin:0;min-width:0}.interest-fieldset legend{font-size:13px;font-weight:600;color:#596273;margin-bottom:9px}.interest-fieldset legend span{font-weight:400;color:#858b98}.interest-options{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}.interest-options label{display:flex;align-items:center;gap:8px;font-weight:400}.interest-options input{width:17px;min-height:17px;margin:0;flex:0 0 auto}
+    .public-talent-form .full{grid-column:1/-1}
+    .interest-fieldset{border:0;padding:0;margin:0;min-width:0}.interest-fieldset legend{font-size:13px;font-weight:600;color:#596273;margin-bottom:9px}.interest-fieldset legend span{font-weight:400;color:#858b98}.interest-options{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}.interest-options label{display:flex;align-items:center;gap:8px;font-weight:400}.interest-options input{width:17px;min-height:17px;margin:0;flex:0 0 auto}
+    .yesno-options{display:flex;gap:22px}.yesno-options label{display:flex;align-items:center;gap:8px;font-weight:400}.yesno-options input{width:17px;min-height:17px;margin:0;flex:0 0 auto}
     .public-talent-form .consent{display:flex;align-items:flex-start;gap:9px;font-weight:400;line-height:1.5}
     .public-talent-form .consent input{width:17px;min-height:17px;margin-top:2px;flex:0 0 auto}
     .public-talent-form button{min-height:46px}
@@ -46,7 +48,9 @@
         <label>WhatsApp<input id="candidatePhone" type="tel" maxlength="25" autocomplete="tel" placeholder="(19) 99999-9999" required></label>
         <label>E-mail (opcional)<input id="candidateEmail" type="email" maxlength="120" autocomplete="email" placeholder="voce@email.com"></label>
         <fieldset class="full interest-fieldset"><legend>Áreas de interesse <span>(selecione uma ou mais)</span></legend><div class="interest-options"><label><input type="checkbox" name="candidateRole" value="Salão / Garçom"> Salão / Garçom</label><label><input type="checkbox" name="candidateRole" value="Bar / Bartender"> Bar / Bartender</label><label><input type="checkbox" name="candidateRole" value="Cozinha"> Cozinha</label><label><input type="checkbox" name="candidateRole" value="Caixa"> Caixa</label><label><input type="checkbox" name="candidateRole" value="Limpeza / Apoio"> Limpeza / Apoio</label><label><input type="checkbox" name="candidateRole" value="Freelancer para eventos"> Freelancer para eventos</label><label><input type="checkbox" name="candidateRole" value="Outra"> Outra</label></div></fieldset>
-        <label class="full">Experiência profissional<textarea id="candidateExperience" maxlength="300" placeholder="Conte brevemente onde já trabalhou e o que sabe fazer"></textarea></label>
+        <fieldset class="full interest-fieldset"><legend>Já trabalhou em bar ou restaurante?</legend><div class="yesno-options"><label><input type="radio" name="candidateHasExperience" value="sim" required> Sim</label><label><input type="radio" name="candidateHasExperience" value="nao"> Não</label></div></fieldset>
+        <label class="full">Onde trabalhou e o que fazia? (opcional)<textarea id="candidateExperience" maxlength="300" placeholder="Ex.: 2 anos no Bar do Zé, como garçom"></textarea></label>
+        <fieldset class="full interest-fieldset"><legend>Tem transporte próprio?</legend><div class="yesno-options"><label><input type="radio" name="candidateOwnTransport" value="sim" required> Sim</label><label><input type="radio" name="candidateOwnTransport" value="nao"> Não</label></div></fieldset>
         <label class="full">Disponibilidade<input id="candidateAvailability" maxlength="120" placeholder="Ex.: noites, finais de semana, dias específicos"></label>
         <label class="full">Foi indicado por alguém? (opcional)<input id="candidateReferralName" maxlength="100" placeholder="Nome de quem indicou você"></label>
         <label class="full consent"><input id="privacyAccepted" type="checkbox" required><span>Autorizo o Città Boteco de Vinhos a utilizar estes dados para avaliar meu perfil e entrar em contato sobre oportunidades de trabalho.</span></label>
@@ -56,6 +60,6 @@
       <p class="public-privacy">Seus dados serão utilizados para fins de recrutamento e ficarão disponíveis somente à administração responsável pelo RH. O envio do cadastro não garante contratação.</p>
     </section>
   </main>
-  <script type="module" src="./cadastro.js"></script>
+  <script type="module" src="./cadastro.js?v=20261210-simnao"></script>
 </body>
 </html>
