@@ -34,10 +34,10 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 - Autorize a conta `adegacitta@gmail.com` pelo botão **Conectar agenda** no módulo Reservas.
 - A leitura de reservas e os controles de chegada ficam restritos às regras administrativas existentes do Firestore.
 - **Ponto:** registro de entrada e saída pelo celular com captura de localização, histórico individual e consulta administrativa.
-- **Ponto e pagamentos:** lançamentos manuais de horas, valor-hora por pessoa da equipe, rateio igualitário da taxa de serviço e resumo mensal.
+- **Ponto e pagamentos:** conferência e correção do ponto, relatório por período (com planilha CSV), tela Pagar (horas × valor da hora + taxa de serviço), rateio igualitário da taxa (corrigível até alguém receber) e bônus da meta.
 - **Metas coletivas:** lançamento mensal, histórico, publicação do percentual e regra de elegibilidade após seis meses, com liberação manual administrativa.
-- **Sugestões e reclamações:** canal identificado da equipe, com consulta e acompanhamento restritos à administração.
-- **Painel inicial:** indicadores de equipe, captação, metas, indisponibilidades, aniversários e pendências.
+- **Sugestões e reclamações:** canal anônimo da equipe (nome e e-mail não são gravados com a mensagem), com consulta restrita à administração.
+- **Painel inicial:** indicadores de equipe, captação, metas, indisponibilidades, aniversários e pendências, além do botão **Exportar dados (backup)**, que baixa um .json com todas as coleções (use de vez em quando, pois cada documento conta como uma leitura).
 
 ## Tecnologia
 - HTML, CSS e JavaScript ES modules, hospedados no GitHub Pages.
