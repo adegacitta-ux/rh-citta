@@ -406,8 +406,14 @@ async function loadInitialClock(employeeId){
  return {ok:false,inconclusive:true};
 }
 function clockDuration(start,end){
- const a=start?.toMillis?.(),b=end?.toMillis?.();if(!a||!b||b<a)return "—";
- const mins=Math.floor((b-a)/60000);return Math.floor(mins/60)+"h "+String(mins%60).padStart(2,"0")+"min";
+ const mins=clockDurationMinutes(start,end);return mins===null?"—":clockFormatMinutes(mins);
+}
+function clockDurationMinutes(start,end){
+ const a=start?.toMillis?.(),b=end?.toMillis?.();if(a===undefined||b===undefined||b<a)return null;
+ return Math.floor((b-a)/60000);
+}
+function clockFormatMinutes(mins){
+ return Math.floor(mins/60)+"h "+String(mins%60).padStart(2,"0")+"min";
 }
 const CITTA_GPS={latitude:-22.5521749,longitude:-47.436919,radiusMeters:100,maxAccuracyMeters:50};
 function distanceBetweenMeters(lat1,lon1,lat2,lon2){
@@ -1238,6 +1244,8 @@ function renderTimeClockAdmin(){
  if(stats)stats.textContent=groups.length+" colaborador(es) no dia • "+entryCount+" marcação(ões) • "+openCount+" em andamento";
  target.innerHTML=groups.length?groups.map(group=>{
   const times=group.entries.sort((a,b)=>(a.entryAt?.toMillis?.()||0)-(b.entryAt?.toMillis?.()||0)).map(entry=>"Entrada "+clockTimeLabel(entry.entryAt)+" • Saída "+(entry.exitAt?clockTimeLabel(entry.exitAt):"em aberto")).join(" · ");
+  const completedMinutes=group.entries.reduce((sum,entry)=>sum+(entry.exitAt?clockDurationMinutes(entry.entryAt,entry.exitAt)||0:0),0),openEntries=group.entries.filter(entry=>!entry.exitAt).length;
+  const totalHours='<small class="clock-day-total">Horas encerradas: '+clockFormatMinutes(completedMinutes)+(openEntries?' • '+openEntries+' registro(s) em andamento, ainda não somado(s)':'')+'</small>';
   const payment=dailyPaymentRows.get(clockDayPaymentId(day,group.employeeId)),paid=payment?.status==="paid";
   const entryDetails=group.entries.map(entry=>{
    const note=entry.entryAdjustmentReason||entry.adjustmentReason||"";
@@ -1246,7 +1254,7 @@ function renderTimeClockAdmin(){
    const close=entry.exitAt?"":'<button class="btn btn-outline" type="button" data-close-clock="'+escapeHtml(entry.id)+'">Encerrar registro</button>';
    return '<div class="clock-entry-detail"><small>Entrada '+clockTimeLabel(entry.entryAt)+' • Saída '+(entry.exitAt?clockTimeLabel(entry.exitAt):"em aberto")+(label?' • '+label:'')+(note?' • Motivo: '+escapeHtml(note):'')+'</small>'+adjust+close+'</div>';
   }).join("");
-  return '<article class="clock-day-row"><div class="clock-day-person"><b>'+escapeHtml(group.name)+'</b>'+entryDetails+'</div><label class="clock-payment-check"><input type="checkbox" data-day-payment="'+escapeHtml(day)+'" data-payment-employee="'+escapeHtml(group.employeeId)+'" data-payment-name="'+escapeHtml(group.name)+'" '+(paid?"checked":"")+'><span>'+(paid?"Pago":"A pagar")+'</span></label></article>';
+  return '<article class="clock-day-row"><div class="clock-day-person"><b>'+escapeHtml(group.name)+'</b>'+totalHours+entryDetails+'</div><label class="clock-payment-check"><input type="checkbox" data-day-payment="'+escapeHtml(day)+'" data-payment-employee="'+escapeHtml(group.employeeId)+'" data-payment-name="'+escapeHtml(group.name)+'" '+(paid?"checked":"")+'><span>'+(paid?"Pago":"A pagar")+'</span></label></article>';
  }).join(""):'<p class="muted">Nenhuma marcação neste dia.</p>';
  target.querySelectorAll("[data-close-clock]").forEach(button=>button.addEventListener("click",async()=>{
   const reason=prompt("Informe o motivo para encerrar este registro aberto:");
