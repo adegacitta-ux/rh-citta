@@ -17,19 +17,21 @@ const firebaseConfig = {
 
 export const firebaseApp = initializeApp(firebaseConfig);
 
-// App Check uses the public reCAPTCHA Enterprise site key registered for RH Città Web.
-// Keep enforcement disabled in Firebase Console until traffic is verified in monitoring.
-export const appCheck = initializeAppCheck(firebaseApp, {
-  provider: new ReCaptchaEnterpriseProvider("6LdRbkQuAAAAAFqN7m2lqjBIQ6aGIZZSJl6OBMtv"),
+// App Check DESLIGADO (10/12/2026): a chave do reCAPTCHA respondeu 400 (appCheck/recaptcha-error)
+// e a tela ficou em "Carregando...". Para religar, corrija a chave no console e troque para true.
+const APP_CHECK_ENABLED = false;
+const APP_CHECK_SITE_KEY = "6LdRbkQuAAAAAFqN7m2lqjBIQ6aGIZZSJl6OBMtv";
+export const appCheck = APP_CHECK_ENABLED ? initializeAppCheck(firebaseApp, {
+  provider: new ReCaptchaEnterpriseProvider(APP_CHECK_SITE_KEY),
   isTokenAutoRefreshEnabled: true
-});
+}) : null;
 
-// Diagnóstico (só no console do navegador, F12): mostra se o App Check conseguiu um token.
-// Se falhar, a mensagem traz o motivo (ex.: chave de API sem a "Firebase App Check API" liberada,
-// domínio não autorizado na chave do reCAPTCHA ou API do reCAPTCHA Enterprise desativada).
-getToken(appCheck, false)
-  .then(() => console.info("RH Città - App Check OK: token emitido."))
-  .catch(error => console.warn("RH Città - App Check FALHOU:", error?.code || "", error?.message || error));
+// Diagnóstico (console do navegador, F12): mostra se o App Check conseguiu um token.
+if (appCheck) {
+  getToken(appCheck, false)
+    .then(() => console.info("RH Città - App Check OK: token emitido."))
+    .catch(error => console.warn("RH Città - App Check FALHOU:", error?.code || "", error?.message || error));
+}
 
 export const auth = getAuth(firebaseApp);
 export const db = getFirestore(firebaseApp);
