@@ -508,6 +508,12 @@ body{background:var(--paper);color:var(--ink)}
  .pay-day-action strong{text-align:left;min-width:0}
 }
 .pay-card-head small.pay-pix{margin:0;font-size:11px}
+.goal-bonus-fields{margin:14px 0 4px;padding-top:12px;border-top:1px dashed var(--line)}.goal-bonus-fields>b{font-size:12px}
+.employee-goal-bonus{margin:10px 0 0;font-size:13px;color:#53724e}
+.pay-bonus{border:1px solid #dce8d7;background:#f6faf4;border-radius:10px;padding:14px 16px;margin:6px 0 4px}
+.pay-bonus.is-pending{background:#f7f6f2;border-color:var(--line)}
+.pay-bonus>b,.pay-bonus small{display:block}.pay-bonus small{font-size:11px;color:var(--muted);margin-top:4px}
+.pay-bonus-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.pay-bonus-head b{display:block;font-size:14px}
 /* Aviso do ponto do colaborador: grande e colorido para não passar despercebido. */
 .clock-feedback{margin:12px 0;padding:14px 16px;border-radius:8px;font-size:15px;font-weight:600;line-height:1.45;border:2px solid transparent}
 .clock-feedback[hidden]{display:none}
