@@ -630,3 +630,18 @@ body{background:var(--paper);color:var(--ink)}
 .clock-done b{font-size:17px;color:#1f5c37}
 .clock-done small{font-size:13px;color:#2b8a3e;margin-top:4px}
 .clock-done p{margin:10px 0 0;font:700 20px "DM Sans",Arial,sans-serif;color:#1f5c37}
+
+/* Valores ocultos em "Meus ganhos" (toque para ver) */
+.emp-money-bar{display:flex;justify-content:flex-end;margin:-4px 0 8px}
+.emp-money-toggle{border:1px solid #e3dcf5;background:#f7f4ff;color:#5b3fb5;border-radius:999px;padding:6px 12px;font:600 13px "DM Sans",Arial,sans-serif;cursor:pointer}
+.money-hidden .emp-money{font-size:0;cursor:pointer}
+.money-hidden .emp-money::before{content:"R$ ••••";font-size:14px}
+.money-hidden .emp-earn-hero .emp-money::before{font-size:42px}
+.money-hidden small .emp-money::before{font-size:12px}
+.money-hidden strong .emp-money::before,.money-hidden summary .emp-money::before{font-size:15px}
+.money-hidden .emp-earn-hero strong .emp-money::before{font-size:42px}
+
+/* Marca d'água leve com o nome do colaborador (desencoraja print/compartilhamento) */
+.emp-app{position:relative}
+.emp-watermark{position:fixed;inset:-20%;z-index:50;pointer-events:none;display:flex;flex-wrap:wrap;align-content:flex-start;gap:70px 50px;transform:rotate(-24deg);opacity:.06;overflow:hidden;user-select:none;-webkit-user-select:none}
+.emp-watermark span{font:700 15px "DM Sans",Arial,sans-serif;color:#2b2140;white-space:nowrap}
