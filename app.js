@@ -869,13 +869,18 @@ function activeAgendaTemplate(){
  <div class="shift-employee-field"><span class="field-label">Escolha um ou mais freelancers</span><input type="hidden" id="shiftEmployee" name="shiftEmployee"><div class="shift-selection-actions"><button type="button" class="text-button" id="selectAllShiftEmployees">Selecionar todos</button><button type="button" class="text-button" id="clearShiftEmployees">Limpar seleção</button><span id="shiftSelectionCount" class="shift-selection-count" aria-live="polite">Carregando equipe...</span></div><div id="shiftEmployeeButtons" class="employee-choice-buttons"><p class="muted">Carregando equipe...</p></div></div>
  <label>Data<input id="shiftDate" type="date" required></label>
  <label>Horário de início (opcional)<input id="shiftStart" type="time"></label>
- <label>Horário de término (opcional)<input id="shiftEnd" type="time"></label>
+ <label>Horário de término (opcional)<input id="shiftEnd" type="time"><small class="muted">Se for menor que o início, conta como dia seguinte.</small></label>
  <label>Função / observação<input id="shiftRole" maxlength="100" placeholder="Ex.: salão, cozinha, bar"></label>
  </div><p class="form-error" id="shiftError" role="alert"></p><button class="btn btn-dark" id="saveShiftBtn" type="submit">Adicionar à agenda</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PROGRAMAÇÃO</div><h2>Escalas cadastradas</h2></div><button class="btn btn-dark" id="refreshAgenda">Atualizar</button></div><div id="shiftConfirmationAlerts" aria-live="polite"></div><div id="shiftList"><p class="muted">Carregando escalas...</p></div></div>
  <div class="panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Indisponibilidades da equipe</h2><div id="unavailableList"><p class="muted">Carregando...</p></div></div>`;
 }
 
+// Escala que passa da meia-noite: término menor que o início significa dia seguinte.
+function shiftTimeLabel(shift){
+ if(!shift?.start||!shift?.end)return "Horário não definido";
+ return shift.start+" às "+shift.end+(shift.end<shift.start?" (dia seguinte)":"");
+}
 function setCalendarSyncStatus(message,isError=false){
  const el=document.getElementById("calendarSyncStatus");
  if(el){el.textContent=message;el.classList.toggle("error",isError);}
@@ -1042,7 +1047,7 @@ async function runGoogleCalendarSync(){
    if(data.shifts.length){
     for(const item of data.shifts){
      const responseLabel=item.responseStatus==="confirmed"?"CONFIRMADO":item.responseStatus==="declined"?"RECUSADO":"PENDENTE";
-     lines.push("• "+item.name+(item.start&&item.end?" — "+item.start+" às "+item.end:" — Horário não definido")+(item.role?" — "+item.role:"")+" — "+responseLabel);
+     lines.push("• "+item.name+" — "+shiftTimeLabel(item)+(item.role?" — "+item.role:"")+" — "+responseLabel);
     }
    }else lines.push("Nenhuma escala cadastrada.");
    lines.push("","INDISPONIBILIDADES");
@@ -1145,7 +1150,7 @@ async function loadActiveAgenda(){
      const response=s.responseStatus||"pending";
      const responseLabel=response==="confirmed"?"Confirmado":response==="declined"?"Recusado":"Pendente";
      const responseClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
-     return `<article class="agenda-row"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span></div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
+     return `<article class="agenda-row"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span></div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
     }).join("")}</div>
    </section>`).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
   const unavailableList=document.getElementById("unavailableList");
@@ -1156,7 +1161,7 @@ async function loadActiveAgenda(){
 async function saveShift(event){
  event.preventDefault();const form=event.currentTarget,button=document.getElementById("saveShiftBtn"),err=document.getElementById("shiftError");
  const employeeIds=[...selectedShiftEmployees],date=form.shiftDate.value,start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
- if(!employeeIds.length||!date||((start&&!end)||(!start&&end))||(start&&end&&end<=start)){err.textContent="Selecione pelo menos um freelancer e informe a data. Os dois horários são opcionais, mas, se preencher um, informe também o outro e deixe o término depois do início.";return;}
+ if(!employeeIds.length||!date||((start&&!end)||(!start&&end))||(start&&end&&end===start)){err.textContent="Selecione pelo menos um freelancer e informe a data. Os dois horários são opcionais, mas, se preencher um, informe também o outro. Término igual ao início não é aceito; se o turno passa da meia-noite, informe o término do dia seguinte (ex.: 18:00 às 02:00).";return;}
  button.disabled=true;button.textContent="Salvando...";
  try{
   const employees=await Promise.all(employeeIds.map(uid=>getDoc(doc(db,"employees",uid))));
@@ -1167,7 +1172,7 @@ async function saveShift(event){
    batch.set(ref,{uid,date,start,end,role,status:"scheduled",responseStatus:"pending",responseAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});
   });
   await batch.commit();
-  form.reset();selectedShiftEmployees.clear();err.textContent=employeeIds.length+" escala(s) publicada(s) como pendentes."+(googleCalendarToken?" A sincronização com o Google Agenda será atualizada agora.":" Conecte o Google Calendar para enviá-las à agenda.");
+  form.reset();selectedShiftEmployees.clear();err.textContent=employeeIds.length+" escala(s) publicada(s) como pendentes."+(start&&end&&end<start?" Término no dia seguinte.":"")+(googleCalendarToken?" A sincronização com o Google Agenda será atualizada agora.":" Conecte o Google Calendar para enviá-las à agenda.");
   await loadActiveAgenda();
   if(googleCalendarToken)await runGoogleCalendarSync();
  }catch(error){console.error(error);err.textContent=error.message||"Não foi possível salvar as escalas. Confira as regras do Firestore.";}
@@ -1220,7 +1225,7 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
    const response=s.responseStatus||"pending";
    const statusLabel=response==="confirmed"?"Presença confirmada":response==="declined"?"Não poderá comparecer":"Aguardando sua resposta";
    const statusClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
-   return `<article class="agenda-row employee-shift-row"><div><b>${dateLabel(s.date)}</b><small>${s.start&&s.end?escapeHtml(s.start)+" às "+escapeHtml(s.end):"Horário não definido"} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${statusClass}">${statusLabel}</span></div><div class="shift-response-actions"><button type="button" class="btn btn-dark" data-respond-shift="${escapeHtml(s.id)}" data-response="confirmed">${response==="confirmed"?"Confirmado":"Vou"}</button><button type="button" class="btn btn-outline" data-respond-shift="${escapeHtml(s.id)}" data-response="declined">${response==="declined"?"Recusado":"Não vou"}</button></div></article>`;
+   return `<article class="agenda-row employee-shift-row"><div><b>${dateLabel(s.date)}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${statusClass}">${statusLabel}</span></div><div class="shift-response-actions"><button type="button" class="btn btn-dark" data-respond-shift="${escapeHtml(s.id)}" data-response="confirmed">${response==="confirmed"?"Confirmado":"Vou"}</button><button type="button" class="btn btn-outline" data-respond-shift="${escapeHtml(s.id)}" data-response="declined">${response==="declined"?"Recusado":"Não vou"}</button></div></article>`;
   }).join(""):'<p class="muted">Você ainda não possui escalas futuras.</p>';
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
   unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)}</b><small>${escapeHtml(u.reason||"Indisponibilidade informada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted">Nenhuma data informada.</p>';
