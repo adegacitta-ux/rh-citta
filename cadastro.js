@@ -39,7 +39,8 @@ form.addEventListener("submit", async event => {
   const name = document.getElementById("candidateName").value.trim();
   const phone = document.getElementById("candidatePhone").value.trim();
   const email = document.getElementById("candidateEmail").value.trim().toLowerCase();
-  const roles = [...form.querySelectorAll('input[name="candidateRole"]:checked')].map(input => input.value);\n  const role = roles.join(", ");
+  const roles = [...form.querySelectorAll('input[name="candidateRole"]:checked')].map(input => input.value);
+  const role = roles.join(", ");
   const experience = document.getElementById("candidateExperience").value.trim();
   const availability = document.getElementById("candidateAvailability").value.trim();
   const referralName = document.getElementById("candidateReferralName").value.trim();
