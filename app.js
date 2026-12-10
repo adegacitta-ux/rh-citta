@@ -875,7 +875,7 @@ function renderAdmin(){
     </aside>
     <main class="main-area"><header class="topbar"><button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button><div class="breadcrumb">Città <span>/</span> <b id="breadcrumbCurrent">Visão geral</b></div><div class="top-actions"><span class="today" id="todayLabel"></span><div class="avatar">RC</div></div></header><section class="content" id="appContent"></section><footer class="footer">CITTÀ BOTECO DE VINHOS • RH CITTÀ</footer></main><div class="mobile-overlay" id="mobileOverlay"></div>`;
   document.getElementById("appContent").innerHTML=dashboardTemplate();
-  document.getElementById("refreshDashboard").addEventListener("click",loadDashboard);document.getElementById("exportBackup").addEventListener("click",exportBackup);loadDashboard();
+  document.getElementById("refreshDashboard").addEventListener("click",loadDashboard);document.getElementById("exportBackup").addEventListener("click",exportBackup);document.getElementById("saveBackupDrive").addEventListener("click",saveBackupToDrive);loadDashboard();
   setToday();
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
   if(!navListenerAttached){document.addEventListener("click",handleNavigation);navListenerAttached=true;}
@@ -888,17 +888,67 @@ function birthdayLabel(x){if(/^\d{2}\/\d{2}$/.test(x?.birthday||""))return x.bir
 // documento, então é para usar de vez em quando (ex.: uma vez por mês), não todo dia.
 const BACKUP_COLLECTIONS=["employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","reservations","reservation_day_settings","payroll_entries","payroll_closures"];
 function backupValue(value){if(value===null||value===undefined)return value;if(typeof value.toDate==="function")return value.toDate().toISOString();if(Array.isArray(value))return value.map(backupValue);if(typeof value==="object"){const out={};Object.entries(value).forEach(([k,v])=>out[k]=backupValue(v));return out;}return value;}
+async function buildBackup(){
+ const data={exportedAt:new Date().toISOString(),exportedBy:auth.currentUser?.email||auth.currentUser?.uid||"",collections:{}},failed=[];let total=0;
+ for(const name of BACKUP_COLLECTIONS){try{const snap=await getDocs(collection(db,name));data.collections[name]=snap.docs.map(d=>({id:d.id,...backupValue(d.data())}));total+=snap.size;}catch(error){console.warn("Backup: sem acesso a",name,error);failed.push(name);}}
+ return {json:JSON.stringify(data,null,1),total,failed,fileName:`rh-citta-backup-${todayKey()}.json`};
+}
 async function exportBackup(){
  const button=document.getElementById("exportBackup"),message=document.getElementById("backupMessage");if(!button)return;
  button.disabled=true;button.textContent="Exportando...";if(message)message.textContent="";
- const data={exportedAt:new Date().toISOString(),exportedBy:auth.currentUser?.email||auth.currentUser?.uid||"",collections:{}},failed=[];let total=0;
- for(const name of BACKUP_COLLECTIONS){try{const snap=await getDocs(collection(db,name));data.collections[name]=snap.docs.map(d=>({id:d.id,...backupValue(d.data())}));total+=snap.size;}catch(error){console.warn("Backup: sem acesso a",name,error);failed.push(name);}}
- const blob=new Blob([JSON.stringify(data,null,1)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");
- a.href=url;a.download=`rh-citta-backup-${todayKey()}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
- if(message)message.textContent=`Backup baixado: ${total} registros.`+(failed.length?` Sem acesso a: ${failed.join(", ")}.`:" Guarde o arquivo no Drive ou no computador.");
- button.disabled=false;button.textContent="Exportar dados (backup)";
+ try{
+  const {json,total,failed,fileName}=await buildBackup();
+  const blob=new Blob([json],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download=fileName;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  if(message)message.textContent=`Backup baixado: ${total} registros.`+(failed.length?` Sem acesso a: ${failed.join(", ")}.`:" Guarde o arquivo no Drive ou no computador.");
+ }catch(error){console.error(error);if(message)message.textContent="Não foi possível gerar o backup: "+(error.message||error);}
+ finally{button.disabled=false;button.textContent="Exportar dados (backup)";}
 }
-function dashboardTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">PAINEL DE CONTROLE</div><h1>Visão geral</h1><p class="muted">Indicadores operacionais do RH Città.</p></div><div><button class="btn btn-outline" id="exportBackup" type="button" title="Baixa uma cópia de todos os dados em um arquivo .json">Exportar dados (backup)</button> <button class="btn btn-outline" id="refreshDashboard" type="button">Atualizar painel</button></div></div><p class="muted" id="backupMessage" role="status"></p><div class="stats-grid"><article class="stat-card"><div class="stat-top"><span>Freelancers ativos</span><span>♙</span></div><strong id="dashActive">—</strong><small>Equipe aprovada</small></article><article class="stat-card"><div class="stat-top"><span>Captação pendente</span><span>♧</span></div><strong id="dashCandidates">—</strong><small>Contatos em aberto</small></article><article class="stat-card"><div class="stat-top"><span>Meta coletiva</span><span>◎</span></div><strong id="dashGoal">—</strong><small>Percentual do mês</small></article><article class="stat-card"><div class="stat-top"><span>Indisponibilidades futuras</span><span>▦</span></div><strong id="dashAvailability">—</strong><small>Datas informadas</small></article></div><div class="dashboard-grid"><article class="panel"><div class="eyebrow">PRÓXIMOS ANIVERSÁRIOS</div><h2>Equipe</h2><div id="dashBirthdays"><p class="muted">Carregando...</p></div></article><article class="panel"><div class="eyebrow">PENDÊNCIAS DO RH</div><h2>Atendimento</h2><div id="dashPending"><p class="muted">Carregando...</p></div></article></div>`;}
+// Backup no Google Drive: login Google só com o escopo drive.file (o app enxerga apenas
+// os arquivos e a pasta que ele mesmo criou). Nada é salvo automaticamente; só ao clicar.
+const GOOGLE_DRIVE_SCOPE="https://www.googleapis.com/auth/drive.file",BACKUP_DRIVE_FOLDER="RH Città - Backups";
+let googleDriveTokenClient=null,googleDriveToken=null;
+function requestGoogleDriveToken(){
+ return new Promise((resolve,reject)=>{
+  if(!window.google?.accounts?.oauth2){reject(new Error("A biblioteca de autenticação do Google não carregou. Atualize a página e tente novamente."));return;}
+  if(googleDriveToken){resolve(googleDriveToken);return;}
+  const handlers={resolve,reject};
+  if(!googleDriveTokenClient)googleDriveTokenClient=window.google.accounts.oauth2.initTokenClient({client_id:GOOGLE_CALENDAR_CLIENT_ID,scope:GOOGLE_DRIVE_SCOPE,
+   callback:response=>{if(response.error){googleDriveToken=null;googleDriveTokenClient._h.reject(new Error(response.error_description||response.error));return;}googleDriveToken=response.access_token;setTimeout(()=>{googleDriveToken=null;},(Number(response.expires_in)||3000)*1000-60000);googleDriveTokenClient._h.resolve(googleDriveToken);},
+   error_callback:error=>googleDriveTokenClient._h.reject(new Error(error.message||"Não foi possível abrir a autorização do Google."))});
+  googleDriveTokenClient._h=handlers;
+  googleDriveTokenClient.requestAccessToken({prompt:""});
+ });
+}
+async function googleDriveFetch(url,options={}){
+ const response=await fetch(url,{...options,headers:{"Authorization":"Bearer "+googleDriveToken,...(options.headers||{})}});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok){if(response.status===401)googleDriveToken=null;const msg=data.error?.message||("Erro na API do Google Drive ("+response.status+").");throw new Error(/has not been used|is disabled|accessNotConfigured/i.test(msg)?"A API do Google Drive ainda não está ativada no Google Cloud (veja o passo a passo).":msg);}
+ return data;
+}
+async function backupDriveFolderId(){
+ const q=encodeURIComponent(`name='${BACKUP_DRIVE_FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+ const found=await googleDriveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&spaces=drive`);
+ if(found.files?.length)return found.files[0].id;
+ const created=await googleDriveFetch("https://www.googleapis.com/drive/v3/files?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:BACKUP_DRIVE_FOLDER,mimeType:"application/vnd.google-apps.folder"})});
+ return created.id;
+}
+async function saveBackupToDrive(){
+ const button=document.getElementById("saveBackupDrive"),message=document.getElementById("backupMessage");if(!button)return;
+ button.disabled=true;button.textContent="Conectando ao Google...";if(message)message.textContent="";
+ try{
+  await requestGoogleDriveToken();
+  button.textContent="Gerando backup...";
+  const {json,total,failed,fileName}=await buildBackup();
+  button.textContent="Enviando ao Drive...";
+  const folderId=await backupDriveFolderId(),boundary="rhcitta"+Date.now();
+  const body=`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name:fileName,parents:[folderId],mimeType:"application/json"})}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${json}\r\n--${boundary}--`;
+  const file=await googleDriveFetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink",{method:"POST",headers:{"Content-Type":`multipart/related; boundary=${boundary}`},body});
+  if(message)message.innerHTML=`Backup salvo no Drive (pasta "${escapeHtml(BACKUP_DRIVE_FOLDER)}"): ${total} registros.`+(failed.length?` Sem acesso a: ${escapeHtml(failed.join(", "))}.`:"")+(file.webViewLink?` <a href="${escapeHtml(file.webViewLink)}" target="_blank" rel="noopener">Abrir no Drive</a>`:"");
+ }catch(error){console.error(error);if(message)message.textContent="Não foi possível salvar no Drive: "+(error.message||error);}
+ finally{button.disabled=false;button.textContent="Salvar backup no Drive";}
+}
+function dashboardTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">PAINEL DE CONTROLE</div><h1>Visão geral</h1><p class="muted">Indicadores operacionais do RH Città.</p></div><div><button class="btn btn-outline" id="saveBackupDrive" type="button" title="Salva uma cópia de todos os dados numa pasta do seu Google Drive">Salvar backup no Drive</button> <button class="btn btn-outline" id="exportBackup" type="button" title="Baixa uma cópia de todos os dados em um arquivo .json">Exportar dados (backup)</button> <button class="btn btn-outline" id="refreshDashboard" type="button">Atualizar painel</button></div></div><p class="muted" id="backupMessage" role="status"></p><div class="stats-grid"><article class="stat-card"><div class="stat-top"><span>Freelancers ativos</span><span>♙</span></div><strong id="dashActive">—</strong><small>Equipe aprovada</small></article><article class="stat-card"><div class="stat-top"><span>Captação pendente</span><span>♧</span></div><strong id="dashCandidates">—</strong><small>Contatos em aberto</small></article><article class="stat-card"><div class="stat-top"><span>Meta coletiva</span><span>◎</span></div><strong id="dashGoal">—</strong><small>Percentual do mês</small></article><article class="stat-card"><div class="stat-top"><span>Indisponibilidades futuras</span><span>▦</span></div><strong id="dashAvailability">—</strong><small>Datas informadas</small></article></div><div class="dashboard-grid"><article class="panel"><div class="eyebrow">PRÓXIMOS ANIVERSÁRIOS</div><h2>Equipe</h2><div id="dashBirthdays"><p class="muted">Carregando...</p></div></article><article class="panel"><div class="eyebrow">PENDÊNCIAS DO RH</div><h2>Atendimento</h2><div id="dashPending"><p class="muted">Carregando...</p></div></article></div>`;}
 async function loadDashboard(){const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};try{const [employees,candidates,availability,goal,feedback]=await Promise.all([getDocs(collection(db,"employees")),getDocs(collection(db,"recruitment_candidates")),getDocs(query(collection(db,"availability"),where("date",">=",todayKey()))),getDoc(doc(db,"goal_public",currentMonthKey())),getDocs(query(collection(db,"employee_feedback"),where("status","==","open")))]);const active=employees.docs.map(d=>d.data()).filter(x=>x.status==="active");const pending=candidates.docs.map(d=>d.data()).filter(x=>!["rejected","hired"].includes(x.stage));const future=availability.docs.map(d=>d.data()).filter(x=>x.status!=="cancelled"&&(x.date||"")>=todayKey());set("dashActive",active.length);set("dashCandidates",pending.length);set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");set("dashAvailability",future.length);const birthdays=active.map(x=>({name:x.fullName||"Freelancer",birthday:birthdayLabel(x)})).filter(x=>/^\d{2}\/\d{2}$/.test(x.birthday)).map(x=>({...x,sort:x.birthday.slice(3)+x.birthday.slice(0,2)})).sort((a,b)=>a.sort.localeCompare(b.sort));const now=new Date(),today=String(now.getDate()).padStart(2,"0")+"/"+String(now.getMonth()+1).padStart(2,"0");const todayKeySort=today.slice(3)+today.slice(0,2);const upcoming=[...birthdays.filter(x=>x.sort>=todayKeySort),...birthdays.filter(x=>x.sort<todayKeySort)].slice(0,5);const birthEl=document.getElementById("dashBirthdays");if(birthEl)birthEl.innerHTML=upcoming.length?upcoming.map(x=>`<article class="agenda-row"><b>${escapeHtml(x.name)}</b><small>${x.birthday}</small></article>`).join(""):'<p class="muted">Nenhum aniversário cadastrado nos próximos registros.</p>';const pendingEl=document.getElementById("dashPending");if(pendingEl)pendingEl.innerHTML=`<p>${feedback.size} manifestação(ões) da equipe aguardando consulta.</p><p>${pending.length} candidato(s) em processo de captação.</p><button class="btn btn-outline" type="button" data-view="feedback">Abrir manifestações</button>`;}catch(error){console.error("Falha no painel:",error);["dashActive","dashCandidates","dashGoal","dashAvailability"].forEach(id=>set(id,"—"));const el=document.getElementById("dashPending");if(el)el.innerHTML='<p class="form-error">Não foi possível carregar todos os indicadores. Confira as permissões do Firestore.</p>';}}
 
 function currentMonthKey(){
@@ -2388,7 +2438,7 @@ function navigate(view){
  document.getElementById("breadcrumbCurrent").textContent=viewNames[view];
  document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
  closeMenu();window.scrollTo({top:0,behavior:"smooth"});
- if(view==="dashboard"){content.innerHTML=dashboardTemplate();document.getElementById("refreshDashboard").addEventListener("click",loadDashboard);document.getElementById("exportBackup").addEventListener("click",exportBackup);loadDashboard();
+ if(view==="dashboard"){content.innerHTML=dashboardTemplate();document.getElementById("refreshDashboard").addEventListener("click",loadDashboard);document.getElementById("exportBackup").addEventListener("click",exportBackup);document.getElementById("saveBackupDrive").addEventListener("click",saveBackupToDrive);loadDashboard();
  }else if(view==="employees"){
   content.innerHTML=employeesTemplate();
   document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);
