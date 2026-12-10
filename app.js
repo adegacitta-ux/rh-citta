@@ -2,6 +2,7 @@ import { auth, db } from "./firebase.js";
 import { renderReservationsPage } from "./reservations.js?v=20261210-nomes1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, addDaysToDateKey } from "./payroll.mjs";
 import { clockExitReminderAt, validateClockExit } from "./clock.mjs";
+import { buildShiftWhatsAppMessage, shiftWhatsAppLink } from "./whatsapp.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
 const GOOGLE_CALENDAR_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
@@ -1162,7 +1163,7 @@ function activeAgendaTemplate(){
  <label>Horário de início (opcional)<input id="shiftStart" type="time"></label>
  <label>Horário de término (opcional)<input id="shiftEnd" type="time"><small class="muted">Se for menor que o início, conta como dia seguinte.</small></label>
  <label>Função / observação<input id="shiftRole" maxlength="100" placeholder="Ex.: salão, cozinha, bar"></label>
- </div><p class="form-error" id="shiftError" role="alert"></p><button class="btn btn-dark" id="saveShiftBtn" type="submit">Adicionar à agenda</button></form></div>
+ </div><p class="form-error" id="shiftError" role="alert"></p><button class="btn btn-dark" id="saveShiftBtn" type="submit">Adicionar à agenda</button></form><div id="shiftNotify" class="shift-notify" aria-live="polite"></div></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PROGRAMAÇÃO</div><h2>Escalas cadastradas</h2></div><button class="btn btn-dark" id="refreshAgenda">Atualizar</button></div><div id="shiftConfirmationAlerts" aria-live="polite"></div><div id="shiftList"><p class="muted">Carregando escalas...</p></div></div>
  <div class="panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Indisponibilidades da equipe</h2><div id="unavailableList"><p class="muted">Carregando...</p></div></div>`;
 }
@@ -1405,6 +1406,28 @@ async function runGoogleCalendarSync(){
  }
 }
 
+// Aviso de escala pelo WhatsApp (gratuito): abre a conversa com a mensagem pronta; o RH só toca em Enviar.
+const WHATSAPP_NOTIFIED_KEY="rhCittaShiftWhatsAppNotified";
+function whatsappNotifiedIds(){try{return new Set(JSON.parse(localStorage.getItem(WHATSAPP_NOTIFIED_KEY)||"[]"));}catch{return new Set();}}
+function markWhatsappNotified(shiftId){try{const ids=[...whatsappNotifiedIds(),shiftId].slice(-300);localStorage.setItem(WHATSAPP_NOTIFIED_KEY,JSON.stringify([...new Set(ids)]));}catch{}}
+function shiftWhatsAppButton(shift,employee){
+ if(shift.status==="cancelled")return "";
+ const link=shiftWhatsAppLink(employee?.phone,buildShiftWhatsAppMessage({name:employee?.fullName,date:shift.date,start:shift.start,end:shift.end,role:shift.role,appUrl:location.origin+location.pathname}));
+ if(!link)return '<small class="whatsapp-missing">Sem celular válido no cadastro</small>';
+ const sent=whatsappNotifiedIds().has(shift.id);
+ return `<a class="btn btn-outline btn-small whatsapp-btn${sent?" is-sent":""}" href="${escapeHtml(link)}" target="_blank" rel="noopener" data-whatsapp-shift="${escapeHtml(shift.id)}">${sent?"✓ Avisado • reenviar":"Avisar no WhatsApp"}</a>`;
+}
+function handleWhatsappClick(event){
+ const button=event.target.closest("[data-whatsapp-shift]");if(!button)return;
+ markWhatsappNotified(button.dataset.whatsappShift);
+ document.querySelectorAll('[data-whatsapp-shift="'+CSS.escape(button.dataset.whatsappShift)+'"]').forEach(b=>{b.classList.add("is-sent");b.textContent="✓ Avisado • reenviar";});
+}
+function renderShiftNotify(created){
+ const target=document.getElementById("shiftNotify");if(!target)return;
+ if(!created.length){target.innerHTML="";return;}
+ target.innerHTML=`<div class="shift-notify-box"><b>Avise quem foi escalado</b><small class="muted">Cada botão abre o WhatsApp com a mensagem pronta. É só tocar em Enviar.</small>${created.map(({shift,employee})=>`<div class="shift-notify-row"><span>${escapeHtml(employee?.fullName||"Freelancer")}</span>${shiftWhatsAppButton(shift,employee)}</div>`).join("")}</div>`;
+}
+
 async function loadActiveAgenda(){
  const select=document.getElementById("shiftEmployee");const buttons=document.getElementById("shiftEmployeeButtons");if(!select||!buttons)return;
  try{
@@ -1416,6 +1439,7 @@ async function loadActiveAgenda(){
   const shiftRows=shifts.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   const allEmployees=employees.docs.map(d=>({id:d.id,...d.data()}));
   const names=Object.fromEntries(allEmployees.map(e=>[e.id,e.fullName||e.email||"Freelancer"]));
+  const employeesById=new Map(allEmployees.map(e=>[e.id,e]));
   const alerts=document.getElementById("shiftConfirmationAlerts");
   if(alerts){
    const now=Date.now(),deadlineMs=24*60*60*1000;
@@ -1441,7 +1465,7 @@ async function loadActiveAgenda(){
      const response=s.responseStatus||"pending";
      const responseLabel=response==="confirmed"?"Confirmado":response==="declined"?"Recusado":"Pendente";
      const responseClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
-     return `<article class="agenda-row"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span></div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
+     return `<article class="agenda-row"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span>${response==="pending"||response==="confirmed"?shiftWhatsAppButton(s,employeesById.get(s.uid)):""}</div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
     }).join("")}</div>
    </section>`).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
   const unavailableList=document.getElementById("unavailableList");
@@ -1457,12 +1481,14 @@ async function saveShift(event){
  try{
   const employees=await Promise.all(employeeIds.map(uid=>getDoc(doc(db,"employees",uid))));
   if(employees.some(employee=>!employee.exists()||employee.data().status!=="active"))throw new Error("Um ou mais colaboradores não estão ativos. Atualize a agenda e selecione novamente.");
-  const batch=writeBatch(db);
-  employeeIds.forEach(uid=>{
+  const batch=writeBatch(db),created=[];
+  employeeIds.forEach((uid,index)=>{
    const ref=doc(collection(db,"shifts"));
    batch.set(ref,{uid,date,start,end,role,status:"scheduled",responseStatus:"pending",responseAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});
+   created.push({shift:{id:ref.id,date,start,end,role,status:"scheduled"},employee:{id:uid,...employees[index].data()}});
   });
   await batch.commit();
+  renderShiftNotify(created);
   form.reset();selectedShiftEmployees.clear();err.textContent=employeeIds.length+" escala(s) publicada(s) como pendentes."+(start&&end&&end<start?" Término no dia seguinte.":"")+(googleCalendarToken?" A sincronização com o Google Agenda será atualizada agora.":" Conecte o Google Calendar para enviá-las à agenda.");
   await loadActiveAgenda();
   if(googleCalendarToken)await runGoogleCalendarSync();
@@ -2468,7 +2494,7 @@ function navigate(view){
   document.getElementById("goalForm").addEventListener("submit",saveGoal);
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   loadGoalForMonth();loadGoalHistory();
- }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
+ }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("shiftList").addEventListener("click",handleWhatsappClick);document.getElementById("shiftNotify").addEventListener("click",handleWhatsappClick);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
  }else if(view==="reservations"){renderReservationsPage(content);
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();
