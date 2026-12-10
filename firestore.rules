@@ -325,10 +325,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    match /{document=**} {
+    match /{collectionId}/{document=**} {
       // Keep the catch-all from overriding the immutable closure rule above.
+      // `document` is a path, not a string, so the collection name is compared directly.
       allow read, write: if isAdmin()
-        && !document.matches('^payroll_closures(/.*)?$');
+        && collectionId != 'payroll_closures';
     }
   }
 }
