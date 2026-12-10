@@ -1275,8 +1275,9 @@ function renderTimeClockAdmin(){
    const exitLabel=entry.exitAdjusted?"Saída ajustada pelo RH":"";
    const exitNote=entry.exitAdjustmentReason||"";
    const adjustExit='<button class="btn btn-outline" type="button" data-adjust-exit="'+escapeHtml(entry.id)+'">'+(entry.exitAt?"Corrigir saída":"Registrar saída esquecida")+'</button>';
+   const removeEntry='<button class="btn btn-outline btn-danger-outline" type="button" data-delete-clock="'+escapeHtml(entry.id)+'">Excluir marcação</button>';
    const exitDisplay=entry.exitAt?(clockEntryDayKey(entry.exitAt)!==clockEntryDayKey(entry.entryAt)?clockDateLabel(entry.exitAt)+' '+clockTimeLabel(entry.exitAt):clockTimeLabel(entry.exitAt)):"em aberto";
-   return '<div class="clock-entry-detail"><small>Entrada '+clockTimeLabel(entry.entryAt)+' • Saída '+exitDisplay+(label?' • '+label:'')+(exitLabel?' • '+exitLabel:'')+(note?' • Motivo: '+escapeHtml(note):'')+(exitNote?' • Motivo da saída: '+escapeHtml(exitNote):'')+'</small>'+adjust+adjustExit+'</div>';
+   return '<div class="clock-entry-detail"><small>Entrada '+clockTimeLabel(entry.entryAt)+' • Saída '+exitDisplay+(label?' • '+label:'')+(exitLabel?' • '+exitLabel:'')+(note?' • Motivo: '+escapeHtml(note):'')+(exitNote?' • Motivo da saída: '+escapeHtml(exitNote):'')+'</small>'+adjust+adjustExit+removeEntry+'</div>';
   }).join("");
   return '<article class="clock-day-row"><div class="clock-day-person"><b>'+escapeHtml(group.name)+'</b>'+totalHours+entryDetails+'</div></article>';
  }).join(""):'<p class="muted">Nenhuma marcação neste dia.</p>';
@@ -1289,6 +1290,7 @@ function renderTimeClockAdmin(){
   document.getElementById("adjustClockReason").value="";
   showForgottenForm("adjustClockEntryForm","adjustClockTime");
  }));
+ target.querySelectorAll("[data-delete-clock]").forEach(button=>button.addEventListener("click",()=>deleteClockEntry(button.dataset.deleteClock,button)));
  target.querySelectorAll("[data-adjust-exit]").forEach(button=>button.addEventListener("click",()=>{
   const entry=timeClockAdminRows.find(item=>item.id===button.dataset.adjustExit);if(!entry)return;
   document.getElementById("adjustClockExitId").value=entry.id;
@@ -1408,6 +1410,35 @@ async function saveAdjustedClockExit(event){
   document.getElementById("adjustClockExitForm").hidden=true;
  }catch(error){console.error(error);errorEl.textContent=error.message||"Não foi possível corrigir a saída. Verifique as permissões do Firestore.";}
  finally{button.disabled=false;button.textContent="Salvar saída real";}
+}
+async function deleteClockEntry(entryId,button){
+ const entry=timeClockAdminRows.find(item=>item.id===entryId);if(!entry)return;
+ const name=entry.employeeName||"Colaborador",workDate=clockEntryDayKey(entry.entryAt),employeeId=entry.employeeId||entry.uid||"";
+ const exitText=entry.exitAt?clockTimeLabel(entry.exitAt):"em aberto";
+ const summary=name+" • "+(workDate?workDate.split("-").reverse().join("/"):"sem data")+" • Entrada "+clockTimeLabel(entry.entryAt)+" • Saída "+exitText;
+ const answer=window.prompt("Excluir marcação de ponto\n"+summary+"\n\nInforme o motivo da exclusão (ex.: marcação duplicada):");
+ if(answer===null)return;
+ const reason=answer.trim();
+ if(!reason){alert("A exclusão foi cancelada: informe o motivo para excluir a marcação.");return;}
+ const originalText=button.textContent;
+ button.disabled=true;button.textContent="Verificando...";
+ try{
+  const linkedPayroll=await getDocs(query(collection(db,"payroll_entries"),where("sourceTimeEntryId","==",entryId)));
+  if(!linkedPayroll.empty)throw new Error("Esta marcação já foi importada para a conferência da folha e não pode ser excluída. Remova primeiro o lançamento na folha, se for o caso.");
+  const [closureSnap,dayPaymentSnap]=await Promise.all([
+   workDate?getDoc(doc(db,"payroll_closures",workDate.slice(0,7))):Promise.resolve(null),
+   workDate&&employeeId?getDoc(doc(db,"daily_payments",clockDayPaymentId(workDate,employeeId))):Promise.resolve(null)
+  ]);
+  if(closureSnap?.exists())throw new Error("A competência desta marcação já foi fechada. A marcação foi preservada.");
+  if(dayPaymentSnap?.exists()&&dayPaymentSnap.data().status==="paid")throw new Error("A diária deste dia já foi marcada como paga. Desmarque o pagamento antes de excluir a marcação.");
+  if(!window.confirm("Confirma a exclusão desta marcação?\n"+summary+"\nMotivo: "+reason+"\n\nUma cópia ficará guardada no histórico de exclusões."))return;
+  const {id:_ignored,...entryData}=entry;
+  const batch=writeBatch(db);
+  batch.set(doc(db,"time_entry_deletions",entryId),{timeEntryId:entryId,employeeId,employeeName:name,workDate,reason,deletedBy:auth.currentUser.uid,deletedAt:serverTimestamp(),entry:entryData});
+  batch.delete(doc(db,"time_entries",entryId));
+  await batch.commit();
+ }catch(error){console.error(error);alert(error.message||"Não foi possível excluir a marcação. Verifique as permissões do Firestore.");}
+ finally{if(button.isConnected){button.disabled=false;button.textContent=originalText;}}
 }
 function loadTimeClockAdmin(){
  const target=document.getElementById("timeClockAdminList");if(!target)return;

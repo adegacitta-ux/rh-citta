@@ -472,6 +472,6 @@ body{background:var(--paper);color:var(--ink)}
 .clock-adjust-fields{display:grid;grid-template-columns:repeat(3,minmax(140px,1fr));gap:12px}
 .clock-adjust-fields label{font-size:12px;font-weight:600;color:#596273}
 .clock-adjust-fields input,.clock-adjust-fields select{display:block;width:100%;margin-top:6px;border:1px solid #dce1e9;border-radius:6px;background:#fff;padding:10px 11px;font:13px "DM Sans",Arial,sans-serif}
-.clock-adjust-actions{display:flex;gap:8px}.clock-entry-detail{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px}.clock-entry-detail>small{flex-basis:100%;font-size:12px;color:#737c8b;line-height:1.5}.clock-entry-detail .btn{padding:7px 9px}
+.clock-adjust-actions{display:flex;gap:8px}.clock-entry-detail{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px}.clock-entry-detail>small{flex-basis:100%;font-size:12px;color:#737c8b;line-height:1.5}.clock-entry-detail .btn{padding:7px 9px}.clock-entry-detail .btn-danger-outline{color:#b42318;border-color:#f1b8b2}.clock-entry-detail .btn-danger-outline:hover{background:#fef3f2}
 @media(max-width:700px){.clock-adjust-fields{grid-template-columns:1fr}.clock-entry-detail{align-items:flex-start}}
 .hours-exit-shortcuts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
