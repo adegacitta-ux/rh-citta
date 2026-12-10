@@ -3,6 +3,7 @@ import { renderReservationsPage } from "./reservations.js?v=20261210-nomes1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey } from "./payroll.mjs";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink } from "./whatsapp.mjs";
+import { buildDashboard } from "./dashboard.mjs?v=20261210-painel2";
 
 // Google Calendar — agenda exclusiva do RH Città
 const GOOGLE_CALENDAR_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
@@ -18,7 +19,7 @@ import {
   collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, orderBy, limit, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-const viewNames={dashboard:"Hoje",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
+const viewNames={dashboard:"Hoje",painel:"Dashboard",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
 const shell=document.querySelector(".app-shell");
 let currentAdmin=false;
 let agendaShiftUnsubscribe=null;
@@ -880,6 +881,7 @@ function renderAdmin(){
       <div class="side-label">GESTÃO</div>
       <nav class="main-nav" aria-label="Navegação principal">
         <button class="nav-item active" data-view="dashboard">◫　Hoje</button>
+        <button class="nav-item" data-view="painel">▥　Dashboard</button>
         <button class="nav-item" data-view="availability">▦　Escala</button>
         <button class="nav-item" data-view="timeclock">◷　Ponto</button>
         <button class="nav-item" data-view="payments">▤　Pagamentos</button>
@@ -1041,6 +1043,83 @@ async function loadDashboard(){
   console.error("Falha no painel:",error);
   ["dashWorking","dashShifts","dashPendingCount","dashGoal"].forEach(id=>set(id,"—"));
  }
+}
+// --- Dashboard: visão do período (custo da equipe, pago x em aberto, horas, faturamento e meta) ---
+// Lê só o período escolhido: ponto, pagamentos do dia, taxa das noites, equipe e 1 doc da meta.
+function painelTemplate(){
+ return `<div class="welcome-row"><div><div class="eyebrow">VISÃO DO PERÍODO</div><h1>Dashboard</h1><p class="muted">Quanto a equipe custou, o que já foi pago e como foram as noites.</p></div></div>
+ <div class="panel painel-toolbar"><div class="pay-quick" role="group" aria-label="Período"><button class="btn btn-outline" type="button" data-painel-range="week">7 dias</button><button class="btn btn-outline" type="button" data-painel-range="month">Este mês</button><button class="btn btn-outline" type="button" data-painel-range="last">Mês passado</button></div><details class="pay-more"><summary>Outro período</summary><div class="pay-period"><label>De<input id="painelFrom" type="date"></label><label>Até<input id="painelTo" type="date"></label></div></details></div>
+ <div id="painelBody"><p class="muted">Carregando...</p></div>`;
+}
+function bindPainel(){
+ document.querySelectorAll("[data-painel-range]").forEach(b=>b.addEventListener("click",()=>setPainelRange(b.dataset.painelRange)));
+ ["painelFrom","painelTo"].forEach(id=>document.getElementById(id).addEventListener("change",()=>{document.querySelectorAll("[data-painel-range]").forEach(b=>b.classList.remove("is-active"));loadPainel();}));
+ document.getElementById("painelBody").addEventListener("click",event=>{const bar=event.target.closest("[data-painel-night]");if(!bar)return;document.querySelectorAll(".painel-col.is-active").forEach(x=>x.classList.remove("is-active"));bar.classList.add("is-active");const detail=document.getElementById("painelNightDetail");if(detail)detail.innerHTML=painelNightDetail(painelState.nights.find(n=>n.date===bar.dataset.painelNight));});
+ setPainelRange("month");
+}
+function setPainelRange(kind){
+ const today=todayKey();let from=today.slice(0,8)+"01",to=today;
+ if(kind==="week")from=addDaysKey(today,-6);
+ if(kind==="last"){to=addDaysKey(today.slice(0,8)+"01",-1);from=to.slice(0,8)+"01";}
+ document.getElementById("painelFrom").value=from;document.getElementById("painelTo").value=to;
+ document.querySelectorAll("[data-painel-range]").forEach(b=>b.classList.toggle("is-active",b.dataset.painelRange===kind));
+ loadPainel();
+}
+let painelState=null;
+async function loadPainel(){
+ const body=document.getElementById("painelBody"),from=document.getElementById("painelFrom")?.value,to=document.getElementById("painelTo")?.value;
+ if(!body)return;
+ if(!from||!to||from>to){body.innerHTML='<p class="form-error">Confira o período.</p>';return;}
+ body.innerHTML='<p class="muted">Calculando...</p>';
+ try{
+  const month=to.slice(0,7);
+  const [clockSnap,paySnap,nightSnap,employeeSnap,goalSnap]=await Promise.all([
+   getDocs(clockEntriesRangeQuery(from,to)),
+   getDocs(query(collection(db,"daily_payments"),where("date",">=",from),where("date","<=",to))),
+   getDocs(query(collection(db,"service_nights"),where("date",">=",from),where("date","<=",to))),
+   getDocs(collection(db,"employees")),
+   getDoc(doc(db,"goals",month))
+  ]);
+  const shifts=clockSnap.docs.map(d=>d.data()).filter(e=>e.entryAt&&(e.employeeId||e.uid)).map(e=>({employeeId:e.employeeId||e.uid,name:e.employeeName,day:clockEntryDayKey(e.entryAt),minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null})).filter(s=>s.day>=from&&s.day<=to);
+  const nights=nightSnap.docs.map(d=>d.data());
+  const people=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights,employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()}))});
+  painelState={from,to,month,goal:goalSnap.exists()?goalSnap.data():null,...buildDashboard({people,nights})};
+  renderPainel();
+ }catch(error){console.error("Erro no dashboard:",error);body.innerHTML='<p class="form-error">Não foi possível montar o dashboard. Verifique a conexão e tente novamente.</p>';}
+}
+function painelHours(mins){return clockFormatMinutes(mins||0);}
+function painelNightDetail(n){
+ if(!n)return "";
+ return `<b>${escapeHtml(nightLabel(n.date))}</b><span>${n.people} ${n.people===1?"pessoa":"pessoas"} • ${painelHours(n.minutes)} • equipe ${money(n.teamCost)}</span><span>${n.fee?"Faturamento estimado "+money(n.revenue)+" (taxa "+money(n.fee)+")":"Taxa da noite não lançada"}</span>`;
+}
+function painelGoalMarkup(goal,month){
+ const [y,m]=month.split("-").map(Number),label=new Date(y,m-1,1).toLocaleDateString("pt-BR",{month:"long"});
+ if(!goal||!(Number(goal.targetAmount)>0))return `<div class="panel painel-goal"><div class="eyebrow">META DE ${escapeHtml(label.toUpperCase())}</div><p class="muted">Nenhuma meta cadastrada para este mês. <button class="text-button" type="button" data-view="goals">Cadastrar meta</button></p></div>`;
+ const g=goalMetrics(goal);
+ return `<div class="panel painel-goal"><div class="eyebrow">META DE ${escapeHtml(label.toUpperCase())}</div><div class="painel-goal-row"><strong>${g.percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</strong><span>${money(g.realized)} de ${money(g.target)}${g.remaining>0?" • faltam "+money(g.remaining):" • meta batida 🎯"}</span></div><div class="goal-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(g.bar)}"><span style="width:${g.bar}%"></span></div></div>`;
+}
+function renderPainel(){
+ const body=document.getElementById("painelBody"),s=painelState;if(!body||!s)return;
+ const t=s.totals;
+ if(!s.nights.length&&!t.teamCost){body.innerHTML=painelGoalMarkup(s.goal,s.month)+'<div class="panel"><p class="pay-empty">Nenhum turno ou taxa neste período.</p></div>';return;}
+ const paidPct=t.teamCost>0?Math.round((t.paid/t.teamCost)*100):0;
+ const tiles=`<div class="painel-hero"><span>Custo da equipe no período</span><b>${money(t.teamCost)}</b><small>Horas ${money(t.hourAmount)} + taxa ${money(t.serviceAmount)} • sem o bônus da meta</small><div class="painel-split" aria-hidden="true"><i style="width:${paidPct}%"></i></div><div class="painel-split-legend"><span><i class="dot-paid"></i>Pago ${money(t.paid)}</span><span><i class="dot-open"></i>Em aberto ${money(t.open)}</span></div></div>
+ <div class="painel-tiles">
+  <article class="painel-tile"><span>Horas trabalhadas</span><b>${painelHours(t.minutes)}</b><small>${t.nightsWorked} ${t.nightsWorked===1?"noite":"noites"} • ${t.people} ${t.people===1?"pessoa":"pessoas"}</small></article>
+  <article class="painel-tile"><span>Custo médio por noite</span><b>${money(t.avgCostPerNight)}</b><small>${t.avgPeoplePerNight.toLocaleString("pt-BR")} pessoas por noite</small></article>
+  <article class="painel-tile"><span>Faturamento estimado</span><b>${t.fee?money(t.revenue):"—"}</b><small>${t.fee?"Taxa de 10% lançada: "+money(t.fee):"Lance a taxa das noites"}</small></article>
+  <article class="painel-tile"><span>Horas sobre o faturamento</span><b>${t.hourCostPercent===null?"—":t.hourCostPercent.toLocaleString("pt-BR")+"%"}</b><small>Quanto o valor-hora pesa no caixa</small></article>
+ </div>
+ ${t.open>0?`<p class="painel-open">${money(t.open)} ainda a pagar${t.problemDays?" • "+t.problemDays+(t.problemDays===1?" dia com pendência (saída ou valor-hora)":" dias com pendência (saída ou valor-hora)"):""}. <button class="text-button" type="button" data-view="dashboard">Pagar em Hoje</button></p>`:""}`;
+ const maxNight=Math.max(...s.nights.map(n=>n.teamCost),1);
+ const top=s.nights.reduce((a,n)=>n.teamCost>(a?.teamCost||0)?n:a,null);
+ const cols=s.nights.map(n=>`<button type="button" class="painel-col ${n===top?"is-active":""}" data-painel-night="${escapeHtml(n.date)}" title="${escapeHtml(dateLabel(n.date))}: ${money(n.teamCost)}" aria-label="${escapeHtml(dateLabel(n.date))}: equipe ${money(n.teamCost)}"><span class="painel-col-bar" style="height:${Math.max(3,Math.round((n.teamCost/maxNight)*100))}%"></span><small>${n.date.slice(8,10)}</small></button>`).join("");
+ const nightsPanel=`<div class="panel"><div class="eyebrow">POR NOITE</div><h2>Custo da equipe em cada noite</h2><p class="muted painel-hint">Toque numa barra para ver os detalhes.</p><div class="painel-cols" style="--n:${s.nights.length}"><div class="painel-cols-max">${money(maxNight)}</div>${cols}</div><div class="painel-night-detail" id="painelNightDetail">${painelNightDetail(top)}</div></div>`;
+ const maxMin=Math.max(...s.people.map(p=>p.minutes),1);
+ const peoplePanel=`<div class="panel"><div class="eyebrow">POR PESSOA</div><h2>Horas e valores</h2><ul class="painel-bars">${s.people.map(p=>`<li><div class="painel-bar-top"><b>${escapeHtml(p.name)}</b><span>${painelHours(p.minutes)}</span></div><div class="painel-bar-track"><i style="width:${Math.max(2,Math.round((p.minutes/maxMin)*100))}%"></i></div><small>${p.nights} ${p.nights===1?"noite":"noites"} • ${money(p.total)}${p.open>0?" • "+money(p.open)+" em aberto":" • tudo pago"}</small></li>`).join("")}</ul></div>`;
+ const maxRev=Math.max(...s.weekdays.map(w=>w.avgRevenue),1);
+ const weekPanel=s.weekdays.some(w=>w.avgRevenue>0)?`<div class="panel"><div class="eyebrow">POR DIA DA SEMANA</div><h2>Faturamento médio por noite</h2><p class="muted painel-hint">Ajuda a decidir quantas pessoas escalar em cada dia.</p><ul class="painel-bars">${s.weekdays.map(w=>`<li><div class="painel-bar-top"><b>${w.label}</b><span>${w.avgRevenue?money(w.avgRevenue):"—"}</span></div><div class="painel-bar-track"><i style="width:${Math.max(2,Math.round((w.avgRevenue/maxRev)*100))}%"></i></div><small>${w.nights} ${w.nights===1?"noite":"noites"} • ${w.avgPeople.toLocaleString("pt-BR")} pessoas em média • equipe ${money(w.avgTeamCost)}</small></li>`).join("")}</ul></div>`:"";
+ body.innerHTML=tiles+painelGoalMarkup(s.goal,s.month)+nightsPanel+peoplePanel+weekPanel;
 }
 function currentMonthKey(){
   const now=new Date();
@@ -2728,6 +2807,7 @@ function navigate(view){
  document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
  closeMenu();window.scrollTo({top:0,behavior:"smooth"});
  if(view==="dashboard"){bindDashboard();
+ }else if(view==="painel"){content.innerHTML=painelTemplate();bindPainel();
  }else if(view==="employees"){
   content.innerHTML=employeesTemplate();
   document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);
