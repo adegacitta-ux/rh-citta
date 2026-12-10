@@ -1280,14 +1280,14 @@ function renderTimeClockAdmin(){
   }).join("");
   return '<article class="clock-day-row"><div class="clock-day-person"><b>'+escapeHtml(group.name)+'</b>'+totalHours+entryDetails+'</div></article>';
  }).join(""):'<p class="muted">Nenhuma marcação neste dia.</p>';
+ const showForgottenForm=(formId,focusId)=>{document.getElementById("timeclock-tab-forgotten")?.click();const form=document.getElementById(formId);form.hidden=false;requestAnimationFrame(()=>{form.scrollIntoView({behavior:"smooth",block:"center"});document.getElementById(focusId).focus();});};
  target.querySelectorAll("[data-adjust-clock]").forEach(button=>button.addEventListener("click",()=>{
   const entry=timeClockAdminRows.find(item=>item.id===button.dataset.adjustClock);if(!entry)return;
   document.getElementById("adjustClockEntryId").value=entry.id;
   document.getElementById("adjustClockDate").value=clockEntryDayKey(entry.entryAt);
   document.getElementById("adjustClockTime").value=clockTimeLabel(entry.entryAt);
   document.getElementById("adjustClockReason").value="";
-  document.getElementById("adjustClockEntryForm").hidden=false;
-  document.getElementById("adjustClockEntryForm").scrollIntoView({behavior:"smooth",block:"center"});
+  showForgottenForm("adjustClockEntryForm","adjustClockTime");
  }));
  target.querySelectorAll("[data-adjust-exit]").forEach(button=>button.addEventListener("click",()=>{
   const entry=timeClockAdminRows.find(item=>item.id===button.dataset.adjustExit);if(!entry)return;
@@ -1296,8 +1296,7 @@ function renderTimeClockAdmin(){
   document.getElementById("adjustClockExitTime").value=entry.exitAt?clockTimeLabel(entry.exitAt):"";
   document.getElementById("adjustClockExitReason").value="";
   document.getElementById("adjustClockExitHeading").textContent=entry.exitAt?"Corrigir saída":"Registrar saída esquecida";
-  document.getElementById("adjustClockExitForm").hidden=false;
-  document.getElementById("adjustClockExitForm").scrollIntoView({behavior:"smooth",block:"center"});
+  showForgottenForm("adjustClockExitForm","adjustClockExitTime");
  }));
 }
 function showNewClockEntryNotice(entry){
