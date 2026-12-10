@@ -145,37 +145,122 @@ function renderPending(user,profile){
   document.getElementById("refreshBtn").addEventListener("click",()=>checkAccess(user));
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
 }
+const EMPLOYEE_TAB_KEY="rhCittaEmployeeTab";
+const EMPLOYEE_TABS=[
+ {id:"ponto",label:"Ponto",icon:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'},
+ {id:"ganhos",label:"Ganhos",icon:'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 15h2"/>'},
+ {id:"agenda",label:"Agenda",icon:'<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/>'},
+ {id:"meta",label:"Meta",icon:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>'},
+ {id:"mensagem",label:"Mensagem",icon:'<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/>'}
+];
+let employeeNowTimer=null;
+function employeeTabIcon(paths){return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths+'</svg>';}
+function employeeHelp(title,lines){
+ return '<details class="emp-help"><summary>ⓘ '+escapeHtml(title)+'</summary>'+lines.map(l=>'<p>'+escapeHtml(l)+'</p>').join("")+'</details>';
+}
+function showEmployeeTab(id){
+ if(!EMPLOYEE_TABS.some(t=>t.id===id))id="ponto";
+ document.querySelectorAll("[data-emp-view]").forEach(v=>{v.hidden=v.dataset.empView!==id;});
+ document.querySelectorAll("[data-emp-tab]").forEach(b=>{const on=b.dataset.empTab===id;b.classList.toggle("is-active",on);b.setAttribute("aria-selected",on?"true":"false");});
+ try{sessionStorage.setItem(EMPLOYEE_TAB_KEY,id);}catch(e){}
+ window.scrollTo?.(0,0);
+}
+function tickEmployeeNow(){
+ const el=document.getElementById("employeeNow");
+ if(!el){if(employeeNowTimer){clearInterval(employeeNowTimer);employeeNowTimer=null;}return;}
+ const now=new Date();
+ el.querySelector("strong").textContent=new Intl.DateTimeFormat("pt-BR",{hour:"2-digit",minute:"2-digit"}).format(now);
+ const label=new Intl.DateTimeFormat("pt-BR",{weekday:"long",day:"2-digit",month:"long"}).format(now);
+ el.querySelector("small").textContent=label.charAt(0).toUpperCase()+label.slice(1);
+}
 function renderEmployeeHome(user,profile,employeeId=user.uid){
+  const name=String(profile.fullName||user.displayName||"").trim();
+  const firstName=name.split(/\s+/)[0]||"equipe";
+  const initials=(name.split(/\s+/).filter(Boolean).slice(0,2).map(p=>p[0]).join("")||"C").toUpperCase();
   shell.innerHTML=`
-    <main class="auth-screen"><section class="auth-card">
-      <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
-      <div class="eyebrow">ACESSO LIBERADO</div><h1>Bem-vindo(a), ${escapeHtml(profile.fullName||user.displayName||"")}</h1>
-      <p class="muted">Seu cadastro está ativo. Consulte suas escalas, registre seu ponto e acompanhe as informações liberadas pelo RH neste painel.</p>
-      <div class="status-panel approved"><span class="status-dot"></span><div><b>Cadastro aprovado</b><small>Você já faz parte da equipe cadastrada do Città.</small></div></div>
-      <div class="panel employee-clock-panel" id="employeeClockPanel">
-        <div class="eyebrow">MEU PONTO</div><h2>Entrada e saída</h2>
-        <p class="muted">Registre entrada e saída no Città. O horário e a localização GPS são registrados automaticamente. A marcação só é liberada dentro de 100 m, com precisão de até 50 m.</p>
-        <div id="employeeClockStatus"><p class="muted">Consultando seu registro...</p></div>
+    <main class="emp-app">
+      <header class="emp-top">
+        <details class="emp-account">
+          <summary><span class="emp-avatar" aria-hidden="true">${escapeHtml(initials)}</span><span class="emp-hello"><small>CITTÀ</small><b>Olá, ${escapeHtml(firstName)}</b></span></summary>
+          <div class="emp-account-body">
+            <div class="status-panel approved"><span class="status-dot"></span><div><b>Cadastro aprovado</b><small>Você já faz parte da equipe cadastrada do Città.</small></div></div>
+            <p class="muted">Bem-vindo(a), ${escapeHtml(name)}. Seu cadastro está ativo. Consulte suas escalas, registre seu ponto e acompanhe as informações liberadas pelo RH neste painel.</p>
+            ${user.email?`<p class="muted">Conta: ${escapeHtml(user.email)}</p>`:""}
+          </div>
+        </details>
+        <button class="emp-logout" id="logoutBtn" type="button" aria-label="Sair da conta">Sair</button>
+      </header>
+
+      <section class="emp-view" data-emp-view="ponto" id="employeeClockPanel">
+        <div class="emp-now" id="employeeNow"><strong>--:--</strong><small></small></div>
+        <div id="employeeClockStatus"><p class="muted">Consultando seu ponto…</p></div>
         <p class="clock-exit-reminder" id="employeeClockReminder" role="alert" hidden></p>
-        <div id="employeeClockActions"></div>
+        <div class="emp-clock-actions" id="employeeClockActions"></div>
         <p class="clock-feedback" id="employeeClockError" role="alert" hidden></p>
-        <div class="employee-clock-history"><h3>Meus últimos registros</h3><div id="employeeClockHistory"><p class="muted">Carregando...</p></div></div>
-      </div>
-      <div class="panel employee-agenda-panel" id="employeeAgendaPanel">
-        <div class="eyebrow">MINHA AGENDA</div><h2>Disponibilidade e escalas</h2>
-        <form id="unavailableForm" class="goal-form">
-          <div class="goal-fields"><label>Dia em que não posso trabalhar<input id="unavailableDate" type="date" required min="${todayKey()}"></label><label>Motivo (opcional)<input id="unavailableReason" maxlength="120" placeholder="Ex.: compromisso pessoal"></label><div><button class="btn btn-dark" type="submit">Informar indisponibilidade</button></div></div>
-          <p class="form-error" id="unavailableError" role="alert"></p>
+        <p class="emp-hint">📍 Só registra no Città (até 100 m)</p>
+        <div class="emp-card employee-clock-history"><h3>Últimos registros</h3><div id="employeeClockHistory"><p class="muted">Carregando…</p></div></div>
+        ${employeeHelp("Como funciona o ponto",["Registre entrada e saída no Città. O horário e a localização GPS são registrados automaticamente.","A marcação só é liberada dentro de 100 m do Città, com precisão do GPS de até 50 m.","Se passar de 02h30 com a saída em aberto, aparece um aviso. Se esqueceu de marcar o horário real, avise o RH para corrigir."])}
+      </section>
+
+      <section class="emp-view" data-emp-view="ganhos" hidden>
+        <h2 class="emp-title">Meus ganhos</h2>
+        <div id="employeeEarnings"><p class="muted">Calculando…</p></div>
+        ${employeeHelp("Como é calculado",["Valor do dia = horas do ponto × seu valor da hora + sua parte da taxa de serviço da noite (dividida igualmente entre quem trabalhou).","Mostra os últimos 2 meses. Dias já pagos ficam com o valor que foi pago.","Se algum dia estiver errado (saída esquecida, horário a mais ou a menos), avise o RH."])}
+      </section>
+
+      <section class="emp-view" data-emp-view="agenda" id="employeeAgendaPanel" hidden>
+        <h2 class="emp-title">Agenda</h2>
+        <div class="emp-card"><h3>Minhas escalas</h3><div id="myShifts"><p class="muted">Carregando…</p></div></div>
+        <div class="emp-card">
+          <h3>Não posso trabalhar</h3>
+          <form id="unavailableForm" class="emp-form">
+            <input id="unavailableDate" type="date" required min="${todayKey()}" aria-label="Dia em que não posso trabalhar">
+            <input id="unavailableReason" maxlength="120" placeholder="Motivo (opcional)" aria-label="Motivo (opcional)">
+            <button class="btn btn-dark emp-btn" type="submit">Avisar</button>
+            <p class="form-error" id="unavailableError" role="alert"></p>
+          </form>
+          <div id="myUnavailable"><p class="muted">Carregando…</p></div>
+        </div>
+        ${employeeHelp("Como funciona a agenda",["Em Minhas escalas, toque em Vou ou Não vou para responder cada convocação.","Em Não posso trabalhar, informe o dia em que você não estará disponível. Se mudar de ideia, toque em Já posso trabalhar."])}
+      </section>
+
+      <section class="emp-view" data-emp-view="meta" hidden>
+        <h2 class="emp-title">Meta do mês</h2>
+        <div class="emp-card employee-goal-panel" id="employeeGoalSummary"><p class="muted">Carregando…</p></div>
+        ${employeeHelp("Como funciona a meta",["A meta coletiva do mês mostra quanto a equipe já alcançou. Cada atendimento e cada cuidado contam.","O acompanhamento fica disponível após 6 meses da sua data de admissão, ou antes, se o RH liberar.","Quando a meta é batida, quem trabalhou no mês recebe o bônus: um valor fixo mais um adicional por hora trabalhada."])}
+      </section>
+
+      <section class="emp-view" data-emp-view="mensagem" hidden>
+        <h2 class="emp-title">Fale com o RH</h2>
+        <form id="employeeFeedbackForm" class="emp-card emp-form">
+          <div class="emp-chips" role="radiogroup" aria-label="Tipo">
+            <label><input type="radio" name="employeeFeedbackType" value="suggestion" checked><span>💡 Sugestão</span></label>
+            <label><input type="radio" name="employeeFeedbackType" value="complaint"><span>⚠️ Reclamação</span></label>
+            <label><input type="radio" name="employeeFeedbackType" value="praise"><span>👏 Elogio</span></label>
+          </div>
+          <input id="employeeFeedbackSubject" maxlength="100" required placeholder="Assunto" aria-label="Assunto">
+          <textarea id="employeeFeedbackMessage" rows="5" maxlength="2000" required placeholder="Escreva aqui…" aria-label="Mensagem"></textarea>
+          <p class="form-error" id="employeeFeedbackError" role="alert"></p>
+          <button class="btn btn-dark emp-btn" type="submit">Enviar</button>
+          <small class="emp-hint">🔒 Anônimo. Seu nome não é gravado. Só a administração lê.</small>
         </form>
-        <div class="agenda-columns"><div><h3>Minhas próximas escalas</h3><div id="myShifts"><p class="muted">Carregando...</p></div></div><div><h3>Indisponibilidades informadas</h3><div id="myUnavailable"><p class="muted">Carregando...</p></div></div></div>
-      </div>
-      <div class="panel employee-goal-panel" id="employeeGoalSummary"><div class="eyebrow">META COLETIVA DO MÊS</div><h2>Carregando meta...</h2><p class="muted">As informações da meta coletiva serão exibidas aqui.</p></div>
-      <section class="panel employee-feedback-panel"><div class="eyebrow">CANAL DA EQUIPE</div><h2>Enviar sugestão ou reclamação</h2><form id="employeeFeedbackForm" class="goal-form"><div class="goal-fields"><label>Tipo<select id="employeeFeedbackType"><option value="suggestion">Sugestão</option><option value="complaint">Reclamação</option><option value="praise">Elogio</option></select></label><label>Assunto<input id="employeeFeedbackSubject" maxlength="100" required></label></div><label>Mensagem<textarea id="employeeFeedbackMessage" rows="4" maxlength="2000" required></textarea></label><p class="form-error" id="employeeFeedbackError" role="alert"></p><button class="btn btn-dark" type="submit">Enviar ao RH</button><small class="muted">Envio anônimo: seu nome, e-mail e identificação de colaborador não serão gravados junto à manifestação. Somente a administração poderá ler a mensagem.</small></form></section>
-      <button class="btn btn-dark auth-submit" id="logoutBtn">Sair da conta</button>
-    </section></main>`;
+        ${employeeHelp("Sobre o envio anônimo",["Seu nome, e-mail e identificação de colaborador não são gravados junto à mensagem.","Somente a administração do Città pode ler as manifestações."])}
+      </section>
+
+      <nav class="emp-tabbar" role="tablist" aria-label="Menu">
+        ${EMPLOYEE_TABS.map(t=>`<button type="button" role="tab" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span>${t.id==="agenda"?'<i class="emp-badge" id="employeeAgendaBadge" hidden></i>':""}</button>`).join("")}
+      </nav>
+    </main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
-  document.getElementById("employeeFeedbackForm").addEventListener("submit",async event=>{event.preventDefault();const button=event.currentTarget.querySelector("button"),error=document.getElementById("employeeFeedbackError"),message=document.getElementById("employeeFeedbackMessage").value.trim(),subject=document.getElementById("employeeFeedbackSubject").value.trim();if(message.length<5){error.textContent="Escreva uma mensagem com pelo menos 5 caracteres.";return;}button.disabled=true;try{await setDoc(doc(collection(db,"employee_feedback")),{type:document.getElementById("employeeFeedbackType").value,subject,message,status:"open",createdAt:serverTimestamp()});event.currentTarget.reset();error.textContent="Manifestação enviada ao RH.";}catch(e){console.error(e);error.textContent="Não foi possível enviar. Tente novamente.";}finally{button.disabled=false;}});
+  document.querySelector(".emp-tabbar").addEventListener("click",event=>{const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
+  let savedTab="ponto";try{savedTab=sessionStorage.getItem(EMPLOYEE_TAB_KEY)||"ponto";}catch(e){}
+  showEmployeeTab(savedTab);
+  if(employeeNowTimer)clearInterval(employeeNowTimer);
+  tickEmployeeNow();employeeNowTimer=setInterval(tickEmployeeNow,15000);
+  document.getElementById("employeeFeedbackForm").addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type="submit"]'),error=document.getElementById("employeeFeedbackError"),message=document.getElementById("employeeFeedbackMessage").value.trim(),subject=document.getElementById("employeeFeedbackSubject").value.trim(),type=form.querySelector('input[name="employeeFeedbackType"]:checked')?.value||"suggestion";if(message.length<5){error.textContent="Escreva uma mensagem com pelo menos 5 caracteres.";return;}button.disabled=true;try{await setDoc(doc(collection(db,"employee_feedback")),{type,subject,message,status:"open",createdAt:serverTimestamp()});form.reset();error.textContent="Enviado ao RH. Obrigado!";}catch(e){console.error(e);error.textContent="Não foi possível enviar. Tente novamente.";}finally{button.disabled=false;}});
+  employeeEntriesCache=null;
   loadInitialClock(employeeId);
+  loadEmployeeEarnings(profile,employeeId);
   loadEmployeeGoalSummary(user,profile,employeeId);
   loadEmployeeAgenda(user,employeeId);
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
@@ -188,6 +273,84 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
     if(button)respondToShift(button.dataset.respondShift,button.dataset.response,user,employeeId);
   });
 }
+// --- Colaborador: "Quanto tenho a receber" (mesmo cálculo da tela Pagar, só com os próprios dados) ---
+const EMPLOYEE_EARNINGS_DAYS=62;
+let employeeEntriesCache=null;
+function fetchEmployeeRecentEntries(employeeId){
+ if(employeeEntriesCache&&employeeEntriesCache.employeeId===employeeId)return employeeEntriesCache.promise;
+ const from=addDaysKey(todayKey(),-EMPLOYEE_EARNINGS_DAYS);
+ const base=collection(db,"time_entries");
+ const promise=(async()=>{
+  let snap;
+  try{snap=await getDocs(query(base,where("employeeId","==",employeeId),where("entryAt",">=",Timestamp.fromDate(saoPauloDayStart(from)))));}
+  catch(error){
+   if(error?.code!=="failed-precondition")throw error;
+   snap=await getDocs(query(base,where("employeeId","==",employeeId)));
+  }
+  return snap.docs.map(d=>d.data()).filter(e=>e.entryAt&&clockEntryDayKey(e.entryAt)>=from);
+ })();
+ employeeEntriesCache={employeeId,promise};
+ promise.catch(()=>{if(employeeEntriesCache?.promise===promise)employeeEntriesCache=null;});
+ return promise;
+}
+function employeeMonthMinutes(entries,month=currentMonthKey()){
+ return entries.filter(e=>e.exitAt&&clockEntryDayKey(e.entryAt).startsWith(month)).reduce((sum,e)=>sum+(clockDurationMinutes(e.entryAt,e.exitAt)||0),0);
+}
+function employeeEarningsDayRow(day){
+ const shown=day.paid&&day.paidSnapshot?day.paidSnapshot:day;
+ const parts=[];
+ if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+money(shown.hourlyRate):""));
+ if(shown.serviceAmount>0)parts.push("taxa "+money(shown.serviceAmount));
+ let note="";
+ if(day.problems.includes("open-shift"))note="Saída em aberto";
+ else if(day.problems.includes("missing-rate"))note="Valor da hora a definir";
+ else if(!day.paid&&day.serviceMissing)note="Taxa ainda não lançada";
+ const working=day.openShifts>0&&!shown.minutes;
+ return `<li class="emp-earn-row"><div><b>${clockShortDateLabel(new Date(day.date+"T12:00:00"))}</b>${working?"":`<small>${escapeHtml(parts.join(" + ")||"—")}</small>`}${note?`<small class="emp-earn-note">${working?"Turno em andamento":note}</small>`:""}</div><strong>${working?"…":money(shown.totalAmount)}</strong></li>`;
+}
+async function loadEmployeeEarnings(profile,employeeId){
+ const target=document.getElementById("employeeEarnings");if(!target)return;
+ const from=addDaysKey(todayKey(),-EMPLOYEE_EARNINGS_DAYS),month=currentMonthKey();
+ try{
+  const [entriesResult,paymentsResult,sharesResult]=await Promise.allSettled([
+   fetchEmployeeRecentEntries(employeeId),
+   getDocs(query(collection(db,"daily_payments"),where("employeeId","==",employeeId))),
+   getDocs(query(collection(db,"service_shares"),where("employeeId","==",employeeId)))
+  ]);
+  if(entriesResult.status!=="fulfilled")throw entriesResult.reason;
+  if(paymentsResult.status!=="fulfilled")console.warn("RH Città - pagamentos do colaborador indisponíveis:",paymentsResult.reason);
+  if(sharesResult.status!=="fulfilled")console.warn("RH Città - taxa de serviço do colaborador indisponível:",sharesResult.reason);
+  const payments=paymentsResult.status==="fulfilled"?paymentsResult.value.docs.map(d=>d.data()).filter(p=>(p.date||"")>=from):[];
+  const nightsByDate=new Map();
+  if(sharesResult.status==="fulfilled")sharesResult.value.docs.map(d=>d.data()).filter(s=>(s.date||"")>=from).forEach(s=>{
+   if(!nightsByDate.has(s.date))nightsByDate.set(s.date,{date:s.date,participants:[]});
+   nightsByDate.get(s.date).participants.push({uid:employeeId,name:profile.fullName,amount:Number(s.amount)||0});
+  });
+  const shifts=entriesResult.value.map(e=>({employeeId,name:profile.fullName,day:clockEntryDayKey(e.entryAt),minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null}));
+  const person=buildPayDays({shifts,payments,nights:[...nightsByDate.values()],employees:[{id:employeeId,...profile}]})[0];
+  const days=person?person.days:[];
+  const due=days.filter(d=>!d.paid).sort((a,b)=>b.date.localeCompare(a.date));
+  const paidMonth=days.filter(d=>d.paid&&d.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date));
+  const dueDays=due.filter(d=>d.minutes>0).length;
+  const dueTotal=due.reduce((s,d)=>s+d.totalAmount,0),dueMinutes=due.reduce((s,d)=>s+d.minutes,0);
+  const paidTotal=paidMonth.reduce((s,d)=>s+(d.paidSnapshot?.totalAmount??d.totalAmount),0);
+  const partial=paymentsResult.status!=="fulfilled"||sharesResult.status!=="fulfilled";
+  target.innerHTML=`
+   <div class="emp-earn-hero">
+    <small>A receber</small>
+    <strong>${money(dueTotal)}</strong>
+    <span>${dueDays?dueDays+(dueDays===1?" dia":" dias")+" · "+clockFormatMinutes(dueMinutes):due.length?"Turno em andamento":"Tudo pago 👍"}</span>
+   </div>
+   ${partial?'<p class="emp-earn-warning">Pagamentos e taxa ainda não aparecem aqui. Avise o RH.</p>':""}
+   ${due.length?`<div class="emp-card"><h3>Dias em aberto</h3><ul class="emp-earn-list">${due.map(employeeEarningsDayRow).join("")}</ul></div>`:""}
+   <details class="emp-card emp-collapse"><summary><span>Recebido em ${new Intl.DateTimeFormat("pt-BR",{month:"long"}).format(new Date())}</span><b>${money(paidTotal)}</b></summary>
+    ${paidMonth.length?`<ul class="emp-earn-list">${paidMonth.map(employeeEarningsDayRow).join("")}</ul>`:'<p class="muted">Nenhum pagamento neste mês.</p>'}
+   </details>`;
+ }catch(error){
+  console.error("RH Città - erro ao calcular ganhos:",error);
+  target.innerHTML='<p class="form-error">Não foi possível calcular agora. Tente novamente mais tarde.</p>';
+ }
+}
 function renderError(user){
   shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">FALHA DE CONEXÃO</div><h1>Não foi possível verificar o acesso</h1><p class="muted">Houve um problema ao consultar a autorização da sua conta. Verifique a internet e tente novamente. Isso não significa que seu acesso foi removido.</p><button class="btn btn-dark auth-submit" id="retryBtn">Tentar novamente</button><button class="text-button" id="logoutBtn">Sair</button></section></main>`;
   document.getElementById("retryBtn").addEventListener("click",()=>checkAccess(user));
@@ -196,6 +359,12 @@ function renderError(user){
 function clockDateLabel(value){
  const date=value?.toDate?value.toDate():value instanceof Date?value:null;
  return date?new Intl.DateTimeFormat("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric"}).format(date):"—";
+}
+function clockShortDateLabel(value){
+ const date=value?.toDate?value.toDate():value instanceof Date?value:null;
+ if(!date)return "—";
+ const week=new Intl.DateTimeFormat("pt-BR",{weekday:"short"}).format(date).replace(".","");
+ return week.charAt(0).toUpperCase()+week.slice(1)+", "+new Intl.DateTimeFormat("pt-BR",{day:"2-digit",month:"2-digit"}).format(date);
 }
 function clockTimeLabel(value){
  const date=value?.toDate?value.toDate():value instanceof Date?value:null;
@@ -399,15 +568,15 @@ async function loadEmployeeClock(employeeId,options={}){
   const entries=[...byId.values()].sort((a,b)=>(b.entryAt?.toMillis?.()||0)-(a.entryAt?.toMillis?.()||0));
   const open=entries.find(e=>!e.exitAt);
   updateEmployeeClockReminder(open);
-  status.innerHTML=open?'<div class="clock-status is-open"><span></span><div><b>Expediente em andamento</b><small>Entrada registrada hoje às '+clockTimeLabel(open.entryAt)+'</small></div></div>':'<div class="clock-status"><span></span><div><b>Nenhum expediente em andamento</b><small>Registre sua entrada quando começar a trabalhar</small></div></div>';
+  status.innerHTML=open?'<div class="clock-status is-open"><span></span><div><b>Trabalhando</b><small>Entrada às '+clockTimeLabel(open.entryAt)+'</small></div></div>':'<div class="clock-status"><span></span><div><b>Fora do expediente</b><small>Toque para registrar a entrada</small></div></div>';
   if(clockAmbiguousOp){
    renderClockVerifyButton(employeeId);
   }else{
-   actions.innerHTML=open?'<button class="btn btn-dark" id="clockExitBtn" type="button">Registrar saída</button>':'<button class="btn btn-dark" id="clockEntryBtn" type="button">Registrar entrada</button>';
+   actions.innerHTML=open?'<button class="btn btn-dark emp-clock-btn is-exit" id="clockExitBtn" type="button">Registrar saída</button>':'<button class="btn btn-dark emp-clock-btn" id="clockEntryBtn" type="button">Registrar entrada</button>';
    const btn=document.getElementById(open?"clockExitBtn":"clockEntryBtn");
    if(btn){btn.disabled=clockActionInFlight;btn.addEventListener("click",()=>registerClockAction(employeeId,open?.id||null));}
   }
-  history.innerHTML=entries.length?entries.slice(0,10).map(e=>'<article class="clock-history-row"><div><b>'+clockDateLabel(e.entryAt)+'</b><small>Entrada '+clockTimeLabel(e.entryAt)+' • Saída '+(e.exitAt?clockTimeLabel(e.exitAt):"em aberto")+'</small></div><strong>'+(e.exitAt?clockDuration(e.entryAt,e.exitAt):"Em andamento")+'</strong></article>').join(""):'<p class="muted">Nenhum registro de ponto até agora.</p>';
+  history.innerHTML=entries.length?entries.slice(0,10).map(e=>'<article class="clock-history-row"><div><b>'+clockShortDateLabel(e.entryAt)+'</b><small>'+clockTimeLabel(e.entryAt)+' → '+(e.exitAt?clockTimeLabel(e.exitAt):"em aberto")+'</small></div><strong'+(e.exitAt?'':' class="is-open"')+'>'+(e.exitAt?clockDuration(e.entryAt,e.exitAt):"Agora")+'</strong></article>').join(""):'<p class="muted">Nenhum registro ainda.</p>';
   return {ok:true,openEntryId:open?open.id:null,entries};
  }catch(error){
   console.error("Erro ao carregar ponto:",error);
@@ -822,35 +991,51 @@ function employeeGoalsEligible(profile){
   const eligible=calculateGoalsEligibleAt(admission);
   return !!eligible&&new Date()>=eligible;
 }
+async function renderEmployeeGoalBonus(goal,percent,employeeId){
+  const box=document.getElementById("employeeGoalBonus");if(!box)return;
+  const fixed=Number(goal.bonusFixed)||0,perHour=Number(goal.bonusPerHour)||0;
+  const status=percent>=100?"🎉 Meta batida! Bônus garantido para quem trabalhou no mês.":"Faltam "+Math.max(0,100-percent).toLocaleString("pt-BR",{maximumFractionDigits:1})+"% para o bônus.";
+  let estimate="";
+  try{
+    const minutes=employeeMonthMinutes(await fetchEmployeeRecentEntries(employeeId));
+    const hours=Number((minutes/60).toFixed(2));
+    const amount=minutes>0?Math.round((fixed+perHour*hours)*100)/100:0;
+    estimate=minutes>0
+      ?`<span>Seu bônus se bater: <b>${money(amount)}</b></span><small>${[fixed?money(fixed)+" fixo":"",perHour?money(perHour)+" × "+clockFormatMinutes(minutes):""].filter(Boolean).join(" + ")}</small>`
+      :"<small>Trabalhe no mês para entrar no bônus.</small>";
+  }catch(error){console.warn("RH Città - horas do mês indisponíveis:",error);}
+  if(!document.body.contains(box))return;
+  box.innerHTML=`<b>${status}</b>${estimate}<small>${escapeHtml(goalBonusText(goal))}</small>`;
+}
 async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
   const target=document.getElementById("employeeGoalSummary");if(!target)return;
   if(!employeeGoalsEligible(profile)){
-    target.innerHTML='<div class="eyebrow">META COLETIVA DO MÊS</div><h2>Visualização ainda não liberada</h2><p class="muted">O acompanhamento das metas ficará disponível após 6 meses da sua data de admissão.</p>';
+    target.innerHTML='<div class="emp-empty"><span>🔒</span><b>Ainda não liberada</b><p class="muted">Libera após 6 meses de casa.</p></div>';
     return;
   }
   const month=currentMonthKey();
   try{
     const snap=await getDoc(doc(db,"goal_public",month));
-    if(!snap.exists()){target.innerHTML='<div class="eyebrow">META COLETIVA DO MÊS</div><h2>Objetivo em preparação</h2><p class="muted">Assim que o administrador atualizar o acompanhamento, o progresso aparecerá aqui.</p>';return;}
+    if(!snap.exists()){target.innerHTML='<div class="emp-empty"><span>🎯</span><b>Em preparação</b><p class="muted">O progresso aparece aqui quando o RH atualizar.</p></div>';return;}
     const goal=snap.data();
     const percent=Number(goal.percent)||0;
     const bar=Math.min(100,Math.max(0,Number(goal.bar)||0));
     const gaugeStatus=percent>=100?"green":percent>=70?"yellow":"red";
     const gaugeLabel=percent>=100?"Meta atingida":percent>=70?"Atenção: em progresso":"Abaixo do ritmo esperado";
-    target.innerHTML=`<div class="eyebrow">META COLETIVA DO MÊS</div>
-      <h2 class="employee-goal-percent">${percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</h2>
+    target.innerHTML=`<h2 class="employee-goal-percent">${percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</h2>
       <div class="goal-gauge-wrap">
         <div class="goal-gauge" role="meter" aria-label="Percentual da meta coletiva atingida" aria-valuenow="${Math.round(bar)}" aria-valuemin="0" aria-valuemax="100">
           <span class="goal-gauge-marker" style="left:${bar}%"></span>
         </div>
         <div class="goal-gauge-scale"><span>0%</span><span>70%</span><span>100%</span></div>
       </div>
-      <div class="goal-percent"><b class="goal-percent-value ${gaugeStatus}">${percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</b><span>${gaugeLabel} · da meta coletiva alcançada</span></div>
-      ${goalBonusText(goal)?`<p class="employee-goal-bonus"><b>${escapeHtml(goalBonusText(goal))}</b></p>`:""}
-      <p class="muted">Cada atendimento e cada cuidado contam. Vamos juntos!</p>`;
+      <div class="goal-percent"><b class="goal-percent-value ${gaugeStatus}">${percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</b><span>${gaugeLabel}</span></div>
+      ${goalBonusText(goal)?`<div class="employee-goal-bonus" id="employeeGoalBonus"><b>${escapeHtml(goalBonusText(goal))}</b></div>`:""}
+      <p class="muted">Cada atendimento conta. Vamos juntos!</p>`;
+    if(goalBonusText(goal))renderEmployeeGoalBonus(goal,percent,employeeId);
   }catch(error){
     console.error("RH Città - erro ao consultar meta para equipe:",error);
-    target.innerHTML='<div class="eyebrow">META COLETIVA DO MÊS</div><p class="muted">Não foi possível carregar a meta agora.</p>';
+    target.innerHTML='<p class="muted">Não foi possível carregar a meta agora.</p>';
   }
 }
 
@@ -1192,7 +1377,7 @@ async function saveShift(event){
 async function submitUnavailable(event,user,employeeId=user.uid){
  event.preventDefault();const form=event.currentTarget,err=document.getElementById("unavailableError"),date=form.unavailableDate.value,reason=form.unavailableReason.value.trim();
  if(!date){err.textContent="Informe a data.";return;}
- try{const id=employeeId+"_"+date;await setDoc(doc(db,"availability",id),{uid:employeeId,date,reason,status:"reported",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});form.reset();err.textContent="Indisponibilidade registrada.";await loadEmployeeAgenda(user,employeeId);}
+ try{const id=employeeId+"_"+date;await setDoc(doc(db,"availability",id),{uid:employeeId,date,reason,status:"reported",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});form.reset();err.textContent="Folga avisada ao RH.";await loadEmployeeAgenda(user,employeeId);}
  catch(error){console.error(error);err.textContent="Não foi possível registrar. Tente novamente.";}
 }
 async function removeAvailability(id,user=null){
@@ -1236,10 +1421,12 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
    const response=s.responseStatus||"pending";
    const statusLabel=response==="confirmed"?"Presença confirmada":response==="declined"?"Não poderá comparecer":"Aguardando sua resposta";
    const statusClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
-   return `<article class="agenda-row employee-shift-row"><div><b>${dateLabel(s.date)}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${statusClass}">${statusLabel}</span></div><div class="shift-response-actions"><button type="button" class="btn btn-dark" data-respond-shift="${escapeHtml(s.id)}" data-response="confirmed">${response==="confirmed"?"Confirmado":"Vou"}</button><button type="button" class="btn btn-outline" data-respond-shift="${escapeHtml(s.id)}" data-response="declined">${response==="declined"?"Recusado":"Não vou"}</button></div></article>`;
-  }).join(""):'<p class="muted">Você ainda não possui escalas futuras.</p>';
+   return `<article class="agenda-row employee-shift-row"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${statusClass}">${statusLabel}</span></div><div class="shift-response-actions"><button type="button" class="btn btn-dark" data-respond-shift="${escapeHtml(s.id)}" data-response="confirmed">${response==="confirmed"?"Confirmado":"Vou"}</button><button type="button" class="btn btn-outline" data-respond-shift="${escapeHtml(s.id)}" data-response="declined">${response==="declined"?"Recusado":"Não vou"}</button></div></article>`;
+  }).join(""):'<p class="muted">Nenhuma escala marcada.</p>';
+  const badge=document.getElementById("employeeAgendaBadge");
+  if(badge){const pending=future.filter(s=>!s.responseStatus||s.responseStatus==="pending").length;badge.hidden=!pending;badge.textContent=pending?String(pending):"";}
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
-  unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)}</b><small>${escapeHtml(u.reason||"Indisponibilidade informada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted">Nenhuma data informada.</p>';
+  unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${clockShortDateLabel(new Date(u.date+"T12:00:00"))}</b><small>${escapeHtml(u.reason||"Folga avisada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted emp-list-empty">Nenhuma folga avisada.</p>';
  }catch(error){console.error(error);shiftsTarget.innerHTML='<p class="form-error">Não foi possível carregar sua agenda.</p>';}
 }
 
@@ -1817,14 +2004,27 @@ async function saveServiceNight(event){
   const shares=buildDailyServiceShares(amount,workers),old=await getDocs(query(collection(db,"service_nights"),where("date","==",date)));
   if(!old.empty)throw new Error("O fechamento da taxa de serviço desta data já existe e foi preservado.");
   const ref=doc(db,"service_nights",date),payload={date,totalAmount:Number(shares.reduce((sum,item)=>sum+item.amount,0).toFixed(2)),distributionMethod:"equal",participantCount:workers.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
-  await runTransaction(db,async transaction=>{const prior=await transaction.get(ref);if(prior.exists())throw new Error("O fechamento desta data já existe e foi preservado.");transaction.set(ref,payload);});
+  await runTransaction(db,async transaction=>{const prior=await transaction.get(ref);if(prior.exists())throw new Error("O fechamento desta data já existe e foi preservado.");transaction.set(ref,payload);shares.forEach(share=>transaction.set(doc(db,"service_shares",serviceShareId(date,share.uid)),serviceSharePayload(date,share)));});
   document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";updateServicePreview();await Promise.all([loadServiceTeamForDate(),loadServiceHistory()]);
  }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
  finally{button.disabled=false;button.textContent="Salvar fechamento da noite";await loadServiceTeamForDate();}
 }
+// Parcela individual da taxa (uma por pessoa e noite): o colaborador lê só a própria
+// em "Meus ganhos", sem enxergar a noite inteira (service_nights continua só do RH).
+function serviceShareId(date,employeeId){return date+"_"+employeeId;}
+function serviceSharePayload(date,share){return {date,employeeId:share.uid,amount:Number(share.amount)||0,createdAt:serverTimestamp()};}
+// Noites salvas antes das parcelas individuais existirem: cria as que faltam.
+async function backfillServiceShares(nights){
+ try{
+  const existing=new Set((await getDocs(collection(db,"service_shares"))).docs.map(d=>d.id));
+  const missing=[];
+  nights.forEach(n=>(n.participants||[]).forEach(p=>{if(n.date&&p?.uid&&!existing.has(serviceShareId(n.date,p.uid)))missing.push([n.date,p]);}));
+  for(let i=0;i<missing.length;i+=400){const batch=writeBatch(db);missing.slice(i,i+400).forEach(([date,p])=>batch.set(doc(db,"service_shares",serviceShareId(date,p.uid)),serviceSharePayload(date,p)));await batch.commit();}
+ }catch(error){console.warn("RH Città - não foi possível criar as parcelas individuais da taxa:",error);}
+}
 async function loadServiceHistory(){
  const target=document.getElementById("serviceHistory");if(!target)return;
- try{const snap=await getDocs(collection(db,"service_nights"));const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+ try{const snap=await getDocs(collection(db,"service_nights"));const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));backfillServiceShares(rows);
  target.innerHTML=rows.length?rows.map(n=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(n.date)}</b><small>${n.participantCount||n.participants?.length||0} participantes • Rateio igualitário</small></div><strong>${money(n.totalAmount)}</strong></div><div class="service-shares">${(n.participants||[]).map(p=>`<div><span>${escapeHtml(p.name)}</span><b>${money(p.amount)}</b></div>`).join("")}</div></article>`).join(""):'<p class="muted">Nenhum fechamento registrado ainda.</p>';
  }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar o histórico.</p>';}
 }

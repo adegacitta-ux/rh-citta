@@ -522,3 +522,96 @@ body{background:var(--paper);color:var(--ink)}
 .clock-feedback.is-warning{color:#7a5410;background:#fdf3dc;border-color:#e7c06a}
 .clock-feedback.is-info{color:#34465e;background:#eef2f7;border-color:#c5d0de;font-weight:500}
 #employeeClockActions .btn[aria-busy="true"]{opacity:.75;cursor:progress}
+
+/* App do colaborador: abas no rodapé, mobile-first */
+.emp-app{width:100%;max-width:520px;min-height:100vh;margin:0 auto;background:#fff;padding:0 16px calc(84px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+.emp-app [hidden]{display:none!important}
+.emp-top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:11px;padding:14px 0 12px;background:#fffffff2;backdrop-filter:blur(8px);border-bottom:1px solid #f0f1f4}
+.emp-avatar{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font:700 13px "DM Sans",sans-serif;color:#fff;background:linear-gradient(135deg,#8a63e8,#6543c5 55%,#c0599a);box-shadow:0 0 0 2px #fff,0 0 0 3.5px #d9cdf6;flex-shrink:0}
+.emp-hello{min-width:0;flex:1}.emp-hello small{display:block;font-size:9px;letter-spacing:2px;font-weight:700;color:#9aa1ad}.emp-hello b{display:block;font-size:17px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.emp-logout{border:1px solid #e4e7ed;background:#fff;color:#596273;border-radius:20px;padding:7px 13px;font:600 12px "DM Sans",sans-serif;cursor:pointer}
+.emp-view{padding-top:18px;animation:empFade .18s ease}
+@keyframes empFade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.emp-title{font:700 22px "DM Sans",Arial,sans-serif;margin:2px 0 14px;color:#262b35}
+.emp-card{background:#fff;border:1px solid #eceef2;border-radius:16px;padding:16px;margin-bottom:14px}
+.emp-card h3{font-size:13px;font-weight:700;margin:0 0 6px;color:#3a414e}
+.emp-hint{display:block;text-align:center;font-size:12px;color:#8a92a0;margin:10px 0 18px}
+.emp-now{text-align:center;padding:10px 0 4px}
+.emp-now strong{display:block;font:700 54px/1 "DM Sans",Arial,sans-serif;letter-spacing:-1.5px;color:#262b35}
+.emp-now small{display:block;margin-top:8px;font-size:13px;color:#8a92a0}
+.emp-app .clock-status{justify-content:center;border:0;background:transparent;padding:6px 0;margin:6px 0 10px;text-align:left}
+.emp-app .clock-status b{font-size:14px}.emp-app .clock-status small{font-size:12px;margin-top:2px}
+.emp-app .clock-status.is-open{background:transparent}
+.emp-app .clock-status.is-open>span{box-shadow:0 0 0 4px #65875e2b;animation:empPulse 1.6s ease-in-out infinite}
+@keyframes empPulse{50%{box-shadow:0 0 0 7px #65875e14}}
+.emp-clock-actions .btn{width:100%;display:block}
+.emp-clock-btn{min-height:64px;border-radius:18px!important;font:700 18px "DM Sans",Arial,sans-serif!important;letter-spacing:.2px;box-shadow:0 10px 24px #6543c540}
+.emp-clock-btn.is-exit{background:#262b35!important;box-shadow:0 10px 24px #262b3533}
+.emp-clock-btn:disabled{opacity:.65}
+.emp-clock-actions .btn-outline{min-height:52px;border-radius:14px;font-size:15px}
+.emp-app .clock-feedback{border-radius:14px;text-align:center}
+.emp-app .clock-exit-reminder{border-radius:14px}
+.emp-app .employee-clock-history{margin-top:0}
+.emp-app .clock-history-row{flex-direction:row!important;align-items:center!important;padding:11px 0}
+.emp-app .clock-history-row b{font-size:13px}.emp-app .clock-history-row small{margin-top:2px;font-size:12px}
+.emp-app .clock-history-row>strong{font-size:13px;color:#3a414e}
+.emp-app .clock-history-row>strong.is-open{color:#53724e}
+.emp-form{display:grid;gap:10px}
+.emp-form input:not([type=radio]),.emp-form textarea{width:100%;min-width:0;border:1px solid #e1e4ea;border-radius:12px;padding:13px 14px;font:15px "DM Sans",Arial,sans-serif;color:#262b35;background:#f8f9fb}
+.emp-form input:focus,.emp-form textarea:focus{outline:2px solid #e2daf6;border-color:#8064cf;background:#fff}
+.emp-form textarea{resize:vertical;min-height:120px}
+.emp-form .form-error{margin:0;min-height:0}.emp-form .form-error:empty{display:none}
+.emp-btn{width:100%;min-height:48px;border-radius:12px!important;font-size:15px!important}
+.emp-card #myUnavailable{margin-top:8px}
+.emp-app .agenda-row{padding:12px 0}
+.emp-app .employee-shift-row{flex-direction:column;align-items:stretch}
+.emp-app .shift-response-actions{width:100%}.emp-app .shift-response-actions .btn{flex:1;min-height:42px;border-radius:10px;font-size:13px}
+.emp-chips{display:flex;gap:8px;overflow-x:auto}
+.emp-chips label{flex:1}
+.emp-chips input{position:absolute;opacity:0;pointer-events:none}
+.emp-chips span{display:block;text-align:center;white-space:nowrap;padding:10px 8px;border:1px solid #e1e4ea;border-radius:22px;font-size:13px;font-weight:600;color:#596273;cursor:pointer}
+.emp-chips input:checked+span{border-color:#6543c5;background:#eee9fb;color:#5133a8}
+.emp-chips input:focus-visible+span{outline:2px solid #cfc1f2}
+.emp-empty{text-align:center;padding:26px 6px}.emp-empty span{font-size:34px}.emp-empty b{display:block;font-size:16px;margin-top:8px}.emp-empty .muted{font-size:13px}
+.emp-app .employee-goal-panel{margin-top:0}
+.emp-app .employee-goal-percent{font-size:52px!important;text-align:center;margin:6px 0 0!important;letter-spacing:-1.5px}
+.emp-app .goal-percent{justify-content:center;text-align:center}.emp-app .goal-percent-value{display:none}
+.emp-app .employee-goal-panel>.muted{text-align:center}
+.emp-tabbar{position:fixed;z-index:10;left:0;right:0;bottom:0;display:flex;justify-content:center;background:#fffffff5;backdrop-filter:blur(10px);border-top:1px solid #eceef2;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+.emp-tabbar button{position:relative;flex:1;max-width:130px;border:0;background:none;color:#9aa1ad;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0;font:600 11px "DM Sans",sans-serif;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.emp-tabbar button.is-active{color:#262b35}
+.emp-tabbar button.is-active svg{stroke-width:2.4}
+.emp-badge{position:absolute;top:2px;left:calc(50% + 6px);min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#e0245e;color:#fff;font:700 10px/17px "DM Sans",sans-serif;font-style:normal;text-align:center;border:2px solid #fff}
+@media(min-width:560px){.emp-app{border-left:1px solid #eceef2;border-right:1px solid #eceef2}}
+.emp-account{flex:1;min-width:0;position:relative}
+.emp-account>summary{display:flex;align-items:center;gap:11px;list-style:none;cursor:pointer}
+.emp-account>summary::-webkit-details-marker{display:none}
+.emp-account-body{position:absolute;z-index:6;top:calc(100% + 10px);left:0;width:min(340px,calc(100vw - 32px));background:#fff;border:1px solid #eceef2;border-radius:16px;padding:14px;box-shadow:0 16px 40px #17203326}
+.emp-account-body .status-panel{margin:0 0 6px}
+.emp-account-body .muted{line-height:1.5}
+.emp-help{margin:4px 0 16px;padding:0 4px;color:#697386;font-size:13px}
+.emp-help>summary{cursor:pointer;font-weight:600;color:#8a92a0;list-style:none;text-align:center;padding:8px 0}
+.emp-help>summary::-webkit-details-marker{display:none}
+.emp-help[open]>summary{color:#5133a8}
+.emp-help p{margin:0 0 8px;line-height:1.55}
+.emp-earn-hero{text-align:center;padding:22px 16px;margin-bottom:14px;border-radius:20px;color:#fff;background:linear-gradient(135deg,#8a63e8,#6543c5 55%,#c0599a);box-shadow:0 12px 28px #6543c533}
+.emp-earn-hero small{display:block;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;opacity:.85;font-weight:700}
+.emp-earn-hero strong{display:block;font:700 42px/1.1 "DM Sans",Arial,sans-serif;letter-spacing:-1px;margin:8px 0 6px}
+.emp-earn-hero span{font-size:13px;opacity:.92}
+.emp-earn-warning{font-size:12px;color:#7a5410;background:#fdf3dc;border-radius:10px;padding:9px 12px;margin:0 0 12px;text-align:center}
+.emp-earn-list{list-style:none;margin:0;padding:0}
+.emp-earn-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid #f0f1f4}
+.emp-earn-row:last-child{border-bottom:0}
+.emp-earn-row b,.emp-earn-row small{display:block}.emp-earn-row b{font-size:13px}.emp-earn-row small{font-size:12px;color:#8a92a0;margin-top:2px}
+.emp-earn-row small.emp-earn-note{color:#936516}
+.emp-earn-row>strong{font-size:14px;white-space:nowrap}
+.emp-collapse>summary{display:flex;justify-content:space-between;align-items:center;cursor:pointer;list-style:none;font-size:13px;font-weight:700;color:#3a414e}
+.emp-collapse>summary::-webkit-details-marker{display:none}
+.emp-collapse>summary span::after{content:" ›";color:#9aa1ad}
+.emp-collapse[open]>summary{margin-bottom:6px}
+.emp-app .employee-goal-bonus{margin:16px 0 4px;padding:13px 14px;border-radius:14px;background:#f3effc;color:#3a2d6b;text-align:center}
+.emp-app .employee-goal-bonus b,.emp-app .employee-goal-bonus span,.emp-app .employee-goal-bonus small{display:block}
+.emp-app .employee-goal-bonus b{font-size:14px}
+.emp-app .employee-goal-bonus span{font-size:14px;margin-top:8px}.emp-app .employee-goal-bonus span b{display:inline;font-size:16px}
+.emp-app .employee-goal-bonus small{font-size:12px;color:#6b6290;margin-top:4px}
+.emp-tabbar button span{font-size:10.5px}

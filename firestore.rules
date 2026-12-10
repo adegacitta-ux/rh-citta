@@ -363,6 +363,22 @@ service cloud.firestore {
       allow read, create, update, delete: if isAdmin();
     }
 
+    // Dias pagos (tela Pagar): o RH grava; o colaborador ativo lê só os próprios,
+    // para ver em "Meus ganhos" o que já recebeu.
+    match /daily_payments/{paymentId} {
+      allow get, list: if isAdmin() || (isActiveEmployee()
+        && resource.data.employeeId == employeeIdForAuth());
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Parcela individual da taxa de serviço (uma por pessoa e noite): o RH grava;
+    // o colaborador ativo lê só a própria. A noite completa segue só para o RH.
+    match /service_shares/{shareId} {
+      allow get, list: if isAdmin() || (isActiveEmployee()
+        && resource.data.employeeId == employeeIdForAuth());
+      allow create, update, delete: if isAdmin();
+    }
+
     // Competências fechadas são snapshots históricos: o cliente administrativo
     // pode criar uma vez, mas não alterar nem apagar um fechamento existente.
     match /payroll_closures/{monthId} {
