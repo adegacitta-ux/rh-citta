@@ -1,6 +1,7 @@
 import { auth, db } from "./firebase.js";
 import { renderReservationsPage } from "./reservations.js?v=20261208-monthly5";
 import { aggregatePayroll, buildDailyServiceShares, buildPayrollClosure, calculateHourlyAmount, getHourlyRateForDate } from "./payroll.mjs";
+import { clockExitReminderAt, validateClockExit } from "./clock.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
 const GOOGLE_CALENDAR_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
@@ -16,7 +17,7 @@ import {
   collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Agenda de freelancers ativos",reservations:"Reservas e dimensionamento",recruitment:"Agenda de captação",feedback:"Sugestões e reclamações",payroll:"Ponto e pagamentos"};
+const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Agenda de freelancers ativos",reservations:"Reservas e dimensionamento",recruitment:"Agenda de captação",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
 const shell=document.querySelector(".app-shell");
 let currentAdmin=false;
 let agendaShiftUnsubscribe=null;
@@ -24,10 +25,13 @@ let calendarSyncRunning=false;
 let calendarSyncQueued=false;
 let timeClockAdminUnsubscribe=null;
 let dailyPaymentsUnsubscribe=null;
+let dailyPaymentClockUnsubscribe=null;
 let timeClockAdminKnownIds=null;
 let timeClockAdminRows=[];
 let dailyPaymentRows=new Map();
+let dailyPaymentClockRows=[];
 let serviceDayWorkers=[];
+let employeeClockReminderTimer=null;
 
 function escapeHtml(value=""){
   return String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
@@ -148,6 +152,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         <div class="eyebrow">MEU PONTO</div><h2>Entrada e saída</h2>
         <p class="muted">Registre entrada e saída no Città. O horário e a localização GPS são registrados automaticamente. A marcação só é liberada dentro de 100 m, com precisão de até 50 m.</p>
         <div id="employeeClockStatus"><p class="muted">Consultando seu registro...</p></div>
+        <p class="clock-exit-reminder" id="employeeClockReminder" role="alert" hidden></p>
         <div id="employeeClockActions"></div>
         <p class="form-error" id="employeeClockError" role="alert"></p>
         <div class="employee-clock-history"><h3>Meus últimos registros</h3><div id="employeeClockHistory"><p class="muted">Carregando...</p></div></div>
@@ -220,6 +225,21 @@ function clockFeedback(message,success=false){
  if(!error)return;
  error.textContent=message;
  error.className=success?"form-error is-success":"form-error";
+}
+function updateEmployeeClockReminder(openEntry){
+ if(employeeClockReminderTimer){clearTimeout(employeeClockReminderTimer);employeeClockReminderTimer=null;}
+ const notice=document.getElementById("employeeClockReminder");if(!notice)return;
+ if(!openEntry){notice.hidden=true;notice.textContent="";return;}
+ const entryAt=openEntry.entryAt?.toDate?.(),deadline=clockExitReminderAt(entryAt);
+ if(!deadline){notice.hidden=true;return;}
+ const remaining=deadline.getTime()-Date.now();
+ if(remaining<=0){
+  notice.textContent="Já passou de 02h30 e sua saída ainda está em aberto. Confira seu ponto e registre a saída. Se esqueceu de marcar o horário real, avise o RH para corrigir.";
+  notice.hidden=false;
+  return;
+ }
+ notice.hidden=true;
+ employeeClockReminderTimer=setTimeout(()=>updateEmployeeClockReminder(openEntry),remaining+25);
 }
 function clockIsServerFresh(snap){
  const m=snap&&snap.metadata;
@@ -334,6 +354,7 @@ async function loadEmployeeClock(employeeId,options={}){
   if(source==="server"&&!clockIsServerFresh(snap))return {ok:false,inconclusive:true};
   const entries=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.entryAt?.toMillis?.()||0)-(a.entryAt?.toMillis?.()||0));
   const open=entries.find(e=>!e.exitAt);
+  updateEmployeeClockReminder(open);
   status.innerHTML=open?'<div class="clock-status is-open"><span></span><div><b>Expediente em andamento</b><small>Entrada registrada hoje às '+clockTimeLabel(open.entryAt)+'</small></div></div>':'<div class="clock-status"><span></span><div><b>Nenhum expediente em andamento</b><small>Registre sua entrada quando começar a trabalhar</small></div></div>';
   if(clockAmbiguousOp){
    renderClockVerifyButton(employeeId);
@@ -607,7 +628,8 @@ function renderAdmin(){
         <button class="nav-item" data-view="reservations">▣　Reservas e dimensionamento</button>
         <button class="nav-item" data-view="recruitment">♧　Agenda de captação</button>
         <button class="nav-item" data-view="feedback">♡　Sugestões e reclamações</button>
-        <button class="nav-item" data-view="payroll">▤　Ponto e pagamentos</button>
+        <button class="nav-item" data-view="timeclock">◷　Ponto</button>
+        <button class="nav-item" data-view="payments">▤　Pagamentos</button>
       </nav>
       <div class="sidebar-bottom"><div class="side-label">SISTEMA</div><div class="security-note"><span class="lock-dot"></span><span><b>Administrador autenticado</b><small>Acesso autorizado pelo Firebase</small></span></div><button class="text-button" id="logoutBtn">Sair da conta</button><div class="sidebar-foot">RH Città • gestão de pessoas</div></div>
     </aside>
@@ -1243,25 +1265,21 @@ function renderTimeClockAdmin(){
  const stats=document.getElementById("clockDayStats");
  if(stats)stats.textContent=groups.length+" colaborador(es) no dia • "+entryCount+" marcação(ões) • "+openCount+" em andamento";
  target.innerHTML=groups.length?groups.map(group=>{
-  const times=group.entries.sort((a,b)=>(a.entryAt?.toMillis?.()||0)-(b.entryAt?.toMillis?.()||0)).map(entry=>"Entrada "+clockTimeLabel(entry.entryAt)+" • Saída "+(entry.exitAt?clockTimeLabel(entry.exitAt):"em aberto")).join(" · ");
+  group.entries.sort((a,b)=>(a.entryAt?.toMillis?.()||0)-(b.entryAt?.toMillis?.()||0));
   const completedMinutes=group.entries.reduce((sum,entry)=>sum+(entry.exitAt?clockDurationMinutes(entry.entryAt,entry.exitAt)||0:0),0),openEntries=group.entries.filter(entry=>!entry.exitAt).length;
   const totalHours='<small class="clock-day-total">Horas encerradas: '+clockFormatMinutes(completedMinutes)+(openEntries?' • '+openEntries+' registro(s) em andamento, ainda não somado(s)':'')+'</small>';
-  const payment=dailyPaymentRows.get(clockDayPaymentId(day,group.employeeId)),paid=payment?.status==="paid";
   const entryDetails=group.entries.map(entry=>{
    const note=entry.entryAdjustmentReason||entry.adjustmentReason||"";
-   const label=entry.entryAdjusted?"Horário ajustado pelo RH":entry.manuallyAdded?"Entrada registrada pelo RH":"";
+   const label=entry.entryAdjusted?"Entrada ajustada pelo RH":entry.manuallyAdded?"Entrada registrada pelo RH":"";
    const adjust='<button class="btn btn-outline" type="button" data-adjust-clock="'+escapeHtml(entry.id)+'">Ajustar entrada</button>';
-   const close=entry.exitAt?"":'<button class="btn btn-outline" type="button" data-close-clock="'+escapeHtml(entry.id)+'">Encerrar registro</button>';
-   return '<div class="clock-entry-detail"><small>Entrada '+clockTimeLabel(entry.entryAt)+' • Saída '+(entry.exitAt?clockTimeLabel(entry.exitAt):"em aberto")+(label?' • '+label:'')+(note?' • Motivo: '+escapeHtml(note):'')+'</small>'+adjust+close+'</div>';
+   const exitLabel=entry.exitAdjusted?"Saída ajustada pelo RH":"";
+   const exitNote=entry.exitAdjustmentReason||"";
+   const adjustExit='<button class="btn btn-outline" type="button" data-adjust-exit="'+escapeHtml(entry.id)+'">'+(entry.exitAt?"Corrigir saída":"Registrar saída esquecida")+'</button>';
+   const exitDisplay=entry.exitAt?(clockEntryDayKey(entry.exitAt)!==clockEntryDayKey(entry.entryAt)?clockDateLabel(entry.exitAt)+' '+clockTimeLabel(entry.exitAt):clockTimeLabel(entry.exitAt)):"em aberto";
+   return '<div class="clock-entry-detail"><small>Entrada '+clockTimeLabel(entry.entryAt)+' • Saída '+exitDisplay+(label?' • '+label:'')+(exitLabel?' • '+exitLabel:'')+(note?' • Motivo: '+escapeHtml(note):'')+(exitNote?' • Motivo da saída: '+escapeHtml(exitNote):'')+'</small>'+adjust+adjustExit+'</div>';
   }).join("");
-  return '<article class="clock-day-row"><div class="clock-day-person"><b>'+escapeHtml(group.name)+'</b>'+totalHours+entryDetails+'</div><label class="clock-payment-check"><input type="checkbox" data-day-payment="'+escapeHtml(day)+'" data-payment-employee="'+escapeHtml(group.employeeId)+'" data-payment-name="'+escapeHtml(group.name)+'" '+(paid?"checked":"")+'><span>'+(paid?"Pago":"A pagar")+'</span></label></article>';
+  return '<article class="clock-day-row"><div class="clock-day-person"><b>'+escapeHtml(group.name)+'</b>'+totalHours+entryDetails+'</div></article>';
  }).join(""):'<p class="muted">Nenhuma marcação neste dia.</p>';
- target.querySelectorAll("[data-close-clock]").forEach(button=>button.addEventListener("click",async()=>{
-  const reason=prompt("Informe o motivo para encerrar este registro aberto:");
-  if(!reason||!reason.trim())return;
-  try{await updateDoc(doc(db,"time_entries",button.dataset.closeClock),{exitAt:serverTimestamp(),updatedAt:serverTimestamp(),corrected:true,correctionReason:reason.trim(),correctedBy:auth.currentUser.uid,correctedAt:serverTimestamp()});}
-  catch(error){alert("Não foi possível encerrar o registro. Verifique as regras do Firestore.");console.error(error);}
- }));
  target.querySelectorAll("[data-adjust-clock]").forEach(button=>button.addEventListener("click",()=>{
   const entry=timeClockAdminRows.find(item=>item.id===button.dataset.adjustClock);if(!entry)return;
   document.getElementById("adjustClockEntryId").value=entry.id;
@@ -1270,6 +1288,16 @@ function renderTimeClockAdmin(){
   document.getElementById("adjustClockReason").value="";
   document.getElementById("adjustClockEntryForm").hidden=false;
   document.getElementById("adjustClockEntryForm").scrollIntoView({behavior:"smooth",block:"center"});
+ }));
+ target.querySelectorAll("[data-adjust-exit]").forEach(button=>button.addEventListener("click",()=>{
+  const entry=timeClockAdminRows.find(item=>item.id===button.dataset.adjustExit);if(!entry)return;
+  document.getElementById("adjustClockExitId").value=entry.id;
+  document.getElementById("adjustClockExitDate").value=entry.exitAt?clockEntryDayKey(entry.exitAt):clockEntryDayKey(entry.entryAt);
+  document.getElementById("adjustClockExitTime").value=entry.exitAt?clockTimeLabel(entry.exitAt):"";
+  document.getElementById("adjustClockExitReason").value="";
+  document.getElementById("adjustClockExitHeading").textContent=entry.exitAt?"Corrigir saída":"Registrar saída esquecida";
+  document.getElementById("adjustClockExitForm").hidden=false;
+  document.getElementById("adjustClockExitForm").scrollIntoView({behavior:"smooth",block:"center"});
  }));
 }
 function showNewClockEntryNotice(entry){
@@ -1298,7 +1326,7 @@ async function setDailyPayment(input){
   console.error(error);
   const message=document.getElementById("dailyPaymentMessage");
   if(message)message.textContent="Não foi possível salvar o status do pagamento. Verifique as permissões do Firestore.";
-  renderTimeClockAdmin();
+  renderDailyPaymentList();
  }
 }
 function saoPauloClockDate(dateValue,timeValue){
@@ -1307,11 +1335,13 @@ function saoPauloClockDate(dateValue,timeValue){
  return Number.isNaN(date.getTime())?null:date;
 }
 async function loadClockEntryEmployees(){
- const select=document.getElementById("forgotEntryEmployee");if(!select)return;
+ const select=document.getElementById("forgotEntryEmployee"),reportSelect=document.getElementById("clockReportEmployee");if(!select&&!reportSelect)return;
  try{
   const snap=await getDocs(collection(db,"employees"));
   const people=snap.docs.map(item=>({id:item.id,...item.data()})).filter(person=>person.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||"","pt-BR"));
-  select.innerHTML='<option value="">Selecione</option>'+people.map(person=>'<option value="'+escapeHtml(person.id)+'">'+escapeHtml(person.fullName||"Colaborador")+'</option>').join("");
+  const options=people.map(person=>'<option value="'+escapeHtml(person.id)+'">'+escapeHtml(person.fullName||"Colaborador")+'</option>').join("");
+  if(select)select.innerHTML='<option value="">Selecione</option>'+options;
+  if(reportSelect)reportSelect.innerHTML='<option value="">Todos</option>'+options;
  }catch(error){console.error(error);const message=document.getElementById("manualClockEntryError");if(message)message.textContent="Não foi possível carregar os colaboradores ativos.";}
 }
 async function saveForgottenClockEntry(event){
@@ -1349,6 +1379,37 @@ async function saveAdjustedClockEntry(event){
  }catch(error){console.error(error);errorEl.textContent="Não foi possível corrigir o horário. Verifique as permissões do Firestore.";}
  finally{button.disabled=false;}
 }
+async function saveAdjustedClockExit(event){
+ event.preventDefault();
+ const errorEl=document.getElementById("adjustClockExitError"),button=document.getElementById("saveAdjustedClockExit");
+ const entryId=document.getElementById("adjustClockExitId").value,date=document.getElementById("adjustClockExitDate").value,time=document.getElementById("adjustClockExitTime").value,reason=document.getElementById("adjustClockExitReason").value.trim();
+ const exitDate=saoPauloClockDate(date,time),entry=timeClockAdminRows.find(item=>item.id===entryId);
+ if(!entry||!exitDate||!reason){errorEl.textContent="Informe a data, o horário real da saída e o motivo do ajuste.";return;}
+ const entryDate=entry.entryAt?.toDate?.(),validation=validateClockExit(entryDate,exitDate,new Date());
+ if(!validation.valid){
+  errorEl.textContent=validation.reason==="exit-before-entry"?"A saída deve ser posterior à entrada.":validation.reason==="exit-in-future"?"A saída não pode estar no futuro.":validation.reason==="shift-too-long"?"O turno não pode ultrapassar 16 horas; confira a data e o horário.":"Não foi possível validar as datas do turno.";
+  return;
+ }
+ button.disabled=true;button.textContent="Verificando...";
+ try{
+  const workDate=clockEntryDayKey(entry.entryAt),linkedPayroll=await getDocs(query(collection(db,"payroll_entries"),where("sourceTimeEntryId","==",entryId)));
+  if(!linkedPayroll.empty)throw new Error("Este ponto já foi importado para conferência da folha. O registro de origem foi preservado.");
+  const [closureSnap,dayPaymentSnap]=await Promise.all([
+   getDoc(doc(db,"payroll_closures",workDate.slice(0,7))),
+   getDoc(doc(db,"daily_payments",clockDayPaymentId(workDate,entry.employeeId||entry.uid)))
+  ]);
+  if(closureSnap.exists())throw new Error("A competência deste ponto já foi fechada. O snapshot histórico foi preservado.");
+  if(dayPaymentSnap.exists()&&dayPaymentSnap.data().status==="paid")throw new Error("A diária deste ponto já foi marcada como paga. O registro foi preservado.");
+  const history=Array.isArray(entry.exitAdjustmentHistory)?[...entry.exitAdjustmentHistory]:[];
+  history.push({previousExitAt:entry.exitAt?.toDate?.().toISOString()||null,correctedExitAt:exitDate.toISOString(),reason,adjustedBy:auth.currentUser.uid});
+  const patch={exitAt:Timestamp.fromDate(exitDate),updatedAt:serverTimestamp(),exitAdjusted:true,exitAdjustmentReason:reason,exitAdjustedBy:auth.currentUser.uid,exitAdjustedAt:serverTimestamp(),exitAdjustmentHistory:history};
+  if(!Object.prototype.hasOwnProperty.call(entry,"originalExitAt"))patch.originalExitAt=entry.exitAt||null;
+  await updateDoc(doc(db,"time_entries",entryId),patch);
+  errorEl.textContent="Saída registrada/corrigida. O horário original foi preservado no histórico do ajuste.";
+  document.getElementById("adjustClockExitForm").hidden=true;
+ }catch(error){console.error(error);errorEl.textContent=error.message||"Não foi possível corrigir a saída. Verifique as permissões do Firestore.";}
+ finally{button.disabled=false;button.textContent="Salvar saída real";}
+}
 function loadTimeClockAdmin(){
  const target=document.getElementById("timeClockAdminList");if(!target)return;
  if(timeClockAdminUnsubscribe)timeClockAdminUnsubscribe();
@@ -1365,12 +1426,27 @@ function loadTimeClockAdmin(){
 }
 function loadDailyPayments(){
  if(dailyPaymentsUnsubscribe)dailyPaymentsUnsubscribe();
+ if(dailyPaymentClockUnsubscribe)dailyPaymentClockUnsubscribe();
  dailyPaymentRows=new Map();
  dailyPaymentsUnsubscribe=onSnapshot(collection(db,"daily_payments"),snap=>{
-  dailyPaymentRows=new Map(snap.docs.map(item=>{const data=item.data();return [clockDayPaymentId(data.date,data.employeeId),data];}));renderTimeClockAdmin();
+  dailyPaymentRows=new Map(snap.docs.map(item=>{const data=item.data();return [clockDayPaymentId(data.date,data.employeeId),data];}));renderDailyPaymentList();
  },error=>{console.error(error);const message=document.getElementById("dailyPaymentMessage");if(message)message.textContent="Não foi possível consultar os pagamentos diários.";});
+ dailyPaymentClockUnsubscribe=onSnapshot(collection(db,"time_entries"),snap=>{dailyPaymentClockRows=snap.docs.map(item=>({id:item.id,...item.data()}));renderDailyPaymentList();},error=>{console.error(error);const target=document.getElementById("dailyPaymentsList");if(target)target.innerHTML='<p class="form-error">Não foi possível consultar os turnos para pagamento.</p>';});
 }
-function payrollTemplate(){
+function renderDailyPaymentList(){
+ const target=document.getElementById("dailyPaymentsList");if(!target)return;
+ const month=document.getElementById("payrollMonth")?.value||todayKey().slice(0,7),groups=new Map();
+ dailyPaymentClockRows.filter(entry=>entry.exitAt&&entry.entryAt).forEach(entry=>{
+  const date=clockEntryDayKey(entry.entryAt),employeeId=entry.employeeId||entry.uid;if(!date.startsWith(month)||!employeeId)return;
+  const key=clockDayPaymentId(date,employeeId),group=groups.get(key)||{date,employeeId,name:entry.employeeName||"Freelancer",minutes:0,entries:0};
+  group.minutes+=clockDurationMinutes(entry.entryAt,entry.exitAt)||0;group.entries++;groups.set(key,group);
+ });
+ dailyPaymentRows.forEach((payment,key)=>{if((payment.date||"").startsWith(month)&&!groups.has(key))groups.set(key,{date:payment.date,employeeId:payment.employeeId,name:payment.employeeName||"Freelancer",minutes:0,entries:0});});
+ const rows=[...groups.entries()].sort((a,b)=>b[1].date.localeCompare(a[1].date)||a[1].name.localeCompare(b[1].name,"pt-BR"));
+ target.innerHTML=rows.length?rows.map(([key,row])=>{const paid=dailyPaymentRows.get(key)?.status==="paid";return `<article class="daily-payment-row"><div><b>${dateLabel(row.date)} • ${escapeHtml(row.name)}</b><small>${row.entries} turno(s) fechado(s) • ${clockFormatMinutes(row.minutes)}</small></div><label class="clock-payment-check"><input type="checkbox" data-day-payment="${escapeHtml(row.date)}" data-payment-employee="${escapeHtml(row.employeeId)}" data-payment-name="${escapeHtml(row.name)}" ${paid?"checked":""}><span>${paid?"Pago":"A pagar"}</span></label></article>`;}).join(""):'<p class="muted">Nenhum turno fechado nesta competência.</p>';
+ target.querySelectorAll("[data-day-payment]").forEach(input=>input.addEventListener("change",()=>setDailyPayment(input)));
+}
+function legacyPayrollMarkup(){
  return `<div class="welcome-row"><div><div class="eyebrow">FECHAMENTO DA EQUIPE</div><h1>Ponto e pagamentos</h1><p class="muted">Registre a taxa de serviço de cada noite e faça o rateio entre quem trabalhou.</p></div><span class="demo-tag">RATEIO IGUALITÁRIO</span></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">RESUMO MENSAL</div><h2>Prévia do fechamento por freelancer</h2></div><div><button class="btn btn-outline" id="reloadMonthlySummary" type="button">Atualizar</button> <button class="btn btn-dark" id="closePayrollMonth" type="button">Fechar competência</button></div></div><div class="goal-fields"><label>Competência<input id="payrollMonth" type="month"></label></div><div id="monthlyPayrollSummary"><p class="muted">Carregando resumo mensal...</p></div><p class="muted">A prévia considera horas aprovadas e rateios diários. Fechar a competência grava um snapshot histórico; pagamentos e lançamentos aprovados não são alterados.</p><p class="form-error" id="payrollCloseMessage" role="status"></p></div>
  <div class="panel"><div class="eyebrow">TAXA DE SERVIÇO • 10%</div><h2>Fechamento da noite</h2>
@@ -1383,11 +1459,78 @@ function payrollTemplate(){
  <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit" disabled>Salvar fechamento da noite</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">REGISTROS ANTERIORES</div><h2>Histórico de taxa de serviço</h2></div><button class="btn btn-dark" id="reloadServiceHistory" type="button">Atualizar</button></div><div id="serviceHistory"><p class="muted">Carregando histórico...</p></div></div>
  <div class="panel"><div class="eyebrow">VALOR DA HORA</div><h2>Configurar remuneração por freelancer</h2><p class="muted">Cada valor tem uma data de início. Lançamentos novos usam a tarifa vigente no dia trabalhado; valores já lançados ou aprovados permanecem como snapshot.</p><div id="payrollRates"><p class="muted">Carregando equipe...</p></div></div>
- <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO DO DIA</div><h2>Ponto do dia</h2></div><div><button class="btn btn-outline" id="enableClockNotifications" type="button">Ativar aviso no navegador</button> <button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button> <button class="btn btn-dark" id="importClockEntries" type="button">Importar pontos fechados</button></div></div><p class="muted">Confira quem trabalhou em cada dia. As marcações aparecem automaticamente; marque a diária como paga após o pagamento.</p><div class="clock-day-toolbar"><label>Dia<input id="clockDayFilter" type="date"></label><span id="clockDayStats" class="clock-day-stats">Carregando marcações...</span><small id="clockNotificationStatus" class="muted">Avisos nesta tela já estão ativos.</small></div><div id="clockAdminNotice" class="clock-admin-notice" role="status" aria-live="assertive" hidden></div><form id="manualClockEntryForm" class="clock-adjust-form"><div class="eyebrow">ENTRADA ESQUECIDA</div><h3>Registrar entrada manualmente</h3><div class="clock-adjust-fields"><label>Colaborador<select id="forgotEntryEmployee" required><option value="">Carregando colaboradores...</option></select></label><label>Data<input id="forgotEntryDate" type="date" required></label><label>Hora real de entrada<input id="forgotEntryTime" type="time" required></label></div><label>Motivo (opcional)<input id="forgotEntryReason" maxlength="300" placeholder="Ex.: esqueceu de registrar no celular"></label><p class="form-error" id="manualClockEntryError" role="status"></p><button class="btn btn-dark" id="saveForgottenEntry" type="submit">Registrar entrada</button></form><form id="adjustClockEntryForm" class="clock-adjust-form" hidden><div class="eyebrow">CORRIGIR MARCAÇÃO</div><h3>Ajustar horário de entrada</h3><input id="adjustClockEntryId" type="hidden"><div class="clock-adjust-fields"><label>Data<input id="adjustClockDate" type="date" required></label><label>Hora real de entrada<input id="adjustClockTime" type="time" required></label></div><label>Motivo (opcional)<input id="adjustClockReason" maxlength="300" placeholder="Informe o motivo, se desejar"></label><p class="form-error" id="adjustClockEntryError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClock" type="submit">Salvar ajuste</button><button class="btn btn-outline" id="cancelAdjustedClock" type="button">Cancelar</button></div></form><p class="form-error" id="dailyPaymentMessage" role="status"></p><p class="form-error" id="clockImportMessage" role="status"></p><div id="timeClockAdminList"><p class="muted">Carregando marcações...</p></div></div>\n <div class="panel"><div class="eyebrow">LANÇAMENTO MANUAL DE PONTO</div><h2>Registrar horas trabalhadas</h2><form id="hoursForm" class="goal-form"><div class="goal-fields">
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO DO DIA</div><h2>Ponto do dia</h2></div><div><button class="btn btn-outline" id="enableClockNotifications" type="button">Ativar aviso no navegador</button> <button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button> <button class="btn btn-dark" id="importClockEntries" type="button">Importar pontos fechados</button></div></div><p class="muted">Confira quem trabalhou em cada data. As entradas e saídas aparecem automaticamente para conferência.</p><div class="clock-day-toolbar"><label>Dia<input id="clockDayFilter" type="date"></label><span id="clockDayStats" class="clock-day-stats">Carregando marcações...</span><small id="clockNotificationStatus" class="muted">Avisos nesta tela já estão ativos.</small></div><div id="clockAdminNotice" class="clock-admin-notice" role="status" aria-live="assertive" hidden></div><form id="manualClockEntryForm" class="clock-adjust-form"><div class="eyebrow">ENTRADA ESQUECIDA</div><h3>Registrar entrada manualmente</h3><div class="clock-adjust-fields"><label>Colaborador<select id="forgotEntryEmployee" required><option value="">Carregando colaboradores...</option></select></label><label>Data<input id="forgotEntryDate" type="date" required></label><label>Hora real de entrada<input id="forgotEntryTime" type="time" required></label></div><label>Motivo (opcional)<input id="forgotEntryReason" maxlength="300" placeholder="Ex.: esqueceu de registrar no celular"></label><p class="form-error" id="manualClockEntryError" role="status"></p><button class="btn btn-dark" id="saveForgottenEntry" type="submit">Registrar entrada</button></form><form id="adjustClockEntryForm" class="clock-adjust-form" hidden><div class="eyebrow">CORRIGIR MARCAÇÃO</div><h3>Ajustar horário de entrada</h3><input id="adjustClockEntryId" type="hidden"><div class="clock-adjust-fields"><label>Data<input id="adjustClockDate" type="date" required></label><label>Hora real de entrada<input id="adjustClockTime" type="time" required></label></div><label>Motivo (opcional)<input id="adjustClockReason" maxlength="300" placeholder="Informe o motivo, se desejar"></label><p class="form-error" id="adjustClockEntryError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClock" type="submit">Salvar ajuste</button><button class="btn btn-outline" id="cancelAdjustedClock" type="button">Cancelar</button></div></form><form id="adjustClockExitForm" class="clock-adjust-form" hidden><div class="eyebrow">REGISTRAR OU CORRIGIR SAÍDA</div><h3 id="adjustClockExitHeading">Registrar saída esquecida</h3><input id="adjustClockExitId" type="hidden"><div class="clock-adjust-fields"><label>Data da saída<input id="adjustClockExitDate" type="date" required></label><label>Horário real da saída<input id="adjustClockExitTime" type="time" required></label></div><label>Motivo do ajuste<input id="adjustClockExitReason" maxlength="300" placeholder="Ex.: esqueceu de marcar ao terminar o turno" required></label><p class="form-error" id="adjustClockExitError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClockExit" type="submit">Salvar saída real</button><button class="btn btn-outline" id="cancelAdjustedClockExit" type="button">Cancelar</button></div></form><p class="form-error" id="dailyPaymentMessage" role="status"></p><p class="form-error" id="clockImportMessage" role="status"></p><div id="timeClockAdminList"><p class="muted">Carregando marcações...</p></div></div>\n <div class="panel"><div class="eyebrow">LANÇAMENTO MANUAL DE PONTO</div><h2>Registrar horas trabalhadas</h2><form id="hoursForm" class="goal-form"><div class="goal-fields">
  <label>Data do turno<input id="hoursDate" type="date" required></label><label>Freelancer<select id="hoursWorker" required><option value="">Selecione</option></select></label><label>Hora de entrada<input id="hoursStart" type="time" required></label><label>Hora de saída<input id="hoursEnd" type="time" required></label>
  </div><div id="hoursPreview" class="service-preview"><p class="muted">Selecione o freelancer e informe as horas para calcular.</p></div><p class="form-error" id="hoursError" role="alert"></p><button class="btn btn-dark" id="saveHoursBtn" type="submit">Salvar lançamento de horas</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">APURAÇÃO MANUAL</div><h2>Horas e valores registrados</h2></div><button class="btn btn-dark" id="reloadHoursHistory" type="button">Atualizar</button></div><div id="hoursHistory"><p class="muted">Carregando lançamentos...</p></div></div>
  <div class="panel payroll-next"><div class="eyebrow">CONFERÊNCIA DO RH</div><h2>Importação protegida</h2><p class="muted">Somente registros com entrada e saída são importados. O sistema calcula as horas usando os horários do servidor, aplica o valor/hora cadastrado no momento da importação e aguarda sua aprovação antes de incluir no resumo mensal. Registros manuais anteriores são preservados.</p></div>`;
+}
+function payrollTemplate(view){
+ const point=view==="timeclock",title=point?"Ponto":"Pagamentos",subtitle=point?"Marque, confira e aprove os turnos da equipe.":"Confira valores, taxas e fechamentos da equipe.";
+ const tabs=point?[["entries","Marcações do dia"],["approve","Aprovar horas"],["forgotten","Entrada esquecida"],["report","Relatório"]]:[["due","A pagar"],["service","Fechamento da noite"],["history","Histórico"],["rates","Valor da hora"]];
+ return `<div class="welcome-row"><div><div class="eyebrow">GESTÃO DA EQUIPE</div><h1>${title}</h1><p class="muted">${subtitle}</p></div></div><div class="ops-tabs-wrap"><div class="ops-tabs" role="tablist" aria-label="Seções de ${title}">${tabs.map(([key,label],index)=>`<button class="ops-tab" type="button" role="tab" id="${view}-tab-${key}" aria-controls="${view}-panel-${key}" aria-selected="${index===0}" tabindex="${index===0?0:-1}" data-ops-tab="${key}">${label}</button>`).join("")}</div><div class="ops-tab-panels" id="opsTabPanels"></div></div><template id="opsSource">${legacyPayrollMarkup()}</template>`;
+}
+function mountPayrollTabs(view){
+ const point=view==="timeclock",source=document.getElementById("opsSource")?.content,host=document.getElementById("opsTabPanels");
+ if(!source||!host)return;
+ const keys=point?["entries","approve","forgotten","report"]:["due","service","history","rates"];
+ const panels=new Map(keys.map((key,index)=>{
+  const panel=document.createElement("section");panel.className="ops-tab-panel";panel.id=view+"-panel-"+key;panel.setAttribute("role","tabpanel");panel.setAttribute("aria-labelledby",view+"-tab-"+key);panel.hidden=index!==0;host.append(panel);return [key,panel];
+ }));
+ const move=(selector,key)=>{const node=source.querySelector(selector);if(node)panels.get(key).append(node);return node;};
+ if(point){
+  const clockPanel=source.querySelector("#timeClockAdminList")?.closest(".panel");
+  if(clockPanel)panels.get("entries").append(clockPanel);
+  clockPanel?.querySelector("#dailyPaymentMessage")?.remove();
+  const forgotten=document.createElement("div");forgotten.className="panel";forgotten.innerHTML='<div class="eyebrow">REGULARIZAR MARCAÇÃO</div><h2>Registrar entrada esquecida ou corrigir horários</h2><p class="muted">Informe os horários reais. Saídas no dia seguinte são aceitas.</p>';
+  ["#manualClockEntryForm","#adjustClockEntryForm","#adjustClockExitForm"].forEach(selector=>{const form=clockPanel?.querySelector(selector);if(form)forgotten.append(form);});
+  panels.get("forgotten").append(forgotten);
+  if(clockPanel){
+   const importButton=clockPanel.querySelector("#importClockEntries"),importMessage=clockPanel.querySelector("#clockImportMessage");
+   if(importButton)panels.get("approve").append(importButton);
+   if(importMessage)panels.get("approve").append(importMessage);
+  }
+  const approvalPanel=document.createElement("div");approvalPanel.className="panel";approvalPanel.innerHTML='<div class="panel-heading"><div><div class="eyebrow">REVISÃO DO RH</div><h2>Horas importadas</h2></div><button class="btn btn-outline" id="reloadHoursHistory" type="button">Atualizar</button></div><div id="pendingHoursHistory"><p class="muted">Carregando lançamentos...</p></div>';
+  panels.get("approve").append(approvalPanel);
+  const manualHours=source.querySelector("#hoursForm")?.closest(".panel");if(manualHours)panels.get("approve").append(manualHours);
+  panels.get("report").append(clockReportTemplate());
+ }else{
+  const monthly=source.querySelector("#payrollMonth")?.closest(".panel");if(monthly)panels.get("due").append(monthly);
+  panels.get("due").append(dailyPaymentTemplate());
+  const service=source.querySelector("#serviceForm")?.closest(".panel");if(service)panels.get("service").append(service);
+  const serviceHistory=source.querySelector("#serviceHistory")?.closest(".panel");if(serviceHistory)panels.get("history").append(serviceHistory);
+  const hoursHistory=source.querySelector("#hoursHistory")?.closest(".panel");if(hoursHistory)panels.get("history").append(hoursHistory);
+  const rates=source.querySelector("#payrollRates")?.closest(".panel");if(rates)panels.get("rates").append(rates);
+ }
+ document.querySelectorAll(".ops-tabs").forEach(tablist=>{
+  const buttons=[...tablist.querySelectorAll('[role="tab"]')];
+  const activate=(button,focus=false)=>{buttons.forEach(tab=>{const selected=tab===button;tab.setAttribute("aria-selected",String(selected));tab.tabIndex=selected?0:-1;const panel=document.getElementById(tab.getAttribute("aria-controls"));if(panel)panel.hidden=!selected;});if(focus)button.focus();};
+  buttons.forEach((button,index)=>{
+   button.addEventListener("click",()=>activate(button));
+   button.addEventListener("keydown",event=>{let next=null;if(event.key==="ArrowRight")next=(index+1)%buttons.length;else if(event.key==="ArrowLeft")next=(index+buttons.length-1)%buttons.length;else if(event.key==="Home")next=0;else if(event.key==="End")next=buttons.length-1;if(next!==null){event.preventDefault();activate(buttons[next],true);}});
+  });
+ });
+}
+function clockReportTemplate(){
+ const today=todayKey(),monthStart=today.slice(0,8)+"01";
+ const panel=document.createElement("div");panel.className="panel";panel.innerHTML=`<div class="panel-heading"><div><div class="eyebrow">CONFERÊNCIA DE MARCAÇÕES</div><h2>Relatório de ponto</h2></div></div><div class="clock-report-fields"><label>De<input id="clockReportFrom" type="date" value="${monthStart}"></label><label>Até<input id="clockReportTo" type="date" value="${today}"></label><label>Freelancer<select id="clockReportEmployee"><option value="">Todos</option></select></label><button class="btn btn-dark" id="generateClockReport" type="button">Gerar relatório</button></div><div id="clockReportResults"><p class="muted">Escolha o período e gere o relatório.</p></div>`;
+ return panel;
+}
+function dailyPaymentTemplate(){
+ const panel=document.createElement("div");panel.className="panel";panel.innerHTML='<div class="panel-heading"><div><div class="eyebrow">PAGAMENTOS DO DIA</div><h2>Diárias por colaborador</h2></div></div><p class="muted">Confira os turnos fechados e marque cada diária como paga.</p><div id="dailyPaymentsList"><p class="muted">Carregando diárias...</p></div><p class="form-error" id="dailyPaymentMessage" role="status"></p>';
+ return panel;
+}
+async function loadClockReport(){
+ const target=document.getElementById("clockReportResults"),from=document.getElementById("clockReportFrom")?.value,to=document.getElementById("clockReportTo")?.value,employeeId=document.getElementById("clockReportEmployee")?.value||"";
+ if(!target)return;
+ if(!from||!to||from>to){target.innerHTML='<p class="form-error">Confira o intervalo informado.</p>';return;}
+ target.innerHTML='<p class="muted">Gerando relatório...</p>';
+ try{
+  const snap=await getDocs(collection(db,"time_entries")),rows=snap.docs.map(item=>({id:item.id,...item.data()})).filter(entry=>{const day=clockEntryDayKey(entry.entryAt);return day>=from&&day<=to&&(!employeeId||(entry.employeeId||entry.uid)===employeeId);}).sort((a,b)=>(a.entryAt?.toMillis?.()||0)-(b.entryAt?.toMillis?.()||0));
+  const minutes=rows.reduce((sum,entry)=>sum+(entry.exitAt?clockDurationMinutes(entry.entryAt,entry.exitAt)||0:0),0);
+  const body=rows.map(entry=>{const entryDay=clockEntryDayKey(entry.entryAt),exitDay=entry.exitAt?clockEntryDayKey(entry.exitAt):"",exit=entry.exitAt?(exitDay!==entryDay?dateLabel(exitDay)+" "+clockTimeLabel(entry.exitAt):clockTimeLabel(entry.exitAt)):"Em aberto";return `<tr><td>${dateLabel(entryDay)}</td><td>${escapeHtml(entry.employeeName||"Freelancer")}</td><td>${clockTimeLabel(entry.entryAt)}</td><td>${exit}</td><td>${entry.exitAt?clockDuration(entry.entryAt,entry.exitAt):"Em andamento"}</td></tr>`;}).join("");
+  target.innerHTML=rows.length?`<div class="clock-report-summary">${rows.length} marcação(ões) • ${clockFormatMinutes(minutes)} encerradas</div><div class="table-scroll"><table class="clock-report-table"><thead><tr><th>Data do turno</th><th>Freelancer</th><th>Entrada</th><th>Saída</th><th>Total</th></tr></thead><tbody>${body}</tbody></table></div>`:'<p class="muted">Nenhuma marcação encontrada nesse intervalo.</p>';
+ }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível gerar o relatório de ponto.</p>';}
 }
 function selectedServiceWorkers(){return serviceDayWorkers;}
 function updateServicePreview(){
@@ -1434,14 +1577,13 @@ async function loadServiceHistory(){
  }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar o histórico.</p>';}
 }
 async function loadPayrollRates(){
- const target=document.getElementById("payrollRates"),select=document.getElementById("hoursWorker");if(!target||!select)return;
+ const target=document.getElementById("payrollRates"),select=document.getElementById("hoursWorker");if(!target&&!select)return;
  try{
   const snap=await getDocs(collection(db,"employees"));
   serviceTeam=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(p=>p.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
-  target.innerHTML=serviceTeam.length?serviceTeam.map(p=>{const history=Array.isArray(p.hourlyRateHistory)?p.hourlyRateHistory:[],latest=[...history].sort((a,b)=>b.effectiveFrom.localeCompare(a.effectiveFrom))[0];return `<div class="payroll-rate-row"><b>${escapeHtml(p.fullName||"Freelancer")}</b><label>Valor por hora (R$)<input class="payroll-rate-input" type="number" min="0" step="0.01" data-uid="${escapeHtml(p.uid)}" value="${Number(p.hourlyRate)||""}" placeholder="Definir valor"></label><label>Válido a partir de<input class="payroll-rate-date" type="date" data-uid="${escapeHtml(p.uid)}" value="${escapeHtml(latest?.effectiveFrom||p.hourlyRateEffectiveFrom||"")}" required></label><button class="btn btn-dark save-rate-btn" type="button" data-uid="${escapeHtml(p.uid)}">Salvar</button><small class="muted">Histórico: ${history.length?history.sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom)).map(x=>`${dateLabel(x.effectiveFrom)} ${money(x.hourlyRate)}`).join(" • "):"sem datas anteriores registradas"}</small></div>`;}).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';
-  select.innerHTML='<option value="">Selecione</option>'+serviceTeam.map(p=>`<option value="${escapeHtml(p.uid)}">${escapeHtml(p.fullName||"Freelancer")}</option>`).join("");
-  target.querySelectorAll(".save-rate-btn").forEach(btn=>btn.addEventListener("click",()=>saveHourlyRate(btn.dataset.uid,btn)));
- }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar os valores por hora.</p>';}
+  if(target){target.innerHTML=serviceTeam.length?serviceTeam.map(p=>{const history=Array.isArray(p.hourlyRateHistory)?p.hourlyRateHistory:[],latest=[...history].sort((a,b)=>b.effectiveFrom.localeCompare(a.effectiveFrom))[0];return `<div class="payroll-rate-row"><b>${escapeHtml(p.fullName||"Freelancer")}</b><label>Valor por hora (R$)<input class="payroll-rate-input" type="number" min="0" step="0.01" data-uid="${escapeHtml(p.uid)}" value="${Number(p.hourlyRate)||""}" placeholder="Definir valor"></label><label>Válido a partir de<input class="payroll-rate-date" type="date" data-uid="${escapeHtml(p.uid)}" value="${escapeHtml(latest?.effectiveFrom||p.hourlyRateEffectiveFrom||"")}" required></label><button class="btn btn-dark save-rate-btn" type="button" data-uid="${escapeHtml(p.uid)}">Salvar</button><small class="muted">Histórico: ${history.length?history.sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom)).map(x=>`${dateLabel(x.effectiveFrom)} ${money(x.hourlyRate)}`).join(" • "):"sem datas anteriores registradas"}</small></div>`;}).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';target.querySelectorAll(".save-rate-btn").forEach(btn=>btn.addEventListener("click",()=>saveHourlyRate(btn.dataset.uid,btn)));}
+  if(select)select.innerHTML='<option value="">Selecione</option>'+serviceTeam.map(p=>`<option value="${escapeHtml(p.uid)}">${escapeHtml(p.fullName||"Freelancer")}</option>`).join("");
+ }catch(error){console.error(error);if(target)target.innerHTML='<p class="form-error">Não foi possível carregar os valores por hora.</p>';}
 }
 async function saveHourlyRate(uid,button){
  const input=[...document.querySelectorAll(".payroll-rate-input")].find(el=>el.dataset.uid===uid),dateInput=[...document.querySelectorAll(".payroll-rate-date")].find(el=>el.dataset.uid===uid),rate=Number(input?.value),effectiveFrom=dateInput?.value;
@@ -1530,11 +1672,13 @@ async function importClosedClockEntries(){
  finally{button.disabled=false;button.textContent="Importar pontos fechados";}
 }
 async function loadHoursHistory(){
- const target=document.getElementById("hoursHistory");if(!target)return;
+ const target=document.getElementById("hoursHistory"),pendingTarget=document.getElementById("pendingHoursHistory");if(!target&&!pendingTarget)return;
  try{const snap=await getDocs(collection(db,"payroll_entries")),rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
- target.innerHTML=rows.length?rows.map(x=>{const pending=x.status==="pending_review";return `<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(x.date)} • ${escapeHtml(x.employeeName)}</b><small>${x.startTime&&x.endTime?`Entrada ${escapeHtml(x.startTime)} • Saída ${escapeHtml(x.endTime)} • `:""}${Number(x.hours).toLocaleString("pt-BR")} horas × ${money(x.hourlyRate)} por hora</small><small class="muted">${pending?"PENDENTE DE CONFERÊNCIA":x.source==="time_clock"?"Ponto importado e aprovado":"Lançamento aprovado"}</small></div><strong>${money(x.totalAmount)}</strong></div><small class="muted">PIX: ${escapeHtml(x.pixKey||"Não informado")}</small>${pending?`<button class="btn btn-dark" type="button" data-approve-hours="${escapeHtml(x.id)}">Aprovar lançamento</button>`:""}</article>`;}).join(""):'<p class="muted">Nenhum lançamento de horas registrado.</p>';
- target.querySelectorAll("[data-approve-hours]").forEach(btn=>btn.addEventListener("click",()=>approveImportedHours(btn.dataset.approveHours,btn)));
- }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar os lançamentos.</p>';}
+ const render=(list,empty)=>list.length?list.map(x=>{const pending=x.status==="pending_review";return `<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(x.date)} • ${escapeHtml(x.employeeName)}</b><small>${x.startTime&&x.endTime?`Entrada ${escapeHtml(x.startTime)} • Saída ${escapeHtml(x.endTime)} • `:""}${Number(x.hours).toLocaleString("pt-BR")} horas × ${money(x.hourlyRate)} por hora</small><small class="muted">${pending?"PENDENTE DE CONFERÊNCIA":x.status==="paid"?"PAGO":x.source==="time_clock"?"Ponto importado e aprovado":"Lançamento aprovado"}</small></div><strong>${money(x.totalAmount)}</strong></div><small class="muted">PIX: ${escapeHtml(x.pixKey||"Não informado")}</small>${pending?`<button class="btn btn-dark" type="button" data-approve-hours="${escapeHtml(x.id)}">Aprovar lançamento</button>`:""}</article>`;}).join(""):empty;
+ if(target)target.innerHTML=render(rows,'<p class="muted">Nenhum lançamento de horas registrado.</p>');
+ if(pendingTarget)pendingTarget.innerHTML=render(rows.filter(x=>x.status==="pending_review"),'<p class="muted">Nenhuma hora pendente de aprovação.</p>');
+ document.querySelectorAll("[data-approve-hours]").forEach(btn=>btn.addEventListener("click",()=>approveImportedHours(btn.dataset.approveHours,btn)));
+ }catch(error){console.error(error);if(target)target.innerHTML='<p class="form-error">Não foi possível carregar os lançamentos.</p>';if(pendingTarget)pendingTarget.innerHTML='<p class="form-error">Não foi possível carregar os lançamentos.</p>';}
 }
 async function loadMonthlyPayrollSummary(){
  const target=document.getElementById("monthlyPayrollSummary"),monthInput=document.getElementById("payrollMonth");
@@ -1576,34 +1720,38 @@ async function closePayrollMonth(){
   await loadMonthlyPayrollSummary();
  }catch(error){console.error("Erro ao fechar competência:",error);if(message)message.textContent=error.message||"Não foi possível fechar a competência.";if(button){button.disabled=false;button.textContent="Fechar competência";}}
 }
-function bindPayroll(){
- const monthInput=document.getElementById("payrollMonth");if(monthInput){monthInput.value=todayKey().slice(0,7);monthInput.addEventListener("change",loadMonthlyPayrollSummary);document.getElementById("reloadMonthlySummary").addEventListener("click",loadMonthlyPayrollSummary);document.getElementById("closePayrollMonth").addEventListener("click",closePayrollMonth);loadMonthlyPayrollSummary();}
+function bindTimeClockPage(){
  document.getElementById("reloadTimeClock").addEventListener("click",loadTimeClockAdmin);
-  document.getElementById("importClockEntries").addEventListener("click",importClosedClockEntries);
-  document.getElementById("clockDayFilter").value=todayKey();
-  document.getElementById("clockDayFilter").addEventListener("change",renderTimeClockAdmin);
-  document.getElementById("enableClockNotifications").addEventListener("click",enableClockBrowserNotifications);
-  document.getElementById("clockAdminNotice").addEventListener("click",event=>{if(event.target.closest("[data-dismiss-clock-notice]"))event.currentTarget.hidden=true;});
-  document.getElementById("timeClockAdminList").addEventListener("change",event=>{const input=event.target.closest("[data-day-payment]");if(input)setDailyPayment(input);});
-  document.getElementById("forgotEntryDate").value=todayKey();
-  document.getElementById("manualClockEntryForm").addEventListener("submit",saveForgottenClockEntry);
-  document.getElementById("adjustClockEntryForm").addEventListener("submit",saveAdjustedClockEntry);
-  document.getElementById("cancelAdjustedClock").addEventListener("click",()=>document.getElementById("adjustClockEntryForm").hidden=true);
-  loadClockEntryEmployees();
-  loadTimeClockAdmin();
-  loadDailyPayments();
- document.getElementById("serviceDate").value=todayKey();
- document.getElementById("serviceDate").addEventListener("change",loadServiceTeamForDate);
- document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
- document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
- document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
+ document.getElementById("importClockEntries").addEventListener("click",importClosedClockEntries);
+ document.getElementById("clockDayFilter").value=todayKey();
+ document.getElementById("clockDayFilter").addEventListener("change",renderTimeClockAdmin);
+ document.getElementById("enableClockNotifications").addEventListener("click",enableClockBrowserNotifications);
+ document.getElementById("clockAdminNotice").addEventListener("click",event=>{if(event.target.closest("[data-dismiss-clock-notice]"))event.currentTarget.hidden=true;});
+ document.getElementById("forgotEntryDate").value=todayKey();
+ document.getElementById("manualClockEntryForm").addEventListener("submit",saveForgottenClockEntry);
+ document.getElementById("adjustClockEntryForm").addEventListener("submit",saveAdjustedClockEntry);
+ document.getElementById("cancelAdjustedClock").addEventListener("click",()=>document.getElementById("adjustClockEntryForm").hidden=true);
+ document.getElementById("adjustClockExitForm").addEventListener("submit",saveAdjustedClockExit);
+ document.getElementById("cancelAdjustedClockExit").addEventListener("click",()=>document.getElementById("adjustClockExitForm").hidden=true);
  document.getElementById("hoursWorker").addEventListener("change",updateHoursPreview);
  document.getElementById("hoursDate").addEventListener("change",updateHoursPreview);
  document.getElementById("hoursStart").addEventListener("input",updateHoursPreview);
  document.getElementById("hoursEnd").addEventListener("input",updateHoursPreview);
  document.getElementById("hoursForm").addEventListener("submit",saveHoursEntry);
  document.getElementById("reloadHoursHistory").addEventListener("click",loadHoursHistory);
- loadServiceTeamForDate();loadServiceHistory();loadPayrollRates();loadHoursHistory();
+ document.getElementById("generateClockReport").addEventListener("click",loadClockReport);
+ loadClockEntryEmployees();loadTimeClockAdmin();loadPayrollRates();loadHoursHistory();
+}
+function bindPaymentsPage(){
+ const monthInput=document.getElementById("payrollMonth");
+ if(monthInput){monthInput.value=todayKey().slice(0,7);monthInput.addEventListener("change",()=>{loadMonthlyPayrollSummary();renderDailyPaymentList();});document.getElementById("reloadMonthlySummary").addEventListener("click",loadMonthlyPayrollSummary);document.getElementById("closePayrollMonth").addEventListener("click",closePayrollMonth);loadMonthlyPayrollSummary();}
+ document.getElementById("serviceDate").value=todayKey();
+ document.getElementById("serviceDate").addEventListener("change",loadServiceTeamForDate);
+ document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
+ document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
+ document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
+ document.getElementById("reloadHoursHistory").addEventListener("click",loadHoursHistory);
+ loadDailyPayments();loadServiceTeamForDate();loadServiceHistory();loadPayrollRates();loadHoursHistory();
 }
 
 function feedbackTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">ESCUTA DA EQUIPE</div><h1>Sugestões e reclamações</h1><p class="muted">Mensagens enviadas pelos colaboradores, visíveis somente à administração.</p></div><button class="btn btn-outline" id="refreshFeedback" type="button">Atualizar</button></div><div class="panel"><div id="feedbackList"><p class="muted">Carregando manifestações...</p></div></div>`;}
@@ -1626,12 +1774,11 @@ function pageTemplate(view){
   availability:["ESCALA DA EQUIPE","Agenda de freelancers ativos","Organize os turnos dos freelancers aprovados e consulte as indisponibilidades informadas pela equipe.",""],
   recruitment:["NOVOS CONTATOS","Agenda de captação","Organize pessoas em avaliação, contatos e etapas para futuras contratações.","Esta agenda será independente da equipe de freelancers já aprovada."],
   feedback:["ESCUTA DA EQUIPE","Sugestões e reclamações","Canal reservado para ideias, elogios, reclamações e problemas operacionais.",""],
-  payroll:["FECHAMENTO MENSAL","Ponto e pagamentos","Importação XML, horas trabalhadas, remuneração e premiações.","A apuração será construída após validar um XML real do relógio."]
  };
  const p=pages[view]||pages.goals;
  if(view==="availability")return activeAgendaTemplate();
  if(view==="recruitment")return recruitmentTemplate();
- if(view==="payroll")return payrollTemplate();
+ if(view==="timeclock"||view==="payments")return payrollTemplate(view);
  return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
 function employeesTemplate(){
@@ -1821,8 +1968,10 @@ async function approveEmployee(uid,button){
  }
 }
 function navigate(view){
+ if(view==="payroll")view="payments";
  if(!viewNames[view])return;
- if(view!=="payroll"){if(timeClockAdminUnsubscribe){timeClockAdminUnsubscribe();timeClockAdminUnsubscribe=null;}if(dailyPaymentsUnsubscribe){dailyPaymentsUnsubscribe();dailyPaymentsUnsubscribe=null;}timeClockAdminKnownIds=null;}
+ if(view!=="timeclock"){if(timeClockAdminUnsubscribe){timeClockAdminUnsubscribe();timeClockAdminUnsubscribe=null;}timeClockAdminKnownIds=null;}
+ if(view!=="payments"){if(dailyPaymentsUnsubscribe){dailyPaymentsUnsubscribe();dailyPaymentsUnsubscribe=null;}if(dailyPaymentClockUnsubscribe){dailyPaymentClockUnsubscribe();dailyPaymentClockUnsubscribe=null;}}
  const content=document.getElementById("appContent");
  document.getElementById("breadcrumbCurrent").textContent=viewNames[view];
  document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
@@ -1844,7 +1993,7 @@ function navigate(view){
  }else if(view==="reservations"){renderReservationsPage(content);
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();
- }else if(view==="payroll"){content.innerHTML=pageTemplate(view);bindPayroll();
+ }else if(view==="timeclock"||view==="payments"){content.innerHTML=pageTemplate(view);mountPayrollTabs(view);if(view==="timeclock")bindTimeClockPage();else bindPaymentsPage();
  }else{content.innerHTML=pageTemplate(view);}
 }
 window.rhCittaOpenScaleForDate = function(date, role, employeeIds=[]){

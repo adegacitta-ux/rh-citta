@@ -452,6 +452,20 @@ body{background:var(--paper);color:var(--ink)}
 
 /* Correções administrativas de ponto */
 .clock-adjust-form{margin:14px 0;padding:16px;background:#f8f8fa;border:1px solid #e4e7ed;border-radius:8px}
+.clock-exit-reminder{margin:12px 0;padding:12px 14px;border:1px solid #efc36e;border-left:4px solid #b7791f;border-radius:8px;background:#fff8e8;color:#704c12;font-size:13px;font-weight:600}
+.ops-tabs{display:flex;gap:32px;overflow-x:auto;border-bottom:1px solid #e4e7ed;margin:8px 0 18px;scrollbar-width:thin}
+.ops-tab{flex:0 0 auto;border:0;border-bottom:3px solid transparent;background:transparent;color:#596273;padding:13px 8px 12px;font:600 14px "DM Sans",Arial,sans-serif;cursor:pointer}
+.ops-tab:hover{color:#4a35a6}.ops-tab[aria-selected="true"]{color:#4a35a6;border-bottom-color:#6650cc}.ops-tab:focus-visible{outline:2px solid #6650cc;outline-offset:2px}
+.ops-tab-panel[hidden]{display:none}
+.clock-report-fields{display:grid;grid-template-columns:repeat(3,minmax(150px,1fr)) auto;gap:12px;align-items:end;margin-bottom:18px}
+.clock-report-fields label{display:grid;gap:6px;color:#596273;font-size:12px;font-weight:600}
+.clock-report-fields input,.clock-report-fields select{min-height:38px;border:1px solid #dce1e9;border-radius:6px;padding:8px 10px;background:#fff;font:13px "DM Sans",Arial,sans-serif}
+.clock-report-summary{margin:12px 0;color:#596273;font-size:12px;font-weight:600}
+.table-scroll{max-width:100%;overflow-x:auto}.clock-report-table{width:100%;border-collapse:collapse;white-space:nowrap}
+.clock-report-table th,.clock-report-table td{padding:11px 12px;border-bottom:1px solid #e4e7ed;text-align:left;font-size:12px}
+.clock-report-table th{color:#747d8c;font-weight:600}.daily-payment-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 0;border-bottom:1px solid #e4e7ed}
+.daily-payment-row b,.daily-payment-row small{display:block}.daily-payment-row small{margin-top:5px;color:#7d8592;font-size:11px}
+@media(max-width:700px){.ops-tabs{gap:14px}.ops-tab{font-size:12px;padding:11px 5px}.clock-report-fields{grid-template-columns:1fr}.daily-payment-row{align-items:flex-start;flex-direction:column;gap:8px}}
 .clock-adjust-form h3{margin:4px 0 14px;font-size:16px}
 .clock-adjust-form>label{display:block;margin:12px 0;font-size:12px;font-weight:600;color:#596273}
 .clock-adjust-form input,.clock-adjust-form select{display:block;width:100%;margin-top:6px;border:1px solid #dce1e9;border-radius:6px;background:#fff;padding:10px 11px;font:13px "DM Sans",Arial,sans-serif;color:#303644}
