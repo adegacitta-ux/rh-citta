@@ -32,3 +32,12 @@ test("rejects future exits and shifts longer than the supported limit", () => {
   assert.equal(validateClockExit(entry, new Date("2026-12-11T09:00:00-03:00"), now).reason, "exit-in-future");
   assert.equal(validateClockExit(entry, new Date("2026-12-11T11:01:00-03:00"), new Date("2026-12-11T12:00:00-03:00")).reason, "shift-too-long");
 });
+
+test("work day stays on the previous night until 06:00 São Paulo time", async () => {
+  const { workDayKeyAt } = await import("./clock.mjs");
+  assert.equal(workDayKeyAt(new Date("2026-12-11T02:30:00-03:00")), "2026-12-10");
+  assert.equal(workDayKeyAt(new Date("2026-12-11T05:59:00-03:00")), "2026-12-10");
+  assert.equal(workDayKeyAt(new Date("2026-12-11T06:00:00-03:00")), "2026-12-11");
+  assert.equal(workDayKeyAt(new Date("2026-12-10T19:00:00-03:00")), "2026-12-10");
+  assert.equal(workDayKeyAt(new Date("2026-12-01T03:00:00-03:00")), "2026-11-30");
+});
