@@ -615,3 +615,18 @@ body{background:var(--paper);color:var(--ink)}
 .emp-app .employee-goal-bonus span{font-size:14px;margin-top:8px}.emp-app .employee-goal-bonus span b{display:inline;font-size:16px}
 .emp-app .employee-goal-bonus small{font-size:12px;color:#6b6290;margin-top:4px}
 .emp-tabbar button span{font-size:10.5px}
+/* Ponto: entrada roxa, saída laranja, check verde depois da saída */
+.emp-clock-btn{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:3px;transition:background .25s ease,box-shadow .25s ease,transform .1s ease}
+.emp-clock-btn:active{transform:scale(.98)}
+.emp-clock-btn b{font:700 19px "DM Sans",Arial,sans-serif}
+.emp-clock-btn small{font:500 12px "DM Sans",Arial,sans-serif;opacity:.85}
+.emp-clock-btn.is-exit{background:linear-gradient(135deg,#ff922b,#f76707)!important;box-shadow:0 10px 24px #f7670740!important}
+.emp-clock-btn.is-exit:hover{background:linear-gradient(135deg,#fd7e14,#e8590c)!important}
+.emp-clock-btn.is-again{min-height:52px;background:#fff!important;color:#5133a8!important;border:1px solid #d9cdf6!important;box-shadow:none!important}
+.emp-clock-btn.is-again b{font-size:15px}
+.clock-done{display:flex;flex-direction:column;align-items:center;text-align:center;padding:18px 16px 20px;margin:4px 0 14px;border-radius:20px;background:#ebfbee;border:1px solid #b2f2bb;animation:empFade .25s ease}
+.clock-done-check{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;color:#fff;background:#2f9e44;box-shadow:0 0 0 8px #2f9e4422;margin-bottom:12px;animation:clockPop .4s cubic-bezier(.2,1.4,.4,1)}
+@keyframes clockPop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+.clock-done b{font-size:17px;color:#1f5c37}
+.clock-done small{font-size:13px;color:#2b8a3e;margin-top:4px}
+.clock-done p{margin:10px 0 0;font:700 20px "DM Sans",Arial,sans-serif;color:#1f5c37}

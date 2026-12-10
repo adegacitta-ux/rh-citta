@@ -376,6 +376,7 @@ function clockTimeLabel(value){
 // (confirmado / falha definitiva / ambíguo); reconciliação só pelo
 // documento específico, lido do servidor; sem transação, sem coleção nova.
 const CLOCK_WRITE_TIMEOUT_MS=20000;
+const CLOCK_DONE_WINDOW_MS=12*60*60*1000;
 const CLOCK_RELOAD_TIMEOUT_MS=10000;
 const CLOCK_AMBIGUOUS_MESSAGE="Não foi possível confirmar seu registro. Ele pode ter sido gravado. Toque em Verificar registro antes de tentar novamente. Se o problema continuar, procure o responsável.";
 const CLOCK_PENDING_STORAGE_KEY="rhCittaPendingClockOp";
@@ -395,8 +396,8 @@ function withClockTimeout(promise,ms,label){
 function setClockButtonsDisabled(disabled,busyLabel){
  document.querySelectorAll("#employeeClockActions button").forEach(b=>{
   b.disabled=disabled;
-  if(disabled&&busyLabel){if(!b.dataset.idleLabel)b.dataset.idleLabel=b.textContent;b.textContent=busyLabel;b.setAttribute("aria-busy","true");}
-  else if(!disabled&&b.dataset.idleLabel){b.textContent=b.dataset.idleLabel;delete b.dataset.idleLabel;b.removeAttribute("aria-busy");}
+  if(disabled&&busyLabel){if(!b.dataset.idleLabel)b.dataset.idleLabel=b.innerHTML;b.textContent=busyLabel;b.setAttribute("aria-busy","true");}
+  else if(!disabled&&b.dataset.idleLabel){b.innerHTML=b.dataset.idleLabel;delete b.dataset.idleLabel;b.removeAttribute("aria-busy");}
  });
 }
 // kind: true/"success" (verde), "info" (andamento), "warning" (confirmar), false/"error" (vermelho).
@@ -568,11 +569,14 @@ async function loadEmployeeClock(employeeId,options={}){
   const entries=[...byId.values()].sort((a,b)=>(b.entryAt?.toMillis?.()||0)-(a.entryAt?.toMillis?.()||0));
   const open=entries.find(e=>!e.exitAt);
   updateEmployeeClockReminder(open);
-  status.innerHTML=open?'<div class="clock-status is-open"><span></span><div><b>Trabalhando</b><small>Entrada às '+clockTimeLabel(open.entryAt)+'</small></div></div>':'<div class="clock-status"><span></span><div><b>Fora do expediente</b><small>Toque para registrar a entrada</small></div></div>';
+  // Saída feita há pouco (até 12 h): mostra o check verde de "tudo certo" no lugar do status.
+  const last=entries[0],lastExitMs=last&&last.exitAt?.toMillis?.();
+  const done=!open&&!!lastExitMs&&Date.now()-lastExitMs<CLOCK_DONE_WINDOW_MS;
+  status.innerHTML=done?'<div class="clock-done" id="employeeClockDone"><span class="clock-done-check" aria-hidden="true"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><b>Tudo certo com a marcação</b><small>Saída às '+clockTimeLabel(last.exitAt)+' · '+clockDuration(last.entryAt,last.exitAt)+'</small><p>Até amanhã! 👋</p></div>':open?'<div class="clock-status is-open"><span></span><div><b>Trabalhando</b><small>Entrada às '+clockTimeLabel(open.entryAt)+'</small></div></div>':'<div class="clock-status"><span></span><div><b>Fora do expediente</b><small>Pronto para começar</small></div></div>';
   if(clockAmbiguousOp){
    renderClockVerifyButton(employeeId);
   }else{
-   actions.innerHTML=open?'<button class="btn btn-dark emp-clock-btn is-exit" id="clockExitBtn" type="button">Registrar saída</button>':'<button class="btn btn-dark emp-clock-btn" id="clockEntryBtn" type="button">Registrar entrada</button>';
+   actions.innerHTML=open?'<button class="btn btn-dark emp-clock-btn is-exit" id="clockExitBtn" type="button"><b>Registrar saída</b><small>Toque para marcar a saída</small></button>':done?'<button class="btn btn-outline emp-clock-btn is-again" id="clockEntryBtn" type="button"><b>Registrar nova entrada</b></button>':'<button class="btn btn-dark emp-clock-btn" id="clockEntryBtn" type="button"><b>Registrar entrada</b><small>Toque para marcar a entrada</small></button>';
    const btn=document.getElementById(open?"clockExitBtn":"clockEntryBtn");
    if(btn){btn.disabled=clockActionInFlight;btn.addEventListener("click",()=>registerClockAction(employeeId,open?.id||null));}
   }
@@ -731,6 +735,12 @@ async function registerClockAction(employeeId,openEntryId){
   if(reloadResult&&reloadResult.ok){
    const saved=(reloadResult.entries||[]).find(e=>e.id===pendingOp.docId);
    const savedAt=saved?clockTimeLabel(openEntryId?saved.exitAt:saved.entryAt):"";
+   if(openEntryId&&document.getElementById("employeeClockDone")){
+    // O check verde já confirma a saída; só vibra para dar retorno no celular.
+    showFeedback("");
+    try{if(navigator.vibrate)navigator.vibrate(120);}catch(e){}
+    release();return;
+   }
    showFeedback(openEntryId?("✓ Saída registrada"+(savedAt&&savedAt!=="—"?" às "+savedAt:"")+". Bom descanso!"):("✓ Entrada registrada"+(savedAt&&savedAt!=="—"?" às "+savedAt:"")+". Bom trabalho!"),true);
    release();return;
   }
