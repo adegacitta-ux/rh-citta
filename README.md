@@ -51,8 +51,9 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 ## Publicação
 1. Atualize os arquivos na branch principal do GitHub.
 2. Publique manualmente o conteúdo de `firestore.rules` no Firebase Console > Firestore Database > Rules.
-3. Confira o projeto Firebase `rh-citta` e a região `southamerica-east1`.
-4. O GitHub Pages publica o conteúdo estático após a atualização da branch configurada.
+3. Índice do ponto (uma vez): Firebase Console > Firestore Database > Índices > Criar índice composto em `time_entries` com `employeeId` (crescente) e `entryAt` (decrescente). Está descrito em `firestore.indexes.json`. Sem ele o ponto continua funcionando, só lê mais documentos.
+4. Confira o projeto Firebase `rh-citta` e a região `southamerica-east1`.
+5. O GitHub Pages publica o conteúdo estático após a atualização da branch configurada.
 
 ## Segurança e limites conhecidos
 - A autorização administrativa é controlada por documentos `admins/{uid}` com `active: true`; não crie administradores pelo cliente.
