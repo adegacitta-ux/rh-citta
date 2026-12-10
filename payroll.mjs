@@ -113,3 +113,85 @@ export function calculateShiftHours(startDate, startTime, endDate, endTime) {
   const minutes = (endDate === startDate ? 0 : 1440) + (eh * 60 + em) - (sh * 60 + sm);
   return minutes > 0 ? minutes / 60 : 0;
 }
+
+// Tela única de pagamento: monta, por pessoa, os dias do período com horas do ponto,
+// valor-hora vigente, parte da taxa de serviço e o status pago/a pagar.
+// shifts: [{employeeId, name, day, minutes}] onde minutes === null indica turno em aberto.
+// payments: [{date, employeeId, status, totalAmount?, hourAmount?, serviceAmount?, ...}]
+export function buildPayDays({ shifts = [], nights = [], payments = [], employees = [] } = {}) {
+  const people = new Map(employees.map((e) => [e.id, e]));
+  const paymentByKey = new Map(payments.map((p) => [p.date + "_" + p.employeeId, p]));
+  const serviceByKey = new Map();
+  const nightDates = new Set();
+  for (const night of nights) {
+    if (!night?.date) continue;
+    nightDates.add(night.date);
+    for (const part of night.participants || []) {
+      const key = night.date + "_" + part.uid;
+      serviceByKey.set(key, { amount: roundMoney((serviceByKey.get(key)?.amount || 0) + (Number(part.amount) || 0)), name: part.name });
+    }
+  }
+  const days = new Map();
+  const dayFor = (date, employeeId, name) => {
+    const key = date + "_" + employeeId;
+    if (!days.has(key)) days.set(key, { key, date, employeeId, name: name || "Freelancer", minutes: 0, shifts: 0, openShifts: 0 });
+    return days.get(key);
+  };
+  for (const shift of shifts) {
+    if (!shift?.day || !shift.employeeId) continue;
+    const day = dayFor(shift.day, shift.employeeId, shift.name);
+    if (shift.minutes === null || shift.minutes === undefined) day.openShifts += 1;
+    else { day.minutes += Math.max(0, Number(shift.minutes) || 0); day.shifts += 1; }
+  }
+  for (const [key, service] of serviceByKey) {
+    const [date, employeeId] = [key.slice(0, 10), key.slice(11)];
+    dayFor(date, employeeId, service.name);
+  }
+  for (const payment of payments) {
+    if (payment?.status === "paid" && payment.date && payment.employeeId) dayFor(payment.date, payment.employeeId, payment.employeeName);
+  }
+  const byPerson = new Map();
+  for (const day of days.values()) {
+    const person = people.get(day.employeeId);
+    const hours = Number((day.minutes / 60).toFixed(2));
+    const hourlyRate = getHourlyRateForDate(person, day.date);
+    const serviceAmount = serviceByKey.get(day.key)?.amount || 0;
+    const hourAmount = hourlyRate ? calculateHourlyAmount(hours, hourlyRate) : 0;
+    const payment = paymentByKey.get(day.key);
+    const paid = payment?.status === "paid";
+    const live = {
+      minutes: day.minutes, hours, hourlyRate: hourlyRate || null, hourAmount, serviceAmount,
+      totalAmount: roundMoney(hourAmount + serviceAmount),
+    };
+    const snapshot = paid && Number.isFinite(Number(payment.totalAmount)) ? {
+      minutes: Number(payment.minutes) || 0, hours: Number(payment.hours) || 0, hourlyRate: Number(payment.hourlyRate) || null,
+      hourAmount: Number(payment.hourAmount) || 0, serviceAmount: Number(payment.serviceAmount) || 0, totalAmount: Number(payment.totalAmount) || 0,
+    } : null;
+    const problems = [];
+    if (day.openShifts) problems.push("open-shift");
+    if (day.minutes > 0 && !hourlyRate) problems.push("missing-rate");
+    const row = {
+      key: day.key, date: day.date, employeeId: day.employeeId, name: person?.fullName || day.name,
+      shifts: day.shifts, openShifts: day.openShifts, paid, ...live,
+      paidSnapshot: snapshot,
+      changedAfterPayment: !!snapshot && Math.abs(snapshot.totalAmount - live.totalAmount) >= 0.01,
+      serviceMissing: !nightDates.has(day.date),
+      problems, payable: !paid && !problems.length && live.totalAmount > 0,
+    };
+    if (!byPerson.has(day.employeeId)) byPerson.set(day.employeeId, { employeeId: day.employeeId, name: row.name, pixKey: person?.pixKey || "", days: [] });
+    byPerson.get(day.employeeId).days.push(row);
+  }
+  return [...byPerson.values()].map((p) => {
+    p.days.sort((a, b) => a.date.localeCompare(b.date));
+    const due = p.days.filter((d) => !d.paid);
+    return {
+      ...p,
+      name: p.days[0]?.name || p.name,
+      dueTotal: roundMoney(due.reduce((s, d) => s + d.totalAmount, 0)),
+      dueDays: due.length,
+      payableTotal: roundMoney(due.filter((d) => d.payable).reduce((s, d) => s + d.totalAmount, 0)),
+      payableDays: due.filter((d) => d.payable).length,
+      paidTotal: roundMoney(p.days.filter((d) => d.paid).reduce((s, d) => s + (d.paidSnapshot?.totalAmount ?? d.totalAmount), 0)),
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+}
