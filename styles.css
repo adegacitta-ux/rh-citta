@@ -207,12 +207,13 @@ body{background:var(--paper);color:var(--ink)}
 @media(max-width:700px){.service-fields{grid-template-columns:1fr}.service-team-heading{align-items:flex-start;flex-direction:column}.service-total{align-items:flex-start}.service-history-top{align-items:flex-start}}
 
 /* RH Città — lançamentos manuais de ponto e remuneração */
-.payroll-rate-row{display:grid;grid-template-columns:minmax(140px,1fr) minmax(150px,220px) auto;gap:14px;align-items:end;padding:14px 0;border-bottom:1px solid var(--border,#e8e8ee)}
+.payroll-rate-row{display:grid;grid-template-columns:minmax(130px,1fr) minmax(135px,180px) minmax(150px,180px) auto;gap:14px;align-items:end;padding:14px 0;border-bottom:1px solid var(--border,#e8e8ee)}
 .payroll-rate-row:last-child{border-bottom:0}
 .payroll-rate-row>b{padding-bottom:10px}
+.payroll-rate-row>small{grid-column:1/-1}
 .payroll-rate-row label{display:grid;gap:6px;font-size:13px;color:var(--muted,#666)}
 .payroll-rate-row input{width:100%;min-width:0;padding:10px 12px;border:1px solid var(--border,#ddd);border-radius:8px;font:inherit;color:var(--text,#222);background:#fff}
-@media(max-width:640px){.payroll-rate-row{grid-template-columns:1fr 1fr;gap:10px}.payroll-rate-row>b{grid-column:1/-1;padding-bottom:0}.payroll-rate-row .btn{align-self:end}}
+@media(max-width:640px){.payroll-rate-row{grid-template-columns:1fr 1fr;gap:10px}.payroll-rate-row>b{grid-column:1/-1;padding-bottom:0}.payroll-rate-row .btn{align-self:end}.payroll-rate-row>small{grid-column:1/-1}}
 
 
 /* RH Città — conexão com Google Calendar */

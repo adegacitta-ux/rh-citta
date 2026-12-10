@@ -45,6 +45,9 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 - Google Calendar API via OAuth do navegador.
 - Firestore Rules em `firestore.rules`.
 
+## Testes isolados da folha
+- Execute `node --test payroll.test.mjs` para validar vigência de tarifas, rateio diário em centavos e fechamento mensal.
+
 ## Publicação
 1. Atualize os arquivos na branch principal do GitHub.
 2. Publique manualmente o conteúdo de `firestore.rules` no Firebase Console > Firestore Database > Rules.

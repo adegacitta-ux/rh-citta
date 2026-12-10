@@ -313,8 +313,22 @@ service cloud.firestore {
       allow read, create, update, delete: if isAdmin();
     }
 
+    // Competências fechadas são snapshots históricos: o cliente administrativo
+    // pode criar uma vez, mas não alterar nem apagar um fechamento existente.
+    match /payroll_closures/{monthId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.month == monthId
+        && request.resource.data.status == 'closed'
+        && request.resource.data.closedBy == request.auth.uid
+        && request.resource.data.closedAt == request.time;
+      allow update, delete: if false;
+    }
+
     match /{document=**} {
-      allow read, write: if isAdmin();
+      // Keep the catch-all from overriding the immutable closure rule above.
+      allow read, write: if isAdmin()
+        && !document.matches('^payroll_closures(/.*)?$');
     }
   }
 }
