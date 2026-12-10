@@ -27,7 +27,7 @@ let timeClockAdminUnsubscribe=null;
 let timeClockAdminKnownIds=null;
 let timeClockAdminRows=[];
 let payScreenRows=[];
-let serviceDayWorkers=[];
+let serviceDayWorkers=[],serviceNightExisting=null,serviceNightLocked=false;
 let employeeClockReminderTimer=null;
 
 function escapeHtml(value=""){
@@ -1792,6 +1792,7 @@ function legacyPayrollMarkup(){
  <label>Total captado em 10% (R$)<input id="serviceAmount" type="number" min="0.01" step="0.01" placeholder="0,00" required></label>
  </div><div class="service-team-heading"><b>Freelancers que trabalharam nesta data</b><span id="serviceSelectedCount">Carregando...</span></div>
  <div id="serviceTeamButtons" class="employee-choice-buttons"><p class="muted">Carregando registros de trabalho...</p></div>
+ <div id="serviceCorrectionNote"></div>
  <div class="service-preview" id="servicePreview"><p class="muted">Informe o valor e confirme os registros de trabalho desta data para visualizar o rateio.</p></div>
  <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit" disabled>Salvar fechamento da noite</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">REGISTROS ANTERIORES</div><h2>Histórico de taxa de serviço</h2></div><button class="btn btn-dark" id="reloadServiceHistory" type="button">Atualizar</button></div><div id="serviceHistory"><p class="muted">Carregando histórico...</p></div></div>
@@ -1998,26 +1999,48 @@ async function loadServiceTeamForDate(){
   clockSnap.docs.forEach(d=>{const x=d.data();if(x.entryAt&&x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId)workers.set(x.employeeId,{uid:x.employeeId,name:x.employeeName||"Freelancer"});});
   payrollSnap.docs.forEach(d=>{const x=d.data();if(x.date===date&&["approved","paid"].includes(x.status)&&x.uid)workers.set(x.uid,{uid:x.uid,name:x.employeeName||"Freelancer"});});
   serviceDayWorkers=[...workers.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
-  const alreadyClosed=!existingSnap.empty;
+  serviceNightExisting=existingSnap.empty?null:{id:existingSnap.docs[0].id,...existingSnap.docs[0].data()};
+  let paidNames=[];
+  if(serviceNightExisting){const uids=new Set([...(serviceNightExisting.participants||[]).map(p=>p.uid),...serviceDayWorkers.map(p=>p.uid)]);const paySnap=await getDocs(query(collection(db,"daily_payments"),where("date","==",date)));paidNames=paySnap.docs.map(d=>d.data()).filter(x=>x.status==="paid"&&uids.has(x.employeeId)).map(x=>x.employeeName||"Freelancer");}
+  serviceNightLocked=paidNames.length>0;
   target.innerHTML=serviceDayWorkers.length?serviceDayWorkers.map(p=>`<span class="employee-choice selected" aria-label="Incluído no rateio">${escapeHtml(p.name)}</span>`).join(""):'<p class="muted">Nenhum freelancer com ponto fechado ou horas aprovadas nesta data.</p>';
-  const button=document.getElementById("saveServiceBtn");if(button){button.disabled=alreadyClosed||!serviceDayWorkers.length;button.textContent=alreadyClosed?"Taxa desta data já fechada":"Salvar fechamento da noite";}
+  const note=document.getElementById("serviceCorrectionNote");
+  if(note)note.innerHTML=!serviceNightExisting?"":serviceNightLocked?`<p class="muted">Taxa desta data já salva (${money(serviceNightExisting.totalAmount)}). Não dá para corrigir porque já foi pago: ${escapeHtml(paidNames.join(", "))}. Para corrigir, desfaça o pagamento em Pagar.</p>`:`<p class="muted">Taxa desta data já salva (${money(serviceNightExisting.totalAmount)}). Ninguém recebeu ainda, então você pode corrigir o valor. Quem entra no rateio vem do ponto do dia; a versão anterior fica no histórico.</p>`;
+  const amountInput=document.getElementById("serviceAmount");if(serviceNightExisting&&amountInput&&!amountInput.value)amountInput.value=Number(serviceNightExisting.totalAmount||0).toFixed(2);
+  const button=document.getElementById("saveServiceBtn");if(button){button.disabled=serviceNightLocked||!serviceDayWorkers.length;button.textContent=!serviceNightExisting?"Salvar fechamento da noite":serviceNightLocked?"Taxa desta data já paga":"Corrigir taxa desta data";}
   updateServicePreview();
  }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível consultar quem trabalhou nesta data.</p>';serviceDayWorkers=[];updateServicePreview();}
 }
 async function saveServiceNight(event){
  event.preventDefault();const button=document.getElementById("saveServiceBtn"),error=document.getElementById("serviceError"),date=document.getElementById("serviceDate").value,amount=Number(document.getElementById("serviceAmount").value),workers=selectedServiceWorkers();
- if(!date||!Number.isFinite(amount)||amount<=0||!workers.length){error.textContent="Informe a data, um valor maior que zero e selecione quem trabalhou.";return;}
- if(!confirm("Salvar o fechamento desta noite? Depois de salvo, ele ficará registrado no histórico."))return;
+ error.textContent="";
+ if(!date||!Number.isFinite(amount)||amount<=0||!workers.length){error.textContent="Informe a data, um valor maior que zero e confirme quem trabalhou no ponto do dia.";return;}
+ const correcting=Boolean(serviceNightExisting&&serviceNightExisting.date===date);
+ if(!confirm(correcting?"Corrigir a taxa desta data? A versão anterior fica guardada no histórico.":"Salvar o fechamento desta noite? Enquanto ninguém receber, ainda dá para corrigir."))return;
  button.disabled=true;button.textContent="Salvando...";
  try{
   if((await getDoc(doc(db,"payroll_closures",date.slice(0,7)))).exists())throw new Error("Esta competência já foi fechada. O snapshot histórico foi preservado.");
-  const shares=buildDailyServiceShares(amount,workers),old=await getDocs(query(collection(db,"service_nights"),where("date","==",date)));
-  if(!old.empty)throw new Error("O fechamento da taxa de serviço desta data já existe e foi preservado.");
-  const ref=doc(db,"service_nights",date),payload={date,totalAmount:Number(shares.reduce((sum,item)=>sum+item.amount,0).toFixed(2)),distributionMethod:"equal",participantCount:workers.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
-  await runTransaction(db,async transaction=>{const prior=await transaction.get(ref);if(prior.exists())throw new Error("O fechamento desta data já existe e foi preservado.");transaction.set(ref,payload);shares.forEach(share=>transaction.set(doc(db,"service_shares",serviceShareId(date,share.uid)),serviceSharePayload(date,share)));});
-  document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";updateServicePreview();await Promise.all([loadServiceTeamForDate(),loadServiceHistory()]);
+  const shares=buildDailyServiceShares(amount,workers),ref=doc(db,"service_nights",correcting&&serviceNightExisting.id?serviceNightExisting.id:date),total=Number(shares.reduce((sum,item)=>sum+item.amount,0).toFixed(2));
+  if(!correcting){
+   const old=await getDocs(query(collection(db,"service_nights"),where("date","==",date)));
+   if(!old.empty)throw new Error("O fechamento da taxa de serviço desta data já existe. Recarregue a data para corrigir.");
+   const payload={date,totalAmount:total,distributionMethod:"equal",participantCount:workers.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
+   await runTransaction(db,async transaction=>{const prior=await transaction.get(ref);if(prior.exists())throw new Error("O fechamento desta data já existe e foi preservado.");transaction.set(ref,payload);shares.forEach(share=>transaction.set(doc(db,"service_shares",serviceShareId(date,share.uid)),serviceSharePayload(date,share)));});
+  }else{
+   const paySnap=await getDocs(query(collection(db,"daily_payments"),where("date","==",date)));
+   const prior=(await getDoc(ref)).data()||serviceNightExisting,uids=new Set([...(prior.participants||[]).map(p=>p.uid),...shares.map(p=>p.uid)]);
+   const paid=paySnap.docs.map(d=>d.data()).filter(x=>x.status==="paid"&&uids.has(x.employeeId));
+   if(paid.length)throw new Error("Já foi pago para "+paid.map(x=>x.employeeName||"Freelancer").join(", ")+". Desfaça o pagamento antes de corrigir a taxa.");
+   const history=[...(Array.isArray(prior.history)?prior.history:[]),{totalAmount:Number(prior.totalAmount)||0,participantCount:prior.participantCount||(prior.participants||[]).length,participants:prior.participants||[],changedAt:new Date().toISOString(),changedBy:auth.currentUser.uid}];
+   const keep=new Set(shares.map(p=>p.uid)),batch=writeBatch(db);
+   batch.set(ref,{date,totalAmount:total,distributionMethod:"equal",participantCount:workers.length,participants:shares,history,createdAt:prior.createdAt||serverTimestamp(),createdBy:prior.createdBy||auth.currentUser.uid,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
+   shares.forEach(share=>batch.set(doc(db,"service_shares",serviceShareId(date,share.uid)),serviceSharePayload(date,share)));
+   (prior.participants||[]).forEach(p=>{if(p?.uid&&!keep.has(p.uid))batch.delete(doc(db,"service_shares",serviceShareId(date,p.uid)));});
+   await batch.commit();
+  }
+  document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";updateServicePreview();await loadServiceHistory();
  }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
- finally{button.disabled=false;button.textContent="Salvar fechamento da noite";await loadServiceTeamForDate();}
+ finally{button.disabled=false;await loadServiceTeamForDate();}
 }
 // Parcela individual da taxa (uma por pessoa e noite): o colaborador lê só a própria
 // em "Meus ganhos", sem enxergar a noite inteira (service_nights continua só do RH).
@@ -2035,7 +2058,7 @@ async function backfillServiceShares(nights){
 async function loadServiceHistory(){
  const target=document.getElementById("serviceHistory");if(!target)return;
  try{const snap=await getDocs(collection(db,"service_nights"));const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));backfillServiceShares(rows);
- target.innerHTML=rows.length?rows.map(n=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(n.date)}</b><small>${n.participantCount||n.participants?.length||0} participantes • Rateio igualitário</small></div><strong>${money(n.totalAmount)}</strong></div><div class="service-shares">${(n.participants||[]).map(p=>`<div><span>${escapeHtml(p.name)}</span><b>${money(p.amount)}</b></div>`).join("")}</div></article>`).join(""):'<p class="muted">Nenhum fechamento registrado ainda.</p>';
+ target.innerHTML=rows.length?rows.map(n=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(n.date)}</b><small>${n.participantCount||n.participants?.length||0} participantes • Rateio igualitário${n.history?.length?` • corrigida ${n.history.length}x`:""}</small></div><strong>${money(n.totalAmount)}</strong></div><div class="service-shares">${(n.participants||[]).map(p=>`<div><span>${escapeHtml(p.name)}</span><b>${money(p.amount)}</b></div>`).join("")}</div>${n.history?.length?`<details class="service-history-old"><summary>Versões anteriores</summary>${n.history.slice().reverse().map(h=>`<p class="muted">Até ${escapeHtml(new Date(h.changedAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}))}: ${money(h.totalAmount)} para ${h.participantCount||0} pessoas (${escapeHtml((h.participants||[]).map(p=>p.name).join(", "))})</p>`).join("")}</details>`:""}</article>`).join(""):'<p class="muted">Nenhum fechamento registrado ainda.</p>';
  }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar o histórico.</p>';}
 }
 async function loadPayrollRates(){
@@ -2087,7 +2110,7 @@ function bindTimeClockPage(){
 function bindPaymentsPage(){
  bindPayScreen();
  document.getElementById("serviceDate").value=todayKey();
- document.getElementById("serviceDate").addEventListener("change",loadServiceTeamForDate);
+ document.getElementById("serviceDate").addEventListener("change",()=>{document.getElementById("serviceAmount").value="";loadServiceTeamForDate();});
  document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
  document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
  document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
