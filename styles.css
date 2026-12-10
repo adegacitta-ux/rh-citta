@@ -475,3 +475,36 @@ body{background:var(--paper);color:var(--ink)}
 .clock-adjust-actions{display:flex;gap:8px}.clock-entry-detail{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px}.clock-entry-detail>small{flex-basis:100%;font-size:12px;color:#737c8b;line-height:1.5}.clock-entry-detail .btn{padding:7px 9px}.clock-entry-detail .btn-danger-outline{color:#b42318;border-color:#f1b8b2}.clock-entry-detail .btn-danger-outline:hover{background:#fef3f2}
 @media(max-width:700px){.clock-adjust-fields{grid-template-columns:1fr}.clock-entry-detail{align-items:flex-start}}
 .hours-exit-shortcuts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+/* Pagar: tela única de pagamento */
+.pay-toolbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 18px}
+.pay-period{display:flex;gap:10px}.pay-period label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--muted)}
+.pay-period input{border:1px solid #dedbd2;border-radius:6px;padding:9px;font:13px "DM Sans",Arial,sans-serif;color:var(--ink);background:#fff}
+.pay-quick{display:flex;flex-wrap:wrap;gap:6px}.pay-quick .btn.is-active{background:var(--brand-purple);color:#fff;border-color:var(--brand-purple)}
+.pay-show-paid{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-left:auto}
+.pay-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:18px 0 6px}
+.pay-summary>div{background:#f7f6f2;border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.pay-summary span,.pay-summary small{display:block;font-size:11px;color:var(--muted)}.pay-summary b{display:block;font-size:22px;margin:4px 0 2px}
+.pay-list{display:grid;gap:12px;margin-top:8px}
+.pay-card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:#fff}
+.pay-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.pay-card-head b{display:block;font-size:15px}.pay-pix{display:block;padding:4px 0 0;font-size:11px;text-align:left;overflow-wrap:anywhere}
+.pay-card-total{text-align:right}.pay-card-total small{display:block;font-size:10px;color:var(--muted)}.pay-card-total strong{font-size:20px}
+.pay-all{width:100%;margin:12px 0 4px;padding:12px;font-size:12px}
+.pay-days{list-style:none;margin:6px 0 0;padding:0}
+.pay-day{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.pay-day-info b,.pay-day-info small{display:block}.pay-day-info small{font-size:11px;color:var(--muted);margin-top:3px}
+.pay-day-info .pay-note{color:#9a6a1f}
+.pay-day-action{display:flex;align-items:center;gap:10px;flex-shrink:0}.pay-day-action strong{font-size:14px;min-width:84px;text-align:right}
+.pay-day-action .btn{min-width:84px;padding:10px 12px}.pay-day-action .btn:disabled{opacity:.4;cursor:not-allowed}
+.pay-day.is-paid .pay-day-info b,.pay-day.is-paid strong{color:var(--muted)}
+.pay-badge{font-size:10px;font-weight:700;color:#53724e;background:#eef4eb;border:1px solid #dce8d7;border-radius:20px;padding:4px 8px}
+@media(max-width:700px){
+ .pay-period{width:100%}.pay-period label{flex:1}.pay-period input{width:100%}
+ .pay-quick{width:100%}.pay-quick .btn{flex:1;padding:10px 6px}
+ .pay-show-paid{margin-left:0}
+ .pay-summary b{font-size:19px}
+ .pay-card{padding:12px}
+ .pay-day{flex-wrap:wrap}.pay-day-info{flex:1 1 100%}.pay-day-action{width:100%;justify-content:space-between}
+ .pay-day-action strong{text-align:left;min-width:0}
+}
+.pay-card-head small.pay-pix{margin:0;font-size:11px}
