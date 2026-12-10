@@ -195,3 +195,45 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
     };
   }).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 }
+
+// Bônus da meta coletiva: quando o realizado do mês alcança a meta, cada pessoa
+// elegível recebe um valor fixo + um adicional por hora trabalhada no mês.
+// shifts: [{employeeId, name, minutes}] só do mês (turnos em aberto têm minutes null e não contam).
+export function buildGoalBonus({ goal, shifts = [], employees = [], payments = [], isEligible = () => true } = {}) {
+  const target = Number(goal?.targetAmount) || 0;
+  const realized = Number(goal?.realizedAmount) || 0;
+  const fixed = roundMoney(Math.max(0, Number(goal?.bonusFixed) || 0));
+  const perHour = roundMoney(Math.max(0, Number(goal?.bonusPerHour) || 0));
+  const percent = target > 0 ? (realized / target) * 100 : 0;
+  const configured = fixed > 0 || perHour > 0;
+  const reached = target > 0 && realized >= target;
+  const people = new Map(employees.map((e) => [e.id, e]));
+  const paidBy = new Map(payments.filter((p) => p?.status === "paid").map((p) => [p.employeeId, p]));
+  const minutesBy = new Map();
+  for (const s of shifts) {
+    if (!s?.employeeId || s.minutes === null || s.minutes === undefined) continue;
+    const cur = minutesBy.get(s.employeeId) || { minutes: 0, name: s.name };
+    cur.minutes += Math.max(0, Number(s.minutes) || 0);
+    minutesBy.set(s.employeeId, cur);
+  }
+  const rows = [];
+  for (const [employeeId, info] of minutesBy) {
+    if (!info.minutes) continue;
+    const person = people.get(employeeId);
+    const eligible = !!isEligible(person);
+    const hours = Number((info.minutes / 60).toFixed(2));
+    const amount = eligible ? roundMoney(fixed + perHour * hours) : 0;
+    const payment = paidBy.get(employeeId);
+    rows.push({
+      employeeId, name: person?.fullName || info.name || "Freelancer", pixKey: person?.pixKey || "",
+      minutes: info.minutes, hours, eligible, fixed: eligible ? fixed : 0, perHour, amount,
+      paid: !!payment, paidAmount: payment ? Number(payment.amount) || 0 : 0,
+    });
+  }
+  rows.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  return {
+    target, realized, percent, fixed, perHour, configured, reached, rows,
+    total: roundMoney(rows.reduce((s, r) => s + r.amount, 0)),
+    dueTotal: roundMoney(rows.filter((r) => !r.paid).reduce((s, r) => s + r.amount, 0)),
+  };
+}

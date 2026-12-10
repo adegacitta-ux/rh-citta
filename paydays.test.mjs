@@ -56,3 +56,34 @@ test("turno em aberto ou sem valor-hora não pode ser pago", () => {
   assert.deepEqual(n.problems, ["missing-rate"]);
   assert.equal(n.payable, false);
 });
+
+import { buildGoalBonus } from "./payroll.mjs";
+
+test("bônus da meta: fixo + adicional por hora quando a meta é batida", () => {
+  const result = buildGoalBonus({
+    goal: { targetAmount: 1000, realizedAmount: 1200, bonusFixed: 50, bonusPerHour: 2 },
+    employees: [{ id: "g", fullName: "Giulia" }, { id: "a", fullName: "Angela" }],
+    shifts: [
+      { employeeId: "g", minutes: 600 }, { employeeId: "g", minutes: 300 }, { employeeId: "g", minutes: null },
+      { employeeId: "a", minutes: 90 },
+    ],
+    payments: [{ employeeId: "a", status: "paid", amount: 53 }],
+  });
+  assert.equal(result.reached, true);
+  const g = result.rows.find((r) => r.employeeId === "g");
+  assert.equal(g.hours, 15);
+  assert.equal(g.amount, 80);
+  assert.equal(result.total, 133);
+  assert.equal(result.dueTotal, 80);
+});
+
+test("bônus da meta: sem meta batida ou sem elegibilidade, nada a pagar", () => {
+  const notReached = buildGoalBonus({ goal: { targetAmount: 1000, realizedAmount: 900, bonusFixed: 50 }, shifts: [{ employeeId: "g", minutes: 60 }] });
+  assert.equal(notReached.reached, false);
+  const ineligible = buildGoalBonus({
+    goal: { targetAmount: 100, realizedAmount: 100, bonusFixed: 50, bonusPerHour: 1 },
+    shifts: [{ employeeId: "g", minutes: 60 }], isEligible: () => false,
+  });
+  assert.equal(ineligible.rows[0].amount, 0);
+  assert.equal(ineligible.rows[0].eligible, false);
+});
