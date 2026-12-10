@@ -467,7 +467,7 @@ async function saveWalkIns() {
   setStatus("Estimativa de clientes sem reserva salva.", false);
 }
 export async function renderReservationsPage(container) {
-  container.innerHTML = '<div class="welcome-row"><div><div class="eyebrow">PLANEJAMENTO OPERACIONAL</div><h1>Reservas e dimensionamento</h1><p class="muted">Consulte as reservas do Google Calendar e estime a equipe necessária.</p></div><span class="demo-tag">ACESSO ADMINISTRATIVO</span></div>' +
+  container.innerHTML = '<div class="welcome-row"><div><div class="eyebrow">PLANEJAMENTO OPERACIONAL</div><h1>Reservas</h1><p class="muted">Consulte as reservas do Google Calendar e estime a equipe necessária.</p></div><span class="demo-tag">ACESSO ADMINISTRATIVO</span></div>' +
     '<div class="panel reservation-connect-panel"><div><div class="eyebrow">GOOGLE CALENDAR · SOMENTE LEITURA</div><h2>Agenda de reservas</h2><p class="muted">O ERP consulta a agenda adegacitta@gmail.com. Nenhum evento será criado, editado ou excluído.</p></div><div class="reservation-connect-actions"><label>Data de operação<input id="reservationDate" type="date"></label><button class="btn btn-outline" id="connectReservations" type="button">Conectar agenda</button><button class="btn btn-dark" id="syncReservations" type="button">Importar / atualizar reservas</button></div><p class="calendar-sync-status" id="reservationSyncStatus" role="status">Conecte sua agenda para importar as reservas. O acesso será somente de leitura.</p></div>' +
     '<div class="reservation-view-switch"><button type="button" class="btn btn-outline active" id="showDailyReservations">Visão diária</button><button type="button" class="btn btn-outline" id="showMonthlyReservations">Visão mensal</button></div>' +
     '<section id="reservationDailyView">' +

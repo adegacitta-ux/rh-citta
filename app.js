@@ -1,5 +1,5 @@
 import { auth, db } from "./firebase.js";
-import { renderReservationsPage } from "./reservations.js?v=20261208-monthly5";
+import { renderReservationsPage } from "./reservations.js?v=20261210-nomes1";
 import { aggregatePayroll, buildDailyServiceShares, buildPayrollClosure, calculateHourlyAmount, getHourlyRateForDate } from "./payroll.mjs";
 import { clockExitReminderAt, validateClockExit } from "./clock.mjs";
 
@@ -17,7 +17,7 @@ import {
   collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-const viewNames={dashboard:"Visão geral",employees:"Funcionários",goals:"Metas coletivas",availability:"Agenda de freelancers ativos",reservations:"Reservas e dimensionamento",recruitment:"Agenda de captação",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
+const viewNames={dashboard:"Visão geral",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
 const shell=document.querySelector(".app-shell");
 let currentAdmin=false;
 let agendaShiftUnsubscribe=null;
@@ -622,11 +622,11 @@ function renderAdmin(){
       <div class="side-label">GESTÃO</div>
       <nav class="main-nav" aria-label="Navegação principal">
         <button class="nav-item active" data-view="dashboard">◫　Visão geral</button>
-        <button class="nav-item" data-view="employees">♙　Funcionários</button>
+        <button class="nav-item" data-view="employees">♙　Equipe</button>
         <button class="nav-item" data-view="goals">◎　Metas coletivas</button>
-        <button class="nav-item" data-view="availability">▦　Agenda de freelancers ativos</button>
-        <button class="nav-item" data-view="reservations">▣　Reservas e dimensionamento</button>
-        <button class="nav-item" data-view="recruitment">♧　Agenda de captação</button>
+        <button class="nav-item" data-view="availability">▦　Escala</button>
+        <button class="nav-item" data-view="reservations">▣　Reservas</button>
+        <button class="nav-item" data-view="recruitment">♧　Banco de talentos</button>
         <button class="nav-item" data-view="feedback">♡　Sugestões e reclamações</button>
         <button class="nav-item" data-view="timeclock">◷　Ponto</button>
         <button class="nav-item" data-view="payments">▤　Pagamentos</button>
@@ -803,7 +803,7 @@ function dateLabel(value){
   return new Date(value+"T12:00:00").toLocaleDateString("pt-BR");
 }
 function activeAgendaTemplate(){
- return `<div class="welcome-row"><div><div class="eyebrow">ESCALA DA EQUIPE</div><h1>Agenda de freelancers ativos</h1><p class="muted">Monte a escala e consulte as indisponibilidades informadas pelos colaboradores.</p></div><span class="demo-tag">EQUIPE APROVADA</span></div>
+ return `<div class="welcome-row"><div><div class="eyebrow">ESCALA DA EQUIPE</div><h1>Escala</h1><p class="muted">Monte a escala e consulte as indisponibilidades informadas pelos colaboradores.</p></div><span class="demo-tag">EQUIPE APROVADA</span></div>
  <div class="panel calendar-sync-panel"><div><div class="eyebrow">GOOGLE CALENDAR</div><h2>Sincronização da agenda</h2><p class="muted">Conecte a conta [EMAIL REMOVIDO] para sincronizar as escalas com a agenda RH Città — Freelancers.</p></div><div class="calendar-sync-actions"><button class="btn btn-dark" id="connectGoogleCalendar" type="button">Conectar Google Calendar</button><button class="btn btn-outline" id="syncGoogleCalendar" type="button">Sincronizar agora</button></div><p class="calendar-sync-status" id="calendarSyncStatus" role="status">Ainda não conectado nesta sessão.</p></div>
  <div class="panel agenda-editor"><div class="eyebrow">NOVA ESCALA</div><h2>Adicionar freelancer à agenda</h2>
  <form id="shiftForm" class="goal-form"><div class="goal-fields">
@@ -1177,7 +1177,7 @@ const recruitmentStages=[
 ];
 let recruitmentCache=[];
 function recruitmentTemplate(){
- return `<div class="welcome-row"><div><div class="eyebrow">BANCO DE TALENTOS</div><h1>Agenda de captação</h1><p class="muted">Organize contatos, avaliações e oportunidades para futuras contratações.</p></div><span class="demo-tag">CAPTAÇÃO</span></div>
+ return `<div class="welcome-row"><div><div class="eyebrow">BANCO DE TALENTOS</div><h1>Banco de talentos</h1><p class="muted">Organize contatos, avaliações e oportunidades para futuras contratações.</p></div><span class="demo-tag">CAPTAÇÃO</span></div>
  <div class="recruitment-toolbar"><input id="candidateSearch" type="search" placeholder="Pesquisar por nome, telefone ou função..." aria-label="Pesquisar candidatos"><select id="candidateStageFilter" aria-label="Filtrar por etapa"><option value="">Todas as etapas</option>${recruitmentStages.map(s=>`<option value="${s.id}">${s.label}</option>`).join("")}</select><button class="btn btn-outline" id="copyCandidateLinkBtn" type="button">Copiar link</button><button class="btn btn-outline" id="shareCandidateLinkBtn" type="button">Enviar pelo WhatsApp</button><button class="btn btn-dark" id="newCandidateBtn" type="button">+ Novo candidato</button></div>
  <div class="recruitment-summary" id="recruitmentSummary"></div>
  <div class="panel candidate-form-panel" id="candidateFormPanel" hidden><div class="panel-heading"><div><div class="eyebrow">NOVO REGISTRO</div><h2>Cadastrar candidato</h2></div><button class="text-button" id="closeCandidateForm" type="button">Fechar</button></div>
@@ -1214,7 +1214,7 @@ async function saveCandidate(event){
  catch(err){console.error(err);error.textContent="Não foi possível salvar. Confira as regras do Firestore e tente novamente.";}
  finally{button.disabled=false;button.textContent="Salvar candidato";}
 }
-async function promoteCandidate(id,button){const candidate=recruitmentCache.find(c=>c.id===id);if(!candidate||candidate.stage!=="approved")return;let email=String(candidate.email||"").trim().toLowerCase();if(!email)email=String(prompt("Informe o e-mail Google verificado que será usado pelo freelancer para acessar o RH:")||"").trim().toLowerCase();if(!email.includes("@")||email.includes(" ")||email.lastIndexOf(".")<=email.indexOf("@")+1){alert("Informe um e-mail válido antes de promover.");return;}if(!confirm(`Criar cadastro ativo para ${candidate.name}? O candidato será mantido no histórico como contratado.`))return;button.disabled=true;try{const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(!matches.empty)throw new Error("Já existe um funcionário com este e-mail. Confira a equipe antes de continuar.");const ref=doc(collection(db,"employees"));const today=todayKey();await setDoc(ref,{uid:ref.id,fullName:candidate.name,phone:candidate.phone||"",email,status:"active",birthDate:"",birthday:"",admissionDate:today,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(today)),goalsManualOverride:false,pixKey:"",source:"recruitment",recruitmentCandidateId:id,linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});await updateDoc(doc(db,"recruitment_candidates",id),{stage:"hired",hiredEmployeeId:ref.id,hiredAt:serverTimestamp(),updatedAt:serverTimestamp()});await Promise.all([loadRecruitment()]);alert("Cadastro criado. O freelancer poderá entrar com a conta Google verificada correspondente ao e-mail informado.");}catch(error){console.error(error);alert(error.message||"Não foi possível promover o candidato.");}finally{button.disabled=false;}}
+async function promoteCandidate(id,button){const candidate=recruitmentCache.find(c=>c.id===id);if(!candidate||candidate.stage!=="approved")return;let email=String(candidate.email||"").trim().toLowerCase();if(!email)email=String(prompt("Informe o e-mail Google verificado que será usado pelo freelancer para acessar o RH:")||"").trim().toLowerCase();if(!email.includes("@")||email.includes(" ")||email.lastIndexOf(".")<=email.indexOf("@")+1){alert("Informe um e-mail válido antes de promover.");return;}if(!confirm(`Criar cadastro ativo para ${candidate.name}? O candidato será mantido no histórico como contratado.`))return;button.disabled=true;try{const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(!matches.empty)throw new Error("Já existe um cadastro com este e-mail. Confira a equipe antes de continuar.");const ref=doc(collection(db,"employees"));const today=todayKey();await setDoc(ref,{uid:ref.id,fullName:candidate.name,phone:candidate.phone||"",email,status:"active",birthDate:"",birthday:"",admissionDate:today,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(today)),goalsManualOverride:false,pixKey:"",source:"recruitment",recruitmentCandidateId:id,linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});await updateDoc(doc(db,"recruitment_candidates",id),{stage:"hired",hiredEmployeeId:ref.id,hiredAt:serverTimestamp(),updatedAt:serverTimestamp()});await Promise.all([loadRecruitment()]);alert("Cadastro criado. O freelancer poderá entrar com a conta Google verificada correspondente ao e-mail informado.");}catch(error){console.error(error);alert(error.message||"Não foi possível promover o candidato.");}finally{button.disabled=false;}}
 async function updateCandidateStage(id,stage){
  if(!recruitmentStages.some(s=>s.id===stage))return;
  try{await updateDoc(doc(db,"recruitment_candidates",id),{stage,updatedAt:serverTimestamp()});const item=recruitmentCache.find(c=>c.id===id);if(item)item.stage=stage;renderRecruitmentCards();}
@@ -1771,8 +1771,8 @@ function bindFeedback(){document.getElementById("refreshFeedback").addEventListe
 function pageTemplate(view){
  const pages={
   goals:["ACOMPANHAMENTO COLETIVO","Metas coletivas","Painel geral para toda a equipe acompanhar o objetivo do Città.",""],
-  availability:["ESCALA DA EQUIPE","Agenda de freelancers ativos","Organize os turnos dos freelancers aprovados e consulte as indisponibilidades informadas pela equipe.",""],
-  recruitment:["NOVOS CONTATOS","Agenda de captação","Organize pessoas em avaliação, contatos e etapas para futuras contratações.","Esta agenda será independente da equipe de freelancers já aprovada."],
+  availability:["ESCALA DA EQUIPE","Escala","Organize os turnos dos freelancers aprovados e consulte as indisponibilidades informadas pela equipe.",""],
+  recruitment:["NOVOS CONTATOS","Banco de talentos","Organize pessoas em avaliação, contatos e etapas para futuras contratações.","Este banco será independente da equipe de freelancers já aprovada."],
   feedback:["ESCUTA DA EQUIPE","Sugestões e reclamações","Canal reservado para ideias, elogios, reclamações e problemas operacionais.",""],
  };
  const p=pages[view]||pages.goals;
@@ -1782,7 +1782,7 @@ function pageTemplate(view){
  return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
 function employeesTemplate(){
- return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Funcionários</h1><p class='muted'>Cadastre freelancers manualmente ou aprove inscrições recebidas pelo link.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Freelancers cadastrados</h2></div><div class='employee-list-actions'><select id='employeeStatusFilter' aria-label='Filtrar colaboradores'><option value='all'>Todos os cadastros</option><option value='active'>Ativos</option><option value='inactive'>Inativos</option><option value='pending'>Pendentes</option><option value='rejected'>Recusados</option></select><button class='btn btn-outline' id='migrateGoalEligibility'>Preparar acesso às metas</button><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
+ return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Equipe</h1><p class='muted'>Cadastre freelancers manualmente ou aprove inscrições recebidas pelo link.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Equipe cadastrada</h2></div><div class='employee-list-actions'><select id='employeeStatusFilter' aria-label='Filtrar colaboradores'><option value='all'>Todos os cadastros</option><option value='active'>Ativos</option><option value='inactive'>Inativos</option><option value='pending'>Pendentes</option><option value='rejected'>Recusados</option></select><button class='btn btn-outline' id='migrateGoalEligibility'>Preparar acesso às metas</button><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
 }
 async function saveManualEmployee(event){
  event.preventDefault();if(!currentAdmin)return;
@@ -2008,7 +2008,7 @@ window.rhCittaOpenScaleForDate = function(date, role, employeeIds=[]){
  const error=document.getElementById("shiftError");
  if(error)error.textContent=employeeIds.length
   ? employeeIds.length+" freelancer(s) selecionado(s) para "+(role||"a escala")+". Confira e confirme a convocação."
-  : "Data selecionada na visão de dimensionamento.";
+  : "Data selecionada na visão de Reservas.";
 };
 function handleNavigation(event){const target=event.target.closest("[data-view]");if(target){event.preventDefault();navigate(target.dataset.view);}}
 function closeMenu(){document.getElementById("sidebar")?.classList.remove("open");document.getElementById("mobileOverlay")?.classList.remove("show");}
