@@ -1,5 +1,6 @@
 import { auth, db } from "./firebase.js";
 import { renderReservationsPage } from "./reservations.js?v=20261208-monthly5";
+import { aggregatePayroll, buildDailyServiceShares, buildPayrollClosure, calculateHourlyAmount, getHourlyRateForDate } from "./payroll.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
 const GOOGLE_CALENDAR_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
@@ -26,6 +27,7 @@ let dailyPaymentsUnsubscribe=null;
 let timeClockAdminKnownIds=null;
 let timeClockAdminRows=[];
 let dailyPaymentRows=new Map();
+let serviceDayWorkers=[];
 
 function escapeHtml(value=""){
   return String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
@@ -404,8 +406,14 @@ async function loadInitialClock(employeeId){
  return {ok:false,inconclusive:true};
 }
 function clockDuration(start,end){
- const a=start?.toMillis?.(),b=end?.toMillis?.();if(!a||!b||b<a)return "—";
- const mins=Math.floor((b-a)/60000);return Math.floor(mins/60)+"h "+String(mins%60).padStart(2,"0")+"min";
+ const mins=clockDurationMinutes(start,end);return mins===null?"—":clockFormatMinutes(mins);
+}
+function clockDurationMinutes(start,end){
+ const a=start?.toMillis?.(),b=end?.toMillis?.();if(a===undefined||b===undefined||b<a)return null;
+ return Math.floor((b-a)/60000);
+}
+function clockFormatMinutes(mins){
+ return Math.floor(mins/60)+"h "+String(mins%60).padStart(2,"0")+"min";
 }
 const CITTA_GPS={latitude:-22.5521749,longitude:-47.436919,radiusMeters:100,maxAccuracyMeters:50};
 function distanceBetweenMeters(lat1,lon1,lat2,lon2){
@@ -1105,12 +1113,13 @@ async function respondToShift(shiftId,response,user,employeeId){
  buttons.forEach(button=>button.disabled=true);
  try{
   const shiftRef=doc(db,"shifts",shiftId);
-  await updateDoc(shiftRef,{responseStatus:response,responseAt:serverTimestamp(),updatedAt:serverTimestamp()});
+  // Employee rules intentionally allow only these two response fields to change.
+  await updateDoc(shiftRef,{responseStatus:response,responseAt:serverTimestamp()});
   await loadEmployeeAgenda(user,employeeId);
  }catch(error){
   console.error("Erro ao responder convocação:",error);
   window.alert(error.code==="permission-denied"
-   ?"Acesso negado pelo Firestore (permission-denied). Confira se as regras atualizadas foram publicadas."
+   ?"O Firestore não autorizou salvar sua resposta. Atualize a página e tente novamente; se persistir, avise o RH."
    :"Falha ao salvar resposta ("+(error.code||"sem código")+"): "+(error.message||"erro desconhecido"));
   buttons.forEach(button=>button.disabled=false);
  }
@@ -1235,6 +1244,8 @@ function renderTimeClockAdmin(){
  if(stats)stats.textContent=groups.length+" colaborador(es) no dia • "+entryCount+" marcação(ões) • "+openCount+" em andamento";
  target.innerHTML=groups.length?groups.map(group=>{
   const times=group.entries.sort((a,b)=>(a.entryAt?.toMillis?.()||0)-(b.entryAt?.toMillis?.()||0)).map(entry=>"Entrada "+clockTimeLabel(entry.entryAt)+" • Saída "+(entry.exitAt?clockTimeLabel(entry.exitAt):"em aberto")).join(" · ");
+  const completedMinutes=group.entries.reduce((sum,entry)=>sum+(entry.exitAt?clockDurationMinutes(entry.entryAt,entry.exitAt)||0:0),0),openEntries=group.entries.filter(entry=>!entry.exitAt).length;
+  const totalHours='<small class="clock-day-total">Horas encerradas: '+clockFormatMinutes(completedMinutes)+(openEntries?' • '+openEntries+' registro(s) em andamento, ainda não somado(s)':'')+'</small>';
   const payment=dailyPaymentRows.get(clockDayPaymentId(day,group.employeeId)),paid=payment?.status==="paid";
   const entryDetails=group.entries.map(entry=>{
    const note=entry.entryAdjustmentReason||entry.adjustmentReason||"";
@@ -1243,7 +1254,7 @@ function renderTimeClockAdmin(){
    const close=entry.exitAt?"":'<button class="btn btn-outline" type="button" data-close-clock="'+escapeHtml(entry.id)+'">Encerrar registro</button>';
    return '<div class="clock-entry-detail"><small>Entrada '+clockTimeLabel(entry.entryAt)+' • Saída '+(entry.exitAt?clockTimeLabel(entry.exitAt):"em aberto")+(label?' • '+label:'')+(note?' • Motivo: '+escapeHtml(note):'')+'</small>'+adjust+close+'</div>';
   }).join("");
-  return '<article class="clock-day-row"><div class="clock-day-person"><b>'+escapeHtml(group.name)+'</b>'+entryDetails+'</div><label class="clock-payment-check"><input type="checkbox" data-day-payment="'+escapeHtml(day)+'" data-payment-employee="'+escapeHtml(group.employeeId)+'" data-payment-name="'+escapeHtml(group.name)+'" '+(paid?"checked":"")+'><span>'+(paid?"Pago":"A pagar")+'</span></label></article>';
+  return '<article class="clock-day-row"><div class="clock-day-person"><b>'+escapeHtml(group.name)+'</b>'+totalHours+entryDetails+'</div><label class="clock-payment-check"><input type="checkbox" data-day-payment="'+escapeHtml(day)+'" data-payment-employee="'+escapeHtml(group.employeeId)+'" data-payment-name="'+escapeHtml(group.name)+'" '+(paid?"checked":"")+'><span>'+(paid?"Pago":"A pagar")+'</span></label></article>';
  }).join(""):'<p class="muted">Nenhuma marcação neste dia.</p>';
  target.querySelectorAll("[data-close-clock]").forEach(button=>button.addEventListener("click",async()=>{
   const reason=prompt("Informe o motivo para encerrar este registro aberto:");
@@ -1361,37 +1372,45 @@ function loadDailyPayments(){
 }
 function payrollTemplate(){
  return `<div class="welcome-row"><div><div class="eyebrow">FECHAMENTO DA EQUIPE</div><h1>Ponto e pagamentos</h1><p class="muted">Registre a taxa de serviço de cada noite e faça o rateio entre quem trabalhou.</p></div><span class="demo-tag">RATEIO IGUALITÁRIO</span></div>
- <div class="panel"><div class="panel-heading"><div><div class="eyebrow">RESUMO MENSAL</div><h2>Prévia do fechamento por freelancer</h2></div><button class="btn btn-dark" id="reloadMonthlySummary" type="button">Atualizar</button></div><div class="goal-fields"><label>Competência<input id="payrollMonth" type="month"></label></div><div id="monthlyPayrollSummary"><p class="muted">Carregando resumo mensal...</p></div><p class="muted">Prévia calculada com lançamentos aprovados de horas (manuais ou importados do ponto) e rateios de taxa de serviço. Ainda não representa confirmação de pagamento.</p></div>
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">RESUMO MENSAL</div><h2>Prévia do fechamento por freelancer</h2></div><div><button class="btn btn-outline" id="reloadMonthlySummary" type="button">Atualizar</button> <button class="btn btn-dark" id="closePayrollMonth" type="button">Fechar competência</button></div></div><div class="goal-fields"><label>Competência<input id="payrollMonth" type="month"></label></div><div id="monthlyPayrollSummary"><p class="muted">Carregando resumo mensal...</p></div><p class="muted">A prévia considera horas aprovadas e rateios diários. Fechar a competência grava um snapshot histórico; pagamentos e lançamentos aprovados não são alterados.</p><p class="form-error" id="payrollCloseMessage" role="status"></p></div>
  <div class="panel"><div class="eyebrow">TAXA DE SERVIÇO • 10%</div><h2>Fechamento da noite</h2>
  <form id="serviceForm" class="goal-form"><div class="goal-fields service-fields">
  <label>Data da noite<input id="serviceDate" type="date" required></label>
  <label>Total captado em 10% (R$)<input id="serviceAmount" type="number" min="0.01" step="0.01" placeholder="0,00" required></label>
- </div><div class="service-team-heading"><b>Quem trabalhou nesta noite?</b><span id="serviceSelectedCount">0 selecionados</span></div>
- <div id="serviceTeamButtons" class="employee-choice-buttons"><p class="muted">Carregando equipe ativa...</p></div>
- <div class="service-preview" id="servicePreview"><p class="muted">Informe o valor e selecione os freelancers para visualizar o rateio.</p></div>
- <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit">Salvar fechamento da noite</button></form></div>
+ </div><div class="service-team-heading"><b>Freelancers que trabalharam nesta data</b><span id="serviceSelectedCount">Carregando...</span></div>
+ <div id="serviceTeamButtons" class="employee-choice-buttons"><p class="muted">Carregando registros de trabalho...</p></div>
+ <div class="service-preview" id="servicePreview"><p class="muted">Informe o valor e confirme os registros de trabalho desta data para visualizar o rateio.</p></div>
+ <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit" disabled>Salvar fechamento da noite</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">REGISTROS ANTERIORES</div><h2>Histórico de taxa de serviço</h2></div><button class="btn btn-dark" id="reloadServiceHistory" type="button">Atualizar</button></div><div id="serviceHistory"><p class="muted">Carregando histórico...</p></div></div>
- <div class="panel"><div class="eyebrow">VALOR DA HORA</div><h2>Configurar remuneração por freelancer</h2><p class="muted">Defina o valor combinado por hora. O sistema guardará uma cópia desse valor em cada lançamento, para não alterar pagamentos antigos.</p><div id="payrollRates"><p class="muted">Carregando equipe...</p></div></div>
+ <div class="panel"><div class="eyebrow">VALOR DA HORA</div><h2>Configurar remuneração por freelancer</h2><p class="muted">Cada valor tem uma data de início. Lançamentos novos usam a tarifa vigente no dia trabalhado; valores já lançados ou aprovados permanecem como snapshot.</p><div id="payrollRates"><p class="muted">Carregando equipe...</p></div></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO DO DIA</div><h2>Ponto do dia</h2></div><div><button class="btn btn-outline" id="enableClockNotifications" type="button">Ativar aviso no navegador</button> <button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button> <button class="btn btn-dark" id="importClockEntries" type="button">Importar pontos fechados</button></div></div><p class="muted">Confira quem trabalhou em cada dia. As marcações aparecem automaticamente; marque a diária como paga após o pagamento.</p><div class="clock-day-toolbar"><label>Dia<input id="clockDayFilter" type="date"></label><span id="clockDayStats" class="clock-day-stats">Carregando marcações...</span><small id="clockNotificationStatus" class="muted">Avisos nesta tela já estão ativos.</small></div><div id="clockAdminNotice" class="clock-admin-notice" role="status" aria-live="assertive" hidden></div><form id="manualClockEntryForm" class="clock-adjust-form"><div class="eyebrow">ENTRADA ESQUECIDA</div><h3>Registrar entrada manualmente</h3><div class="clock-adjust-fields"><label>Colaborador<select id="forgotEntryEmployee" required><option value="">Carregando colaboradores...</option></select></label><label>Data<input id="forgotEntryDate" type="date" required></label><label>Hora real de entrada<input id="forgotEntryTime" type="time" required></label></div><label>Motivo (opcional)<input id="forgotEntryReason" maxlength="300" placeholder="Ex.: esqueceu de registrar no celular"></label><p class="form-error" id="manualClockEntryError" role="status"></p><button class="btn btn-dark" id="saveForgottenEntry" type="submit">Registrar entrada</button></form><form id="adjustClockEntryForm" class="clock-adjust-form" hidden><div class="eyebrow">CORRIGIR MARCAÇÃO</div><h3>Ajustar horário de entrada</h3><input id="adjustClockEntryId" type="hidden"><div class="clock-adjust-fields"><label>Data<input id="adjustClockDate" type="date" required></label><label>Hora real de entrada<input id="adjustClockTime" type="time" required></label></div><label>Motivo (opcional)<input id="adjustClockReason" maxlength="300" placeholder="Informe o motivo, se desejar"></label><p class="form-error" id="adjustClockEntryError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClock" type="submit">Salvar ajuste</button><button class="btn btn-outline" id="cancelAdjustedClock" type="button">Cancelar</button></div></form><p class="form-error" id="dailyPaymentMessage" role="status"></p><p class="form-error" id="clockImportMessage" role="status"></p><div id="timeClockAdminList"><p class="muted">Carregando marcações...</p></div></div>\n <div class="panel"><div class="eyebrow">LANÇAMENTO MANUAL DE PONTO</div><h2>Registrar horas trabalhadas</h2><form id="hoursForm" class="goal-form"><div class="goal-fields">
  <label>Data do turno<input id="hoursDate" type="date" required></label><label>Freelancer<select id="hoursWorker" required><option value="">Selecione</option></select></label><label>Hora de entrada<input id="hoursStart" type="time" required></label><label>Hora de saída<input id="hoursEnd" type="time" required></label>
  </div><div id="hoursPreview" class="service-preview"><p class="muted">Selecione o freelancer e informe as horas para calcular.</p></div><p class="form-error" id="hoursError" role="alert"></p><button class="btn btn-dark" id="saveHoursBtn" type="submit">Salvar lançamento de horas</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">APURAÇÃO MANUAL</div><h2>Horas e valores registrados</h2></div><button class="btn btn-dark" id="reloadHoursHistory" type="button">Atualizar</button></div><div id="hoursHistory"><p class="muted">Carregando lançamentos...</p></div></div>
  <div class="panel payroll-next"><div class="eyebrow">CONFERÊNCIA DO RH</div><h2>Importação protegida</h2><p class="muted">Somente registros com entrada e saída são importados. O sistema calcula as horas usando os horários do servidor, aplica o valor/hora cadastrado no momento da importação e aguarda sua aprovação antes de incluir no resumo mensal. Registros manuais anteriores são preservados.</p></div>`;
 }
-function selectedServiceWorkers(){return [...document.querySelectorAll(".service-worker.selected")].map(b=>({uid:b.dataset.uid,name:b.dataset.name}));}
+function selectedServiceWorkers(){return serviceDayWorkers;}
 function updateServicePreview(){
  const amount=Number(document.getElementById("serviceAmount")?.value)||0,workers=selectedServiceWorkers(),preview=document.getElementById("servicePreview"),count=document.getElementById("serviceSelectedCount");
  if(!preview)return;if(count)count.textContent=workers.length+` selecionado${workers.length===1?"":"s"}`;
- if(!amount||!workers.length){preview.innerHTML='<p class="muted">Informe o valor e selecione os freelancers para visualizar o rateio.</p>';return;}
- const share=amount/workers.length;
- preview.innerHTML=`<div class="service-total"><span>Total captado</span><b>${money(amount)}</b></div><div class="service-total"><span>${workers.length} participantes • parcela igual para cada um</span><b>${money(share)}</b></div><div class="service-shares">${workers.map(w=>`<div><span>${escapeHtml(w.name)}</span><b>${money(share)}</b></div>`).join("")}</div>`;
+ if(!amount||!workers.length){preview.innerHTML='<p class="muted">Informe o valor e confirme os registros de trabalho desta data para visualizar o rateio.</p>';return;}
+ const shares=buildDailyServiceShares(amount,workers),share=shares.reduce((sum,item)=>sum+item.amount,0)/shares.length;
+ preview.innerHTML=`<div class="service-total"><span>Total captado em taxa de serviço</span><b>${money(amount)}</b></div><div class="service-total"><span>${workers.length} pessoas com trabalho registrado • rateio igualitário</span><b>${money(share)}</b></div><div class="service-shares">${shares.map(w=>`<div><span>${escapeHtml(w.name)}</span><b>${money(w.amount)}</b></div>`).join("")}</div>`;
 }
-async function loadServiceTeam(){
- const target=document.getElementById("serviceTeamButtons");if(!target)return;
- try{const snap=await getDocs(collection(db,"employees"));serviceTeam=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(p=>p.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
- target.innerHTML=serviceTeam.length?serviceTeam.map(p=>`<button type="button" class="employee-choice service-worker" data-uid="${escapeHtml(p.uid)}" data-name="${escapeHtml(p.fullName||"Freelancer")}">${escapeHtml(p.fullName||"Freelancer")}</button>`).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';
- target.addEventListener("click",event=>{const btn=event.target.closest(".service-worker");if(!btn)return;btn.classList.toggle("selected");updateServicePreview();});
- }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar a equipe ativa.</p>';}
+async function loadServiceTeamForDate(){
+ const target=document.getElementById("serviceTeamButtons"),date=document.getElementById("serviceDate")?.value;if(!target||!date)return;
+ target.innerHTML='<p class="muted">Consultando registros de trabalho...</p>';serviceDayWorkers=[];
+ try{
+  const [clockSnap,payrollSnap,existingSnap]=await Promise.all([getDocs(collection(db,"time_entries")),getDocs(collection(db,"payroll_entries")),getDocs(query(collection(db,"service_nights"),where("date","==",date)))]);
+  const workers=new Map();
+  clockSnap.docs.forEach(d=>{const x=d.data();if(x.entryAt&&x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId)workers.set(x.employeeId,{uid:x.employeeId,name:x.employeeName||"Freelancer"});});
+  payrollSnap.docs.forEach(d=>{const x=d.data();if(x.date===date&&["approved","paid"].includes(x.status)&&x.uid)workers.set(x.uid,{uid:x.uid,name:x.employeeName||"Freelancer"});});
+  serviceDayWorkers=[...workers.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
+  const alreadyClosed=!existingSnap.empty;
+  target.innerHTML=serviceDayWorkers.length?serviceDayWorkers.map(p=>`<span class="employee-choice selected" aria-label="Incluído no rateio">${escapeHtml(p.name)}</span>`).join(""):'<p class="muted">Nenhum freelancer com ponto fechado ou horas aprovadas nesta data.</p>';
+  const button=document.getElementById("saveServiceBtn");if(button){button.disabled=alreadyClosed||!serviceDayWorkers.length;button.textContent=alreadyClosed?"Taxa desta data já fechada":"Salvar fechamento da noite";}
+  updateServicePreview();
+ }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível consultar quem trabalhou nesta data.</p>';serviceDayWorkers=[];updateServicePreview();}
 }
 async function saveServiceNight(event){
  event.preventDefault();const button=document.getElementById("saveServiceBtn"),error=document.getElementById("serviceError"),date=document.getElementById("serviceDate").value,amount=Number(document.getElementById("serviceAmount").value),workers=selectedServiceWorkers();
@@ -1399,12 +1418,14 @@ async function saveServiceNight(event){
  if(!confirm("Salvar o fechamento desta noite? Depois de salvo, ele ficará registrado no histórico."))return;
  button.disabled=true;button.textContent="Salvando...";
  try{
-  const share=Number((amount/workers.length).toFixed(2)),shares=workers.map((w,i)=>({...w,amount:i===workers.length-1?Number((amount-share*(workers.length-1)).toFixed(2)):share}));
-  const ref=doc(collection(db,"service_nights"));
-  await setDoc(ref,{date,totalAmount:Number(amount.toFixed(2)),distributionMethod:"equal",participantCount:workers.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
-  document.getElementById("serviceForm").reset();document.querySelectorAll(".service-worker").forEach(b=>b.classList.remove("selected"));updateServicePreview();await loadServiceHistory();
+  if((await getDoc(doc(db,"payroll_closures",date.slice(0,7)))).exists())throw new Error("Esta competência já foi fechada. O snapshot histórico foi preservado.");
+  const shares=buildDailyServiceShares(amount,workers),old=await getDocs(query(collection(db,"service_nights"),where("date","==",date)));
+  if(!old.empty)throw new Error("O fechamento da taxa de serviço desta data já existe e foi preservado.");
+  const ref=doc(db,"service_nights",date),payload={date,totalAmount:Number(shares.reduce((sum,item)=>sum+item.amount,0).toFixed(2)),distributionMethod:"equal",participantCount:workers.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
+  await runTransaction(db,async transaction=>{const prior=await transaction.get(ref);if(prior.exists())throw new Error("O fechamento desta data já existe e foi preservado.");transaction.set(ref,payload);});
+  document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";updateServicePreview();await Promise.all([loadServiceTeamForDate(),loadServiceHistory()]);
  }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
- finally{button.disabled=false;button.textContent="Salvar fechamento da noite";}
+ finally{button.disabled=false;button.textContent="Salvar fechamento da noite";await loadServiceTeamForDate();}
 }
 async function loadServiceHistory(){
  const target=document.getElementById("serviceHistory");if(!target)return;
@@ -1417,16 +1438,17 @@ async function loadPayrollRates(){
  try{
   const snap=await getDocs(collection(db,"employees"));
   serviceTeam=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(p=>p.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
-  target.innerHTML=serviceTeam.length?serviceTeam.map(p=>`<div class="payroll-rate-row"><b>${escapeHtml(p.fullName||"Freelancer")}</b><label>Valor por hora (R$)<input class="payroll-rate-input" type="number" min="0" step="0.01" data-uid="${escapeHtml(p.uid)}" value="${Number(p.hourlyRate)||""}" placeholder="Definir valor"></label><button class="btn btn-dark save-rate-btn" type="button" data-uid="${escapeHtml(p.uid)}">Salvar</button></div>`).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';
+  target.innerHTML=serviceTeam.length?serviceTeam.map(p=>{const history=Array.isArray(p.hourlyRateHistory)?p.hourlyRateHistory:[],latest=[...history].sort((a,b)=>b.effectiveFrom.localeCompare(a.effectiveFrom))[0];return `<div class="payroll-rate-row"><b>${escapeHtml(p.fullName||"Freelancer")}</b><label>Valor por hora (R$)<input class="payroll-rate-input" type="number" min="0" step="0.01" data-uid="${escapeHtml(p.uid)}" value="${Number(p.hourlyRate)||""}" placeholder="Definir valor"></label><label>Válido a partir de<input class="payroll-rate-date" type="date" data-uid="${escapeHtml(p.uid)}" value="${escapeHtml(latest?.effectiveFrom||p.hourlyRateEffectiveFrom||"")}" required></label><button class="btn btn-dark save-rate-btn" type="button" data-uid="${escapeHtml(p.uid)}">Salvar</button><small class="muted">Histórico: ${history.length?history.sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom)).map(x=>`${dateLabel(x.effectiveFrom)} ${money(x.hourlyRate)}`).join(" • "):"sem datas anteriores registradas"}</small></div>`;}).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';
   select.innerHTML='<option value="">Selecione</option>'+serviceTeam.map(p=>`<option value="${escapeHtml(p.uid)}">${escapeHtml(p.fullName||"Freelancer")}</option>`).join("");
   target.querySelectorAll(".save-rate-btn").forEach(btn=>btn.addEventListener("click",()=>saveHourlyRate(btn.dataset.uid,btn)));
  }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar os valores por hora.</p>';}
 }
 async function saveHourlyRate(uid,button){
- const input=[...document.querySelectorAll(".payroll-rate-input")].find(el=>el.dataset.uid===uid),rate=Number(input?.value);
+ const input=[...document.querySelectorAll(".payroll-rate-input")].find(el=>el.dataset.uid===uid),dateInput=[...document.querySelectorAll(".payroll-rate-date")].find(el=>el.dataset.uid===uid),rate=Number(input?.value),effectiveFrom=dateInput?.value;
  if(!input||!Number.isFinite(rate)||rate<=0){alert("Informe um valor por hora maior que zero.");return;}
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom||"")){alert("Informe a data em que este valor-hora começa a valer.");return;}
  button.disabled=true;button.textContent="Salvando...";
- try{await updateDoc(doc(db,"employees",uid),{hourlyRate:Number(rate.toFixed(2)),updatedAt:serverTimestamp()});const person=serviceTeam.find(p=>p.uid===uid);if(person)person.hourlyRate=Number(rate.toFixed(2));updateHoursPreview();button.textContent="Salvo";}
+ try{const person=serviceTeam.find(p=>p.uid===uid),history=Array.isArray(person?.hourlyRateHistory)?[...person.hourlyRateHistory]:[];if(person?.hourlyRateEffectiveFrom&&Number(person.hourlyRate)>0&&!history.some(item=>item.effectiveFrom===person.hourlyRateEffectiveFrom))history.push({effectiveFrom:person.hourlyRateEffectiveFrom,hourlyRate:Number(person.hourlyRate)});const next=history.filter(item=>item.effectiveFrom!==effectiveFrom).concat([{effectiveFrom,hourlyRate:Number(rate.toFixed(2))}]).sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom));await updateDoc(doc(db,"employees",uid),{hourlyRate:Number(rate.toFixed(2)),hourlyRateEffectiveFrom:effectiveFrom,hourlyRateHistory:next,updatedAt:serverTimestamp()});if(person){person.hourlyRate=Number(rate.toFixed(2));person.hourlyRateEffectiveFrom=effectiveFrom;person.hourlyRateHistory=next;}await loadPayrollRates();updateHoursPreview();button.textContent="Salvo";}
  catch(error){console.error(error);alert("Não foi possível salvar o valor. Confira as regras do Firestore.");button.textContent="Tentar novamente";}
  finally{button.disabled=false;}
 }
@@ -1438,23 +1460,27 @@ function getHoursDuration(){
  return minutes/60;
 }
 function updateHoursPreview(){
- const uid=document.getElementById("hoursWorker")?.value,hours=getHoursDuration(),person=serviceTeam.find(p=>p.uid===uid),target=document.getElementById("hoursPreview");
+ const uid=document.getElementById("hoursWorker")?.value,hours=getHoursDuration(),date=document.getElementById("hoursDate")?.value,person=serviceTeam.find(p=>p.uid===uid),target=document.getElementById("hoursPreview");
  if(!target)return;
  if(!person||hours<=0){target.innerHTML='<p class="muted">Selecione o freelancer e informe os horários de entrada e saída.</p>';return;}
- const rate=Number(person.hourlyRate)||0;
+ const rate=getHourlyRateForDate(person,date)||0;
  const duration=hours.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
- target.innerHTML=rate>0?`<div class="service-total"><span>${escapeHtml(person.fullName)} • ${document.getElementById("hoursStart").value} às ${document.getElementById("hoursEnd").value} (${duration} horas)</span><b>${money(hours*rate)}</b></div>`:'<p class="form-error">Cadastre primeiro o valor por hora deste freelancer.</p>';
+ const previewHours=Number(hours.toFixed(2));
+ target.innerHTML=rate>0?`<div class="service-total"><span>${escapeHtml(person.fullName)} • ${document.getElementById("hoursStart").value} às ${document.getElementById("hoursEnd").value} (${duration} horas) • ${money(rate)}/h em ${dateLabel(date)}</span><b>${money(calculateHourlyAmount(previewHours,rate))}</b></div>`:'<p class="form-error">Não há valor-hora com vigência nessa data. Cadastre uma tarifa com início igual ou anterior ao dia trabalhado.</p>';
 }
 async function saveHoursEntry(event){
  event.preventDefault();const uid=document.getElementById("hoursWorker").value,hours=getHoursDuration(),date=document.getElementById("hoursDate").value,startTime=document.getElementById("hoursStart").value,endTime=document.getElementById("hoursEnd").value,person=serviceTeam.find(p=>p.uid===uid),error=document.getElementById("hoursError"),button=document.getElementById("saveHoursBtn");
  if(!date||!person||!startTime||!endTime||!hours||hours>16){error.textContent="Informe a data, o freelancer e horários válidos. O turno deve ter duração máxima de 16 horas.";return;}
- const rate=Number(person.hourlyRate)||0;if(rate<=0){error.textContent="Cadastre o valor por hora deste freelancer antes de lançar as horas.";return;}
+ const rate=getHourlyRateForDate(person,date);if(!rate){error.textContent="Cadastre o valor-hora com vigência igual ou anterior à data do turno.";return;}
  if(!confirm("Salvar este lançamento de horas?"))return;
  button.disabled=true;button.textContent="Salvando...";
  try{
+  if((await getDoc(doc(db,"payroll_closures",date.slice(0,7)))).exists())throw new Error("Esta competência já foi fechada. O lançamento não pode ser incluído no snapshot histórico.");
   const currentEmployee=await getDoc(doc(db,"employees",uid));
   if(!currentEmployee.exists()||currentEmployee.data().status!=="active")throw new Error("Este colaborador não está ativo. Atualize a tela e selecione alguém da equipe ativa.");
-  await setDoc(doc(collection(db,"payroll_entries")),{date,uid,employeeName:person.fullName||"Freelancer",startTime,endTime,hours:Number(hours.toFixed(2)),hourlyRate:Number(rate.toFixed(2)),totalAmount:Number((hours*rate).toFixed(2)),pixKey:person.pixKey||"",status:"approved",source:"manual",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
+  const currentRate=getHourlyRateForDate(currentEmployee.data(),date);if(!currentRate)throw new Error("Não há valor-hora vigente nessa data no cadastro atual. Atualize as tarifas e tente novamente.");
+  const workedHours=Number(hours.toFixed(2));
+  await setDoc(doc(collection(db,"payroll_entries")),{date,uid,employeeName:person.fullName||"Freelancer",startTime,endTime,hours:workedHours,hourlyRate:Number(currentRate.toFixed(2)),totalAmount:calculateHourlyAmount(workedHours,currentRate),pixKey:person.pixKey||"",status:"approved",source:"manual",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
   document.getElementById("hoursForm").reset();updateHoursPreview();await loadHoursHistory();
  }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
  finally{button.disabled=false;button.textContent="Salvar lançamento de horas";}
@@ -1462,8 +1488,8 @@ async function saveHoursEntry(event){
 async function approveImportedHours(entryId,button){
  if(!confirm("Aprovar este lançamento para entrar no resumo de pagamentos?"))return;
  button.disabled=true;button.textContent="Aprovando...";
- try{await updateDoc(doc(db,"payroll_entries",entryId),{status:"approved",approvedAt:serverTimestamp(),approvedBy:auth.currentUser.uid});await loadHoursHistory();await loadMonthlyPayrollSummary();}
- catch(error){console.error(error);alert("Não foi possível aprovar. Verifique as permissões do Firestore.");button.disabled=false;button.textContent="Aprovar lançamento";}
+ try{const entrySnap=await getDoc(doc(db,"payroll_entries",entryId)),entry=entrySnap.data()||{};if((await getDoc(doc(db,"payroll_closures",(entry.date||"").slice(0,7)))).exists())throw new Error("Esta competência já foi fechada. O snapshot histórico foi preservado.");await updateDoc(doc(db,"payroll_entries",entryId),{status:"approved",approvedAt:serverTimestamp(),approvedBy:auth.currentUser.uid});await loadHoursHistory();await loadMonthlyPayrollSummary();}
+ catch(error){console.error(error);alert(error.message||"Não foi possível aprovar. Verifique as permissões do Firestore.");button.disabled=false;button.textContent="Aprovar lançamento";}
 }
 function clockDateParts(value){
  const date=value?.toDate?value.toDate():value instanceof Date?value:new Date(value);
@@ -1484,18 +1510,21 @@ async function importClosedClockEntries(){
   const existing=new Set(payrollSnap.docs.map(d=>d.data().sourceTimeEntryId).filter(Boolean));
   const people=new Map(employeesSnap.docs.map(d=>[d.id,d.data()]));
   const candidates=clockSnap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.entryAt&&x.exitAt&&!existing.has(x.id));
-  let imported=0,missingRate=0,invalid=0;
+  let imported=0,missingRate=0,invalid=0,closedPeriod=0;const closureChecks=new Map();
   for(const entry of candidates){
-   const person=people.get(entry.employeeId),rate=Number(person?.hourlyRate)||0;
+   const person=people.get(entry.employeeId),workDate=clockDateParts(entry.entryAt),rate=getHourlyRateForDate(person,workDate);
    const start=entry.entryAt?.toMillis?.(),end=entry.exitAt?.toMillis?.();
    if(!start||!end||end<=start){invalid++;continue;}
    const hours=(end-start)/3600000;
    if(hours>16){invalid++;continue;}
-   if(!person||person.status!=="active"||rate<=0){missingRate++;continue;}
-   await setDoc(doc(collection(db,"payroll_entries")),{date:clockDateParts(entry.entryAt),uid:entry.employeeId,employeeName:entry.employeeName||person.fullName||"Freelancer",startTime:clockTimeParts(entry.entryAt),endTime:clockTimeParts(entry.exitAt),hours:Number(hours.toFixed(2)),hourlyRate:Number(rate.toFixed(2)),totalAmount:Number((hours*rate).toFixed(2)),pixKey:person.pixKey||"",source:"time_clock",sourceTimeEntryId:entry.id,status:"pending_review",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
+   const month=workDate.slice(0,7);if(!closureChecks.has(month))closureChecks.set(month,getDoc(doc(db,"payroll_closures",month)).then(snap=>snap.exists()));
+   if(await closureChecks.get(month)){closedPeriod++;continue;}
+   if(!person||person.status!=="active"||!rate){missingRate++;continue;}
+   const workedHours=Number(hours.toFixed(2));
+   await setDoc(doc(collection(db,"payroll_entries")),{date:workDate,uid:entry.employeeId,employeeName:entry.employeeName||person.fullName||"Freelancer",startTime:clockTimeParts(entry.entryAt),endTime:clockTimeParts(entry.exitAt),hours:workedHours,hourlyRate:Number(rate.toFixed(2)),totalAmount:calculateHourlyAmount(workedHours,rate),pixKey:person.pixKey||"",source:"time_clock",sourceTimeEntryId:entry.id,status:"pending_review",createdAt:serverTimestamp(),createdBy:auth.currentUser.uid});
    existing.add(entry.id);imported++;
   }
-  message.textContent=imported+" registro(s) importado(s) para conferência. "+missingRate+" sem valor/hora cadastrado; "+invalid+" inválido(s) ou acima de 16 horas.";
+  message.textContent=imported+" registro(s) importado(s) para conferência. "+missingRate+" sem valor-hora vigente; "+closedPeriod+" em competência fechada; "+invalid+" inválido(s) ou acima de 16 horas.";
   await Promise.all([loadHoursHistory(),loadMonthlyPayrollSummary()]);
  }catch(error){console.error(error);message.textContent="Não foi possível importar os pontos. Confira as permissões do Firestore e tente novamente.";}
  finally{button.disabled=false;button.textContent="Importar pontos fechados";}
@@ -1513,20 +1542,42 @@ async function loadMonthlyPayrollSummary(){
  const month=monthInput.value;
   if(!/^\d{4}-\d{2}$/.test(month)){target.innerHTML='<p class="muted">Selecione uma competência para visualizar o resumo.</p>';return;}
  target.innerHTML='<p class="muted">Calculando fechamento...</p>';
+ const closeButton=document.getElementById("closePayrollMonth"),closeMessage=document.getElementById("payrollCloseMessage");if(closeButton){closeButton.disabled=false;closeButton.textContent="Fechar competência";}if(closeMessage)closeMessage.textContent="";
  try{
-  const [hoursSnap,serviceSnap]=await Promise.all([getDocs(collection(db,"payroll_entries")),getDocs(collection(db,"service_nights"))]);
-  const totals=new Map();
-  const getRow=(uid,name)=>{if(!totals.has(uid))totals.set(uid,{uid,name,hours:0,hourAmount:0,serviceAmount:0,entries:0,nights:0});return totals.get(uid);};
-  hoursSnap.docs.forEach(d=>{const x=d.data();if(x.status==="pending_review"||x.status==="rejected"||!(x.date||"").startsWith(month))return;const row=getRow(x.uid,x.employeeName||"Freelancer");row.hours+=Number(x.hours)||0;row.hourAmount+=Number(x.totalAmount)||0;row.entries++;});
-  serviceSnap.docs.forEach(d=>{const n=d.data();if(!(n.date||"").startsWith(month))return;(n.participants||[]).forEach(p=>{const row=getRow(p.uid,p.name||"Freelancer");row.serviceAmount+=Number(p.amount)||0;row.nights++;});});
-  const rows=[...totals.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
+  const [hoursSnap,serviceSnap,closureSnap]=await Promise.all([getDocs(collection(db,"payroll_entries")),getDocs(collection(db,"service_nights")),getDoc(doc(db,"payroll_closures",month))]);
+  const hours=hoursSnap.docs.map(d=>({id:d.id,...d.data()})),nights=serviceSnap.docs.map(d=>({id:d.id,...d.data()}));
+  const rows=closureSnap.exists()?(closureSnap.data().rows||[]):aggregatePayroll(month,hours,nights);
+  if(closureSnap.exists()&&closeButton){closeButton.disabled=true;closeButton.textContent="Competência fechada";}
   if(!rows.length){target.innerHTML='<p class="muted">Nenhum lançamento de horas ou rateio de taxa de serviço nesta competência.</p>';return;}
-  const totalHours=rows.reduce((s,x)=>s+x.hours,0),totalHourly=rows.reduce((s,x)=>s+x.hourAmount,0),totalService=rows.reduce((s,x)=>s+x.serviceAmount,0);
+  const totalHours=closureSnap.exists()?Number(closureSnap.data().totals?.hours)||0:rows.reduce((s,x)=>s+x.hours,0),totalHourly=closureSnap.exists()?Number(closureSnap.data().totals?.hourlyAmount)||0:rows.reduce((s,x)=>s+x.hourAmount,0),totalService=closureSnap.exists()?Number(closureSnap.data().totals?.serviceAmount)||0:rows.reduce((s,x)=>s+x.serviceAmount,0);
+  if(closeMessage&&closureSnap.exists())closeMessage.textContent="Competência fechada em "+(closureSnap.data().closedAt?.toDate?closureSnap.data().closedAt.toDate().toLocaleDateString("pt-BR"):"data registrada")+". Este snapshot histórico não muda com edições posteriores.";
   target.innerHTML=`<div class="recruitment-summary"><div class="summary-card"><span>Horas registradas</span><b>${totalHours.toLocaleString("pt-BR",{maximumFractionDigits:2})} h</b></div><div class="summary-card"><span>Remuneração por hora</span><b>${money(totalHourly)}</b></div><div class="summary-card"><span>Taxa de serviço rateada</span><b>${money(totalService)}</b></div><div class="summary-card"><span>Total previsto</span><b>${money(totalHourly+totalService)}</b></div></div><div class="candidate-grid">${rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${escapeHtml(x.name)}</b><small>${x.hours.toLocaleString("pt-BR",{maximumFractionDigits:2})} horas • ${x.entries} lançamento(s) • ${x.nights} rateio(s)</small></div><strong>${money(x.hourAmount+x.serviceAmount)}</strong></div><div class="service-shares"><div><span>Horas trabalhadas</span><b>${money(x.hourAmount)}</b></div><div><span>Taxa de serviço</span><b>${money(x.serviceAmount)}</b></div></div></article>`).join("")}</div>`;
  }catch(error){console.error("Erro no resumo mensal:",error);target.innerHTML='<p class="form-error">Não foi possível calcular o resumo mensal. Confira as permissões do Firestore.</p>';}
 }
+async function closePayrollMonth(){
+ const month=document.getElementById("payrollMonth")?.value,message=document.getElementById("payrollCloseMessage"),button=document.getElementById("closePayrollMonth");
+ if(!/^\d{4}-\d{2}$/.test(month||"")){if(message)message.textContent="Selecione uma competência válida.";return;}
+ if(!confirm(`Fechar a competência ${month}? O RH gravará um snapshot e não editará os lançamentos aprovados nem os pagamentos registrados.`))return;
+ if(button){button.disabled=true;button.textContent="Fechando...";}if(message)message.textContent="";
+ try{
+  const [hoursSnap,serviceSnap,clockSnap]=await Promise.all([getDocs(collection(db,"payroll_entries")),getDocs(collection(db,"service_nights")),getDocs(collection(db,"time_entries"))]);
+  const hours=hoursSnap.docs.map(d=>({id:d.id,...d.data()})),nights=serviceSnap.docs.map(d=>({id:d.id,...d.data()})),rows=aggregatePayroll(month,hours,nights);
+  const importedClockIds=new Set(hours.map(x=>x.sourceTimeEntryId).filter(Boolean));
+  const unimportedClock=clockSnap.docs.filter(d=>{const x=d.data();return x.entryAt&&x.exitAt&&clockDateParts(x.entryAt).startsWith(month)&&!importedClockIds.has(d.id);});
+  if(unimportedClock.length)throw new Error(`Importe ou corrija ${unimportedClock.length} registro(s) de ponto fechado antes do fechamento da competência.`);
+  const pendingCount=hours.filter(x=>x.status==="pending_review"&&(x.date||"").startsWith(month)).length;
+  if(pendingCount)throw new Error(`Aprove ou rejeite ${pendingCount} lançamento(s) pendente(s) antes do fechamento da competência.`);
+  if(!rows.length)throw new Error("Não há lançamentos aprovados ou rateios para fechar nesta competência.");
+  const includedHours=hours.filter(x=>["approved","paid"].includes(x.status)&&(x.date||"").startsWith(month)),includedNights=nights.filter(x=>(x.date||"").startsWith(month));
+  const snapshot=buildPayrollClosure(month,rows,includedHours.map(x=>x.id),includedNights.map(x=>x.id));
+  const ref=doc(db,"payroll_closures",month);
+  await runTransaction(db,async transaction=>{const prior=await transaction.get(ref);if(prior.exists())throw new Error("Esta competência já foi fechada. O snapshot existente foi preservado.");transaction.set(ref,{...snapshot,closedAt:serverTimestamp(),closedBy:auth.currentUser.uid});});
+  if(message)message.textContent="Competência fechada e snapshot histórico gravado.";
+  await loadMonthlyPayrollSummary();
+ }catch(error){console.error("Erro ao fechar competência:",error);if(message)message.textContent=error.message||"Não foi possível fechar a competência.";if(button){button.disabled=false;button.textContent="Fechar competência";}}
+}
 function bindPayroll(){
- const monthInput=document.getElementById("payrollMonth");if(monthInput){monthInput.value=todayKey().slice(0,7);monthInput.addEventListener("change",loadMonthlyPayrollSummary);document.getElementById("reloadMonthlySummary").addEventListener("click",loadMonthlyPayrollSummary);loadMonthlyPayrollSummary();}
+ const monthInput=document.getElementById("payrollMonth");if(monthInput){monthInput.value=todayKey().slice(0,7);monthInput.addEventListener("change",loadMonthlyPayrollSummary);document.getElementById("reloadMonthlySummary").addEventListener("click",loadMonthlyPayrollSummary);document.getElementById("closePayrollMonth").addEventListener("click",closePayrollMonth);loadMonthlyPayrollSummary();}
  document.getElementById("reloadTimeClock").addEventListener("click",loadTimeClockAdmin);
   document.getElementById("importClockEntries").addEventListener("click",importClosedClockEntries);
   document.getElementById("clockDayFilter").value=todayKey();
@@ -1541,15 +1592,18 @@ function bindPayroll(){
   loadClockEntryEmployees();
   loadTimeClockAdmin();
   loadDailyPayments();
-  document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
+ document.getElementById("serviceDate").value=todayKey();
+ document.getElementById("serviceDate").addEventListener("change",loadServiceTeamForDate);
+ document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
  document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
  document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
  document.getElementById("hoursWorker").addEventListener("change",updateHoursPreview);
+ document.getElementById("hoursDate").addEventListener("change",updateHoursPreview);
  document.getElementById("hoursStart").addEventListener("input",updateHoursPreview);
  document.getElementById("hoursEnd").addEventListener("input",updateHoursPreview);
  document.getElementById("hoursForm").addEventListener("submit",saveHoursEntry);
  document.getElementById("reloadHoursHistory").addEventListener("click",loadHoursHistory);
- loadServiceTeam();loadServiceHistory();loadPayrollRates();loadHoursHistory();
+ loadServiceTeamForDate();loadServiceHistory();loadPayrollRates();loadHoursHistory();
 }
 
 function feedbackTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">ESCUTA DA EQUIPE</div><h1>Sugestões e reclamações</h1><p class="muted">Mensagens enviadas pelos colaboradores, visíveis somente à administração.</p></div><button class="btn btn-outline" id="refreshFeedback" type="button">Atualizar</button></div><div class="panel"><div id="feedbackList"><p class="muted">Carregando manifestações...</p></div></div>`;}
