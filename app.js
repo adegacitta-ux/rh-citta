@@ -1,7 +1,7 @@
 import { auth, db } from "./firebase.js";
 import { renderReservationsPage } from "./reservations.js?v=20261210-nomes1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey } from "./payroll.mjs";
-import { clockExitReminderAt, validateClockExit } from "./clock.mjs";
+import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink } from "./whatsapp.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -18,7 +18,7 @@ import {
   collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, orderBy, limit, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-const viewNames={dashboard:"Visão geral",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
+const viewNames={dashboard:"Hoje",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
 const shell=document.querySelector(".app-shell");
 let currentAdmin=false;
 let agendaShiftUnsubscribe=null;
@@ -28,7 +28,7 @@ let timeClockAdminUnsubscribe=null;
 let timeClockAdminKnownIds=null;
 let timeClockAdminRows=[];
 let payScreenRows=[];
-let serviceDayWorkers=[],serviceNightExisting=null,serviceNightLocked=false;
+let serviceDayWorkers=[],serviceNightExisting=null,serviceNightLocked=false,serviceOpenShifts=[],pendingExitFixId=null;
 let employeeClockReminderTimer=null;
 
 function escapeHtml(value=""){
@@ -879,7 +879,7 @@ function renderAdmin(){
       <a class="brand" href="#" data-view="dashboard"><span class="brand-mark">C</span><span><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></span></a>
       <div class="side-label">GESTÃO</div>
       <nav class="main-nav" aria-label="Navegação principal">
-        <button class="nav-item active" data-view="dashboard">◫　Visão geral</button>
+        <button class="nav-item active" data-view="dashboard">◫　Hoje</button>
         <button class="nav-item" data-view="employees">♙　Equipe</button>
         <button class="nav-item" data-view="goals">◎　Metas coletivas</button>
         <button class="nav-item" data-view="availability">▦　Escala</button>
@@ -891,9 +891,8 @@ function renderAdmin(){
       </nav>
       <div class="sidebar-bottom"><div class="side-label">SISTEMA</div><div class="security-note"><span class="lock-dot"></span><span><b>Administrador autenticado</b><small>Acesso autorizado pelo Firebase</small></span></div><button class="text-button" id="logoutBtn">Sair da conta</button><div class="sidebar-foot">RH Città • gestão de pessoas</div></div>
     </aside>
-    <main class="main-area"><header class="topbar"><button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button><div class="breadcrumb">Città <span>/</span> <b id="breadcrumbCurrent">Visão geral</b></div><div class="top-actions"><span class="today" id="todayLabel"></span><div class="avatar">RC</div></div></header><section class="content" id="appContent"></section><footer class="footer">CITTÀ BOTECO DE VINHOS • RH CITTÀ</footer></main><div class="mobile-overlay" id="mobileOverlay"></div>`;
-  document.getElementById("appContent").innerHTML=dashboardTemplate();
-  document.getElementById("refreshDashboard").addEventListener("click",loadDashboard);document.getElementById("exportBackup").addEventListener("click",exportBackup);document.getElementById("saveBackupDrive").addEventListener("click",saveBackupToDrive);loadDashboard();
+    <main class="main-area"><header class="topbar"><button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button><div class="breadcrumb">Città <span>/</span> <b id="breadcrumbCurrent">Hoje</b></div><div class="top-actions"><span class="today" id="todayLabel"></span><div class="avatar">RC</div></div></header><section class="content" id="appContent"></section><footer class="footer">CITTÀ BOTECO DE VINHOS • RH CITTÀ</footer></main><div class="mobile-overlay" id="mobileOverlay"></div>`;
+  bindDashboard();
   setToday();
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
   if(!navListenerAttached){document.addEventListener("click",handleNavigation);navListenerAttached=true;}
@@ -966,9 +965,80 @@ async function saveBackupToDrive(){
  }catch(error){console.error(error);if(message)message.textContent="Não foi possível salvar no Drive: "+(error.message||error);}
  finally{button.disabled=false;button.textContent="Salvar backup no Drive";}
 }
-function dashboardTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">PAINEL DE CONTROLE</div><h1>Visão geral</h1><p class="muted">Indicadores operacionais do RH Città.</p></div><div><button class="btn btn-outline" id="saveBackupDrive" type="button" title="Salva uma cópia de todos os dados numa pasta do seu Google Drive">Salvar backup no Drive</button> <button class="btn btn-outline" id="exportBackup" type="button" title="Baixa uma cópia de todos os dados em um arquivo .json">Exportar dados (backup)</button> <button class="btn btn-outline" id="refreshDashboard" type="button">Atualizar painel</button></div></div><p class="muted" id="backupMessage" role="status"></p><div class="stats-grid"><article class="stat-card"><div class="stat-top"><span>Freelancers ativos</span><span>♙</span></div><strong id="dashActive">—</strong><small>Equipe aprovada</small></article><article class="stat-card"><div class="stat-top"><span>Captação pendente</span><span>♧</span></div><strong id="dashCandidates">—</strong><small>Contatos em aberto</small></article><article class="stat-card"><div class="stat-top"><span>Meta coletiva</span><span>◎</span></div><strong id="dashGoal">—</strong><small>Percentual do mês</small></article><article class="stat-card"><div class="stat-top"><span>Indisponibilidades futuras</span><span>▦</span></div><strong id="dashAvailability">—</strong><small>Datas informadas</small></article></div><div class="dashboard-grid"><article class="panel"><div class="eyebrow">PRÓXIMOS ANIVERSÁRIOS</div><h2>Equipe</h2><div id="dashBirthdays"><p class="muted">Carregando...</p></div></article><article class="panel"><div class="eyebrow">PENDÊNCIAS DO RH</div><h2>Atendimento</h2><div id="dashPending"><p class="muted">Carregando...</p></div></article></div>`;}
-async function loadDashboard(){const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};try{const [employees,candidates,availability,goal,feedback]=await Promise.all([getDocs(collection(db,"employees")),getDocs(collection(db,"recruitment_candidates")),getDocs(query(collection(db,"availability"),where("date",">=",todayKey()))),getDoc(doc(db,"goal_public",currentMonthKey())),getDocs(query(collection(db,"employee_feedback"),where("status","==","open")))]);const active=employees.docs.map(d=>d.data()).filter(x=>x.status==="active");const pending=candidates.docs.map(d=>d.data()).filter(x=>!["rejected","hired"].includes(x.stage));const future=availability.docs.map(d=>d.data()).filter(x=>x.status!=="cancelled"&&(x.date||"")>=todayKey());set("dashActive",active.length);set("dashCandidates",pending.length);set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");set("dashAvailability",future.length);const birthdays=active.map(x=>({name:x.fullName||"Freelancer",birthday:birthdayLabel(x)})).filter(x=>/^\d{2}\/\d{2}$/.test(x.birthday)).map(x=>({...x,sort:x.birthday.slice(3)+x.birthday.slice(0,2)})).sort((a,b)=>a.sort.localeCompare(b.sort));const now=new Date(),today=String(now.getDate()).padStart(2,"0")+"/"+String(now.getMonth()+1).padStart(2,"0");const todayKeySort=today.slice(3)+today.slice(0,2);const upcoming=[...birthdays.filter(x=>x.sort>=todayKeySort),...birthdays.filter(x=>x.sort<todayKeySort)].slice(0,5);const birthEl=document.getElementById("dashBirthdays");if(birthEl)birthEl.innerHTML=upcoming.length?upcoming.map(x=>`<article class="agenda-row"><b>${escapeHtml(x.name)}</b><small>${x.birthday}</small></article>`).join(""):'<p class="muted">Nenhum aniversário cadastrado nos próximos registros.</p>';const pendingEl=document.getElementById("dashPending");if(pendingEl)pendingEl.innerHTML=`<p>${feedback.size} manifestação(ões) da equipe aguardando consulta.</p><p>${pending.length} candidato(s) em processo de captação.</p><button class="btn btn-outline" type="button" data-view="feedback">Abrir manifestações</button>`;}catch(error){console.error("Falha no painel:",error);["dashActive","dashCandidates","dashGoal","dashAvailability"].forEach(id=>set(id,"—"));const el=document.getElementById("dashPending");if(el)el.innerHTML='<p class="form-error">Não foi possível carregar todos os indicadores. Confira as permissões do Firestore.</p>';}}
-
+// Visão geral = rotina do dia: quem está trabalhando, escala de hoje, cadastros para aprovar,
+// e o fechamento da noite (taxa + pagar) na mesma tela.
+function nightLabel(day){const d=new Date(day+"T12:00:00");const w=d.toLocaleDateString("pt-BR",{weekday:"long"});return w.charAt(0).toUpperCase()+w.slice(1)+", "+d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"});}
+function dashboardTemplate(){
+ const night=workDayKeyAt();
+ return `<div class="welcome-row"><div><div class="eyebrow">ROTINA DO DIA</div><h1>Hoje</h1><p class="muted">Noite de ${escapeHtml(nightLabel(night))}${night!==todayKey()?" (até as 6h vale a noite anterior)":""}.</p></div><div><button class="btn btn-outline" id="refreshDashboard" type="button">Atualizar</button></div></div>
+ <div class="stats-grid today-grid">
+  <article class="stat-card"><div class="stat-top"><span>Trabalhando agora</span><span>◷</span></div><strong id="dashWorking">—</strong><small id="dashWorkingNames">&nbsp;</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Escala da noite</span><span>▦</span></div><strong id="dashShifts">—</strong><small id="dashShiftsDetail">&nbsp;</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Cadastros para aprovar</span><span>♙</span></div><strong id="dashPendingCount">—</strong><small>Aprove aqui embaixo</small></article>
+  <article class="stat-card"><div class="stat-top"><span>Meta do mês</span><span>◎</span></div><strong id="dashGoal">—</strong><small>Percentual atingido</small></article>
+ </div>
+ <div id="dashApprovals"></div>
+ <div class="dash-step"><span class="dash-step-n">1</span><div><b>Lançar a taxa de serviço da noite</b><small>Confira quem trabalhou e se alguém esqueceu de marcar a saída.</small></div></div>
+ <div id="dashService"></div>
+ <div class="dash-step"><span class="dash-step-n">2</span><div><b>Pagar</b><small>Copie o PIX, faça a transferência no banco e marque como pago.</small></div></div>
+ <div id="dashPay"></div>
+ <details class="panel dash-more"><summary>Mais: aniversários, mensagens da equipe e backup</summary>
+  <div class="dashboard-grid"><article><div class="eyebrow">PRÓXIMOS ANIVERSÁRIOS</div><div id="dashBirthdays"><p class="muted">Carregando...</p></div></article><article><div class="eyebrow">PENDÊNCIAS</div><div id="dashPending"><p class="muted">Carregando...</p></div></article></div>
+  <div class="dash-backup"><button class="btn btn-outline" id="saveBackupDrive" type="button" title="Salva uma cópia de todos os dados numa pasta do seu Google Drive">Salvar backup no Drive</button> <button class="btn btn-outline" id="exportBackup" type="button" title="Baixa uma cópia de todos os dados em um arquivo .json">Exportar dados (backup)</button><p class="muted" id="backupMessage" role="status"></p></div>
+ </details>`;
+}
+function bindDashboard(){
+ const content=document.getElementById("appContent");
+ content.innerHTML=dashboardTemplate();
+ const source=document.createElement("template");source.innerHTML=legacyPayrollMarkup();
+ const service=source.content.querySelector("#serviceForm")?.closest(".panel");
+ if(service){service.querySelector(".eyebrow")?.remove();service.querySelector("h2")?.remove();document.getElementById("dashService").append(service);}
+ document.getElementById("dashPay").append(payScreenTemplate());
+ document.getElementById("refreshDashboard").addEventListener("click",()=>{loadDashboard();loadServiceTeamForDate();loadPayScreen();});
+ document.getElementById("exportBackup").addEventListener("click",exportBackup);
+ document.getElementById("saveBackupDrive").addEventListener("click",saveBackupToDrive);
+ document.getElementById("dashApprovals").addEventListener("click",async event=>{const b=event.target.closest("[data-dash-approve]");if(!b)return;await approveEmployee(b.dataset.dashApprove,b);loadDashboard();});
+ bindServiceForm();bindPayScreen();loadDashboard();
+}
+async function loadDashboard(){
+ const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};
+ const night=workDayKeyAt();
+ try{
+  const [employees,openEntries,shifts,goal,feedback]=await Promise.all([
+   getDocs(collection(db,"employees")),
+   getDocs(query(collection(db,"time_entries"),where("exitAt","==",null))),
+   getDocs(query(collection(db,"shifts"),where("date","==",night))),
+   getDoc(doc(db,"goal_public",currentMonthKey())),
+   getDocs(query(collection(db,"employee_feedback"),where("status","==","open")))
+  ]);
+  const people=employees.docs.map(d=>({id:d.id,...d.data()}));
+  people.forEach(p=>employeeCache.set(p.id,p));
+  const names=Object.fromEntries(people.map(p=>[p.id,p.fullName||"Freelancer"]));
+  const working=openEntries.docs.map(d=>d.data()).filter(e=>e.entryAt&&!e.exitAt);
+  set("dashWorking",working.length);
+  set("dashWorkingNames",working.length?working.map(e=>(e.employeeName||names[e.employeeId]||"Freelancer").split(/\s+/)[0]+" "+clockTimeLabel(e.entryAt)).join(" • "):"Ninguém com ponto aberto");
+  const night_shifts=shifts.docs.map(d=>d.data()).filter(s=>s.status!=="cancelled");
+  const confirmed=night_shifts.filter(s=>s.responseStatus==="confirmed").length,declined=night_shifts.filter(s=>s.responseStatus==="declined").length,pendingResp=night_shifts.length-confirmed-declined;
+  set("dashShifts",night_shifts.length);
+  set("dashShiftsDetail",night_shifts.length?[confirmed+" confirmado(s)",pendingResp?pendingResp+" sem resposta":"",declined?declined+" não vai(ão)":""].filter(Boolean).join(" • "):"Ninguém escalado");
+  set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");
+  const pending=people.filter(p=>p.status==="pending").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||"","pt-BR"));
+  set("dashPendingCount",pending.length);
+  const approvals=document.getElementById("dashApprovals");
+  if(approvals)approvals.innerHTML=pending.length?`<div class="panel dash-approvals"><div class="eyebrow">CADASTROS PARA APROVAR</div>${pending.map(p=>`<div class="dash-approve-row"><div><b>${escapeHtml(p.fullName||"Sem nome")}</b><small>${escapeHtml([p.phone,p.email].filter(Boolean).join(" • "))}</small></div><button class="btn btn-dark btn-small" type="button" data-dash-approve="${escapeHtml(p.id)}">Aprovar</button></div>`).join("")}<small class="muted">Ao aprovar, o app pede o valor da hora. Para recusar ou editar, use Equipe.</small></div>`:"";
+  const active=people.filter(x=>x.status==="active");
+  const birthdays=active.map(x=>({name:x.fullName||"Freelancer",birthday:birthdayLabel(x)})).filter(x=>/^\d{2}\/\d{2}$/.test(x.birthday)).map(x=>({...x,sort:x.birthday.slice(3)+x.birthday.slice(0,2)})).sort((a,b)=>a.sort.localeCompare(b.sort));
+  const today=todayKey(),todaySort=today.slice(5,7)+today.slice(8,10);
+  const upcoming=[...birthdays.filter(x=>x.sort>=todaySort),...birthdays.filter(x=>x.sort<todaySort)].slice(0,5);
+  const birthEl=document.getElementById("dashBirthdays");
+  if(birthEl)birthEl.innerHTML=upcoming.length?upcoming.map(x=>`<article class="agenda-row"><b>${escapeHtml(x.name)}</b><small>${x.birthday}</small></article>`).join(""):'<p class="muted">Nenhum aniversário cadastrado.</p>';
+  const pendingEl=document.getElementById("dashPending");
+  if(pendingEl)pendingEl.innerHTML=`<p>${feedback.size} mensagem(ns) da equipe para ler.</p><button class="btn btn-outline" type="button" data-view="feedback">Abrir mensagens</button>`;
+ }catch(error){
+  console.error("Falha no painel:",error);
+  ["dashWorking","dashShifts","dashPendingCount","dashGoal"].forEach(id=>set(id,"—"));
+ }
+}
 function currentMonthKey(){
   const now=new Date();
   return now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
@@ -1639,7 +1709,7 @@ function clockDayPaymentId(day,employeeId){return day+"_"+employeeId;}
 function renderTimeClockAdmin(){
  const target=document.getElementById("timeClockAdminList"),dateInput=document.getElementById("clockDayFilter");
  if(!target)return;
- const day=dateInput?.value||todayKey(),byEmployee=new Map();
+ const day=dateInput?.value||workDayKeyAt(),byEmployee=new Map();
  timeClockAdminRows.filter(entry=>clockEntryDayKey(entry.entryAt)===day).forEach(entry=>{
   const employeeId=entry.employeeId||entry.uid||entry.id;
   if(!byEmployee.has(employeeId))byEmployee.set(employeeId,{employeeId,name:entry.employeeName||"Freelancer",entries:[]});
@@ -1681,17 +1751,18 @@ function renderTimeClockAdmin(){
   document.getElementById("adjustClockExitId").value=entry.id;
   document.getElementById("adjustClockExitDate").value=entry.exitAt?clockEntryDayKey(entry.exitAt):clockEntryDayKey(entry.entryAt);
   document.getElementById("adjustClockExitTime").value=entry.exitAt?clockTimeLabel(entry.exitAt):"";
-  document.getElementById("adjustClockExitReason").value="";
+  document.getElementById("adjustClockExitReason").value=entry.exitAt?"":"Esqueceu de marcar a saída";
   document.getElementById("adjustClockExitHeading").textContent=entry.exitAt?"Corrigir saída":"Registrar saída esquecida";
   showForgottenForm("adjustClockExitForm","adjustClockExitTime");
  }));
+ if(pendingExitFixId){const btn=target.querySelector('[data-adjust-exit="'+CSS.escape(pendingExitFixId)+'"]');if(btn){pendingExitFixId=null;btn.click();}}
 }
 // Mostra um formulário de correção por vez, logo acima da lista do dia.
 function showClockForm(formId){
  ["manualClockEntryForm","adjustClockEntryForm","adjustClockExitForm"].forEach(id=>{const form=document.getElementById(id);if(form)form.hidden=id!==formId;});
 }
 function showForgottenShiftForm(){
- const employee=document.getElementById("forgotEntryEmployee"),date=document.getElementById("clockDayFilter")?.value||todayKey();
+ const employee=document.getElementById("forgotEntryEmployee"),date=document.getElementById("clockDayFilter")?.value||workDayKeyAt();
  document.getElementById("forgotEntryDate").value=date;syncForgotExitDate(true);
  document.getElementById("manualClockEntryError").textContent="";
  showClockForm("manualClockEntryForm");
@@ -1831,9 +1902,12 @@ async function saveAdjustedClockExit(event){
  event.preventDefault();
  const errorEl=document.getElementById("adjustClockExitError"),button=document.getElementById("saveAdjustedClockExit");
  const entryId=document.getElementById("adjustClockExitId").value,date=document.getElementById("adjustClockExitDate").value,time=document.getElementById("adjustClockExitTime").value,reason=document.getElementById("adjustClockExitReason").value.trim();
- const exitDate=saoPauloClockDate(date,time),entry=timeClockAdminRows.find(item=>item.id===entryId);
+ let exitDate=saoPauloClockDate(date,time);const entry=timeClockAdminRows.find(item=>item.id===entryId);
  if(!entry||!exitDate||!reason){errorEl.textContent="Informe a data, o horário real da saída e o motivo do ajuste.";return;}
- const entryDate=entry.entryAt?.toDate?.(),validation=validateClockExit(entryDate,exitDate,new Date());
+ const entryDate=entry.entryAt?.toDate?.();
+ // Saída "antes" da entrada no mesmo dia é turno que passou da meia-noite: vai para o dia seguinte.
+ if(entryDate&&date===clockEntryDayKey(entry.entryAt)&&exitDate<=entryDate){const next=addDaysToDateKey(date,1);exitDate=saoPauloClockDate(next,time);document.getElementById("adjustClockExitDate").value=next;}
+ const validation=validateClockExit(entryDate,exitDate,new Date());
  if(!validation.valid){
   errorEl.textContent=validation.reason==="exit-before-entry"?"A saída deve ser posterior à entrada.":validation.reason==="exit-in-future"?"A saída não pode estar no futuro.":validation.reason==="shift-too-long"?"O turno não pode ultrapassar 16 horas; confira a data e o horário.":"Não foi possível validar as datas do turno.";
   return;
@@ -1884,7 +1958,7 @@ function loadTimeClockAdmin(){
  const target=document.getElementById("timeClockAdminList");if(!target)return;
  if(timeClockAdminUnsubscribe)timeClockAdminUnsubscribe();
  timeClockAdminKnownIds=null;target.innerHTML='<p class="muted">Carregando marcações...</p>';
- const day=document.getElementById("clockDayFilter")?.value||todayKey();
+ const day=document.getElementById("clockDayFilter")?.value||workDayKeyAt();
  timeClockAdminUnsubscribe=onSnapshot(clockEntriesRangeQuery(day,day),{includeMetadataChanges:true},snap=>{
   const serverSnapshot=!snap.metadata.fromCache;
   if(serverSnapshot&&timeClockAdminKnownIds===null)timeClockAdminKnownIds=new Set(snap.docs.map(item=>item.id));
@@ -1902,7 +1976,7 @@ function legacyPayrollMarkup(){
  <label>Data da noite<input id="serviceDate" type="date" required></label>
  <label>Total captado em 10% (R$)<input id="serviceAmount" type="number" min="0.01" step="0.01" placeholder="0,00" required></label>
  </div><div class="service-team-heading"><b>Freelancers que trabalharam nesta data</b><span id="serviceSelectedCount">Carregando...</span></div>
- <div id="serviceTeamButtons" class="employee-choice-buttons"><p class="muted">Carregando registros de trabalho...</p></div>
+ <div id="serviceOpenWarning" class="service-open-warning" role="alert"></div><div id="serviceTeamButtons" class="employee-choice-buttons"><p class="muted">Carregando registros de trabalho...</p></div>
  <div id="serviceCorrectionNote"></div>
  <div class="service-preview" id="servicePreview"><p class="muted">Informe o valor e confirme os registros de trabalho desta data para visualizar o rateio.</p></div>
  <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit" disabled>Salvar fechamento da noite</button></form></div>
@@ -1983,7 +2057,8 @@ function payCard(p,showPaid){
  if(p.bonusDue>0)parts.push(`<span><small>Bônus</small>${money(p.bonusDue)}</span>`);
  const meta=[p.dueDays?p.dueDays+(p.dueDays===1?" dia a pagar":" dias a pagar"):"",p.paidTotal?"já recebeu "+money(p.paidTotal):""].filter(Boolean).join(" • ");
  const worked=p.workedMinutes?`<p class="pay-worked"><span>Horas trabalhadas no período</span><b>${clockFormatMinutes(p.workedMinutes)}${p.workedHourAmount?" = "+money(p.workedHourAmount):""}</b></p>`:"";
- const warn=p.problemDays?`<p class="pay-warn">⚠ ${p.problemDays===1?"1 dia com pendência fica de fora":p.problemDays+" dias com pendência ficam de fora"} (veja os dias)</p>`:"";
+ const noTax=p.days.filter(d=>d.payable&&d.serviceMissing);
+ const warn=(p.problemDays?`<p class="pay-warn">⚠ ${p.problemDays===1?"1 dia com pendência fica de fora":p.problemDays+" dias com pendência ficam de fora"} (veja os dias)</p>`:"")+(noTax.length?`<p class="pay-warn">⚠ Taxa de serviço ainda não lançada: ${noTax.map(d=>escapeHtml(dateLabel(d.date).slice(0,5))).join(", ")}. Lance antes de pagar.</p>`:"");
  const pix=p.pixKey?`<button class="btn btn-outline pay-pix-btn" type="button" data-copy-pix="${escapeHtml(p.pixKey)}" title="${escapeHtml(p.pixKey)}">Copiar PIX</button>`:'<span class="pay-nopix">Sem PIX</span>';
  const pay=p.payable?`<button class="btn btn-dark pay-all" type="button" data-pay-person="${escapeHtml(p.employeeId)}">✓ Marcar pago • ${money(p.payableTotal)}</button>`:(p.dueTotal>0?"":`<span class="pay-done">✓ Pago${p.paidTotal?" • "+money(p.paidTotal):""}</span>`);
  const detailCount=visible.length+(p.bonus&&(showPaid||!p.bonus.paid)?1:0);
@@ -2032,6 +2107,12 @@ function renderGoalBonus(){
   ?`<details class="pay-bonus"><summary>🎯 Meta de ${escapeHtml(label)} batida (${percent}): bônus já somado em cada pessoa</summary><small>Regra: ${rule}${GOAL_BONUS_RULE==="six_months"?". Recebe quem trabalhou no mês e tem 6 meses de casa ou foi liberado no cadastro.":"."}${blocked.length?" Sem bônus por enquanto: "+escapeHtml(blocked.join(", "))+".":""}</small></details>`
   :`<details class="pay-bonus is-pending"><summary>Meta de ${escapeHtml(label)} em ${percent}</summary><small>O bônus (${rule}) entra no total de cada pessoa quando a meta chegar a 100%.</small></details>`;
 }
+// Pagar antes de lançar a taxa deixa a parte da taxa de fora: se lançar depois, o dia aparece como "mudou depois do pagamento".
+function payNoTaxWarning(days){
+ const missing=days.filter(d=>d.serviceMissing);
+ if(!missing.length)return "";
+ return `⚠ ATENÇÃO: a taxa de serviço de ${missing.map(d=>dateLabel(d.date).slice(0,5)).join(", ")} ainda não foi lançada. Se pagar agora, a parte da taxa fica de fora.\nO melhor é lançar a taxa em Pagamentos > Taxa de serviço antes.\n\n`;
+}
 function findPayDay(key){for(const p of payScreenRows){const d=p.days.find(x=>x.key===key);if(d)return d;}return null;}
 function payDayDoc(day,paid){
  return paid
@@ -2055,11 +2136,11 @@ async function handlePayClick(event){
   days.forEach(d=>{batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count++;});
   if(p.bonusDue>0&&goalBonusState){batch.set(doc(db,"goal_bonus_payments",goalBonusState.month+"_"+p.employeeId),payBonusDoc(goalBonusState.month,p.bonus,true),{merge:true});count++;}
   const what=[days.length?days.length+(days.length===1?" dia":" dias"):"",p.bonusDue>0?"bônus da meta":""].filter(Boolean).join(" + ");
-  question=`Confirmar que você pagou ${p.name}: ${money(p.payableTotal)}?\n(${what})${p.pixKey?"\nPIX: "+p.pixKey:""}\n\nO valor sai do total a pagar.`;
+  question=payNoTaxWarning(days)+`Confirmar que você pagou ${p.name}: ${money(p.payableTotal)}?\n(${what})${p.pixKey?"\nPIX: "+p.pixKey:""}\n\nO valor sai do total a pagar.`;
   done=`✓ Pagamento de ${p.name} registrado (${money(p.payableTotal)}). O valor saiu do total a pagar.`;
  }else if(button.dataset.payDay){
   const d=findPayDay(button.dataset.payDay);if(!d?.payable)return;
-  batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count=1;question=`Pagar só ${dateLabel(d.date)} de ${d.name}: ${money(d.totalAmount)}?`;
+  batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count=1;question=payNoTaxWarning([d])+`Pagar só ${dateLabel(d.date)} de ${d.name}: ${money(d.totalAmount)}?`;
  }else if(button.dataset.unpay){
   const d=findPayDay(button.dataset.unpay);if(!d)return;paid=false;
   batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,false),{merge:true});count=1;question=`Desfazer o pagamento de ${d.name} em ${dateLabel(d.date)}?`;
@@ -2132,6 +2213,16 @@ function downloadClockReportCsv(rows,from,to){
  a.href=url;a.download=`ponto-${from}-a-${to}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 function selectedServiceWorkers(){return serviceDayWorkers;}
+function renderServiceOpenWarning(date){
+ const box=document.getElementById("serviceOpenWarning");if(!box)return;
+ if(!serviceOpenShifts.length){box.innerHTML="";return;}
+ box.innerHTML=`<div class="status-panel service-open-panel"><span class="status-dot"></span><div><b>${serviceOpenShifts.length===1?"1 pessoa está":serviceOpenShifts.length+" pessoas estão"} com a saída em aberto e fica${serviceOpenShifts.length===1?"":"m"} fora do rateio</b>${serviceOpenShifts.map(x=>`<div class="service-open-row"><span>${escapeHtml(x.name)} • entrou ${escapeHtml(x.entry)}</span><button class="btn btn-outline btn-small" type="button" data-fix-open-exit="${escapeHtml(x.id)}" data-fix-date="${escapeHtml(date)}">Registrar saída</button></div>`).join("")}</div></div>`;
+}
+// Leva ao Ponto do dia já com o formulário de saída aberto para aquela marcação.
+function openExitFix(entryId,date){
+ pendingExitFixId=entryId;navigate("timeclock");
+ const filter=document.getElementById("clockDayFilter");if(filter&&date){filter.value=date;loadTimeClockAdmin();}
+}
 function updateServicePreview(){
  const amount=Number(document.getElementById("serviceAmount")?.value)||0,workers=selectedServiceWorkers(),preview=document.getElementById("servicePreview"),count=document.getElementById("serviceSelectedCount");
  if(!preview)return;if(count)count.textContent=workers.length+` selecionado${workers.length===1?"":"s"}`;
@@ -2141,11 +2232,14 @@ function updateServicePreview(){
 }
 async function loadServiceTeamForDate(){
  const target=document.getElementById("serviceTeamButtons"),date=document.getElementById("serviceDate")?.value;if(!target||!date)return;
- target.innerHTML='<p class="muted">Consultando registros de trabalho...</p>';serviceDayWorkers=[];
+ target.innerHTML='<p class="muted">Consultando registros de trabalho...</p>';serviceDayWorkers=[];serviceOpenShifts=[];renderServiceOpenWarning(date);
  try{
   const [clockSnap,payrollSnap,existingSnap]=await Promise.all([getDocs(clockEntriesRangeQuery(date,date)),getDocs(query(collection(db,"payroll_entries"),where("date","==",date))),getDocs(query(collection(db,"service_nights"),where("date","==",date)))]);
   const workers=new Map();
   clockSnap.docs.forEach(d=>{const x=d.data();if(x.entryAt&&x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId)workers.set(x.employeeId,{uid:x.employeeId,name:x.employeeName||"Freelancer"});});
+  // Quem está com a saída em aberto não entra no rateio: avisa em vez de deixar a pessoa de fora calada.
+  serviceOpenShifts=clockSnap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.entryAt&&!x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId&&!workers.has(x.employeeId)).map(x=>({id:x.id,employeeId:x.employeeId,name:x.employeeName||"Freelancer",entry:clockTimeLabel(x.entryAt)}));
+  renderServiceOpenWarning(date);
   payrollSnap.docs.forEach(d=>{const x=d.data();if(x.date===date&&["approved","paid"].includes(x.status)&&x.uid)workers.set(x.uid,{uid:x.uid,name:x.employeeName||"Freelancer"});});
   serviceDayWorkers=[...workers.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
   serviceNightExisting=existingSnap.empty?null:{id:existingSnap.docs[0].id,...existingSnap.docs[0].data()};
@@ -2165,7 +2259,8 @@ async function saveServiceNight(event){
  error.textContent="";
  if(!date||!Number.isFinite(amount)||amount<=0||!workers.length){error.textContent="Informe a data, um valor maior que zero e confirme quem trabalhou no ponto do dia.";return;}
  const correcting=Boolean(serviceNightExisting&&serviceNightExisting.date===date);
- if(!confirm(correcting?"Corrigir a taxa desta data? A versão anterior fica guardada no histórico.":"Salvar o fechamento desta noite? Enquanto ninguém receber, ainda dá para corrigir."))return;
+ if(serviceOpenShifts.length&&!confirm("Atenção: "+serviceOpenShifts.map(x=>x.name).join(", ")+(serviceOpenShifts.length===1?" está":" estão")+" com a saída em aberto e vai ficar FORA do rateio.\n\nO melhor é registrar a saída antes. Salvar mesmo assim?"))return;
+ if(correcting&&!confirm("Corrigir a taxa desta data? A versão anterior fica guardada no histórico."))return;
  button.disabled=true;button.textContent="Salvando...";
  try{
   if((await getDoc(doc(db,"payroll_closures",date.slice(0,7)))).exists())throw new Error("Esta competência já foi fechada. O snapshot histórico foi preservado.");
@@ -2188,6 +2283,7 @@ async function saveServiceNight(event){
    await batch.commit();
   }
   document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";updateServicePreview();await loadServiceHistory();
+  if(document.getElementById("payList"))loadPayScreen();
  }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
  finally{button.disabled=false;await loadServiceTeamForDate();}
 }
@@ -2235,11 +2331,11 @@ function clockDateParts(value){
 }
 function bindTimeClockPage(){
  document.getElementById("reloadTimeClock").addEventListener("click",loadTimeClockAdmin);
- document.getElementById("clockDayFilter").value=todayKey();
+ document.getElementById("clockDayFilter").value=workDayKeyAt();
  document.getElementById("clockDayFilter").addEventListener("change",loadTimeClockAdmin);
  document.getElementById("enableClockNotifications").addEventListener("click",enableClockBrowserNotifications);
  document.getElementById("clockAdminNotice").addEventListener("click",event=>{if(event.target.closest("[data-dismiss-clock-notice]"))event.currentTarget.hidden=true;});
- document.getElementById("forgotEntryDate").value=todayKey();syncForgotExitDate(true);
+ document.getElementById("forgotEntryDate").value=workDayKeyAt();syncForgotExitDate(true);
  document.getElementById("addForgottenShift").addEventListener("click",showForgottenShiftForm);
  document.getElementById("forgotEntryDate").addEventListener("change",()=>{syncForgotExitDate();suggestForgotNextDay();});
  document.getElementById("forgotExitDate").addEventListener("change",updateForgotExitShortcuts);
@@ -2257,13 +2353,17 @@ function bindTimeClockPage(){
  loadClockEntryEmployees();loadTimeClockAdmin();
 }
 function bindPaymentsPage(){
- bindPayScreen();
- document.getElementById("serviceDate").value=todayKey();
+ bindPayScreen();bindServiceForm();
+ document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
+ loadServiceHistory();loadPayrollRates();
+}
+function bindServiceForm(){
+ document.getElementById("serviceDate").value=workDayKeyAt();
  document.getElementById("serviceDate").addEventListener("change",()=>{document.getElementById("serviceAmount").value="";loadServiceTeamForDate();});
  document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
+ document.getElementById("serviceOpenWarning").addEventListener("click",event=>{const b=event.target.closest("[data-fix-open-exit]");if(b)openExitFix(b.dataset.fixOpenExit,b.dataset.fixDate);});
  document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
- document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
- loadServiceTeamForDate();loadServiceHistory();loadPayrollRates();
+ loadServiceTeamForDate();
 }
 
 function feedbackTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">ESCUTA DA EQUIPE</div><h1>Sugestões e reclamações</h1><p class="muted">Mensagens enviadas pelos colaboradores, visíveis somente à administração.</p></div><button class="btn btn-outline" id="refreshFeedback" type="button">Atualizar</button></div><div class="panel"><div id="feedbackList"><p class="muted">Carregando manifestações...</p></div></div>`;}
@@ -2294,16 +2394,17 @@ function pageTemplate(view){
  return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
 function employeesTemplate(){
- return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Equipe</h1><p class='muted'>Cadastre freelancers manualmente ou aprove inscrições recebidas pelo link.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Equipe cadastrada</h2></div><div class='employee-list-actions'><select id='employeeStatusFilter' aria-label='Filtrar colaboradores'><option value='all'>Todos os cadastros</option><option value='active'>Ativos</option><option value='inactive'>Inativos</option><option value='pending'>Pendentes</option><option value='rejected'>Recusados</option></select><button class='btn btn-outline' id='migrateGoalEligibility'>Preparar acesso às metas</button><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
+ return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Equipe</h1><p class='muted'>Cadastre freelancers manualmente ou aprove inscrições recebidas pelo link.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label><label>Valor da hora (R$)<input id='manualEmployeeRate' inputmode='decimal' maxlength='10' required placeholder='Ex.: 15,00'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Equipe cadastrada</h2></div><div class='employee-list-actions'><select id='employeeStatusFilter' aria-label='Filtrar colaboradores'><option value='all'>Todos os cadastros</option><option value='active'>Ativos</option><option value='inactive'>Inativos</option><option value='pending'>Pendentes</option><option value='rejected'>Recusados</option></select><button class='btn btn-outline' id='migrateGoalEligibility'>Preparar acesso às metas</button><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
 }
 async function saveManualEmployee(event){
  event.preventDefault();if(!currentAdmin)return;
  const form=event.currentTarget,button=document.getElementById("saveManualEmployee"),error=document.getElementById("manualEmployeeError");
- const fullName=document.getElementById("manualEmployeeName").value.trim(),phone=document.getElementById("manualEmployeePhone").value.trim(),email=document.getElementById("manualEmployeeEmail").value.trim().toLowerCase(),admissionDate=document.getElementById("manualEmployeeAdmission").value,birthday=document.getElementById("manualEmployeeBirthday").value.trim(),pixKey=document.getElementById("manualEmployeePix").value.trim();
+ const fullName=document.getElementById("manualEmployeeName").value.trim(),phone=document.getElementById("manualEmployeePhone").value.trim(),email=document.getElementById("manualEmployeeEmail").value.trim().toLowerCase(),admissionDate=document.getElementById("manualEmployeeAdmission").value,birthday=document.getElementById("manualEmployeeBirthday").value.trim(),pixKey=document.getElementById("manualEmployeePix").value.trim(),rate=parseHourlyRate(document.getElementById("manualEmployeeRate").value);
  if(fullName.length<2||!admissionDate){error.textContent="Informe o nome completo e a data de admissão.";return;}
+ if(!rate){error.textContent="Informe o valor da hora (maior que zero).";return;}
  if(birthday&&!/^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])$/.test(birthday)){error.textContent="Informe o aniversário no formato DD/MM.";return;}
  button.disabled=true;button.textContent="Salvando...";
- try{const ref=doc(collection(db,"employees"));await setDoc(ref,{uid:ref.id,fullName,phone,email,status:"active",birthDate:"",birthday,admissionDate,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(admissionDate)),goalsManualOverride:false,pixKey,source:"manual",linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();error.textContent="Freelancer cadastrado e ativo.";await loadEmployees();}
+ try{const ref=doc(collection(db,"employees"));await setDoc(ref,{uid:ref.id,fullName,phone,email,status:"active",birthDate:"",birthday,admissionDate,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(admissionDate)),goalsManualOverride:false,pixKey,...hourlyRateFields(rate,admissionDate),source:"manual",linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();error.textContent="Freelancer cadastrado e ativo.";await loadEmployees();}
  catch(err){console.error(err);error.textContent="Não foi possível cadastrar. Verifique as permissões do Firestore.";}
  finally{button.disabled=false;button.textContent="Cadastrar freelancer ativo";}
 }
@@ -2400,11 +2501,12 @@ async function loadEmployees(){
  try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){employeeCache.clear();target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||((a.fullName||"").localeCompare(b.fullName||"","pt-BR")));
   employeeCache=new Map(rows.map(p=>[p.id,p]));
+  const rateInput=document.getElementById("manualEmployeeRate");if(rateInput&&!rateInput.value){const sug=suggestedHourlyRate();if(sug)rateInput.value=String(sug).replace(".",",");}
   moveInternalEmployeeFields(snap.docs).catch(error=>console.warn("RH Città - não foi possível mover dados internos:",error));
   const filterValue=document.getElementById("employeeStatusFilter")?.value||"all";
   const visibleRows=filterValue==="all"?rows:rows.filter(p=>p.status===filterValue);
   if(!visibleRows.length){target.innerHTML="<p class='muted'>Nenhum cadastro nesta categoria.</p>";return;}
-  target.innerHTML=visibleRows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="inactive"?"Inativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="inactive"?"is-inactive":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button>"+(p.status==="active"?"<button class='btn btn-outline deactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Inativar</button>":p.status==="inactive"?"<button class='btn btn-outline reactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Reativar</button>":"")+(p.status==="pending"&&!p.linkedUid?"<button class='text-button employee-delete-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Excluir cadastro</button>":"")+"</div></article>";}).join("");
+  target.innerHTML=visibleRows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="inactive"?"Inativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+(p.status==="active"&&!(Number(p.hourlyRate)>0)?" • <b class='pay-warn'>Sem valor da hora</b>":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="inactive"?"is-inactive":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button>"+(p.status==="active"?"<button class='btn btn-outline deactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Inativar</button>":p.status==="inactive"?"<button class='btn btn-outline reactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Reativar</button>":"")+(p.status==="pending"&&!p.linkedUid?"<button class='text-button employee-delete-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Excluir cadastro</button>":"")+"</div></article>";}).join("");
   target.querySelectorAll(".edit-employee-btn").forEach(btn=>btn.addEventListener("click",()=>openEmployeeEditor(btn.dataset.employeeId)));
   target.querySelectorAll(".approve-btn").forEach(btn=>btn.addEventListener("click",()=>approveEmployee(btn.dataset.uid,btn)));
   target.querySelectorAll(".employee-delete-btn").forEach(btn=>btn.addEventListener("click",()=>deletePendingEmployee(btn.dataset.employeeId)));
@@ -2489,11 +2591,29 @@ async function deletePendingEmployee(employeeId){
   alert("Não foi possível excluir o cadastro. Confira as permissões do Firestore.");
  }
 }
+// Valor-hora mais comum da equipe ativa: sugestão ao aprovar ou cadastrar alguém novo.
+function suggestedHourlyRate(){
+ const counts=new Map();
+ [...employeeCache.values()].filter(p=>p.status==="active"&&Number(p.hourlyRate)>0).forEach(p=>{const r=Number(p.hourlyRate);counts.set(r,(counts.get(r)||0)+1);});
+ return [...counts.entries()].sort((a,b)=>b[1]-a[1]||b[0]-a[0])[0]?.[0]||"";
+}
+function parseHourlyRate(value){const n=Number(String(value??"").trim().replace(/\./g,"").replace(",","."));return Number.isFinite(n)&&n>0?Number(n.toFixed(2)):null;}
+function hourlyRateFields(rate,effectiveFrom){return {hourlyRate:rate,hourlyRateEffectiveFrom:effectiveFrom,hourlyRateHistory:[{effectiveFrom,hourlyRate:rate}]};}
+// Aprovar já pede o valor da hora: sem ele, os dias da pessoa ficam travados no Pagar.
 async function approveEmployee(uid,button){
  if(!currentAdmin||!uid)return;
+ const person=employeeCache.get(uid)||{};
+ const suggestion=suggestedHourlyRate();
+ const answer=prompt("Aprovar "+(person.fullName||"este cadastro")+".\n\nValor da hora (R$):",suggestion?String(suggestion).replace(".",","):"");
+ if(answer===null)return;
+ const rate=parseHourlyRate(answer);
+ if(!rate){alert("Informe um valor da hora maior que zero (ex.: 15 ou 15,50).");return;}
  button.disabled=true;button.textContent="Aprovando...";
  try{
-  await updateDoc(doc(db,"employees",uid),{status:"active",approvedAt:serverTimestamp(),approvedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
+  const admissionDate=person.admissionDate||todayKey();
+  const patch={status:"active",approvedAt:serverTimestamp(),approvedBy:auth.currentUser.uid,updatedAt:serverTimestamp(),...hourlyRateFields(rate,admissionDate)};
+  if(!person.admissionDate){patch.admissionDate=admissionDate;if(!person.goalsEligibleAt)patch.goalsEligibleAt=Timestamp.fromDate(calculateGoalsEligibleAt(admissionDate));if(person.goalsManualOverride===undefined)patch.goalsManualOverride=false;}
+  await updateDoc(doc(db,"employees",uid),patch);
   await loadEmployees();
  }catch(error){
   console.error("RH Città - erro ao aprovar cadastro:",error);
@@ -2509,7 +2629,7 @@ function navigate(view){
  document.getElementById("breadcrumbCurrent").textContent=viewNames[view];
  document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
  closeMenu();window.scrollTo({top:0,behavior:"smooth"});
- if(view==="dashboard"){content.innerHTML=dashboardTemplate();document.getElementById("refreshDashboard").addEventListener("click",loadDashboard);document.getElementById("exportBackup").addEventListener("click",exportBackup);document.getElementById("saveBackupDrive").addEventListener("click",saveBackupToDrive);loadDashboard();
+ if(view==="dashboard"){bindDashboard();
  }else if(view==="employees"){
   content.innerHTML=employeesTemplate();
   document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);

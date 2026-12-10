@@ -663,3 +663,17 @@ body{background:var(--paper);color:var(--ink)}
 .shift-notify-box{margin-top:14px;padding:14px;border:1px solid #9fd3ae;border-radius:10px;background:#f7fcf8;display:flex;flex-direction:column;gap:8px}
 .shift-notify-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-top:1px solid #e3efe6;padding-top:8px}
 .shift-notify-row .whatsapp-btn{margin-top:0}
+/* Fechamento da noite: quem está com a saída em aberto fica fora do rateio */
+.service-open-warning:empty{display:none}
+.service-open-panel{margin:12px 0;border-left:4px solid #b7791f;align-items:flex-start}
+.service-open-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:8px}
+/* Hoje: passos do fechamento da noite */
+.dash-step{display:flex;gap:12px;align-items:center;margin:22px 0 10px}
+.dash-step-n{width:28px;height:28px;border-radius:50%;background:#292b25;color:#fff;display:grid;place-items:center;font-weight:700;flex-shrink:0}
+.dash-step b{display:block;font-size:15px}.dash-step small{color:var(--muted);font-size:12px}
+.dash-approvals{margin-bottom:6px;border-left:4px solid #b7791f}
+.dash-approve-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.dash-approve-row small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.dash-more{margin-top:22px}.dash-more>summary{cursor:pointer;font-weight:600;color:#786b4c}
+.dash-more .dashboard-grid{margin-top:14px}.dash-backup{margin-top:10px}
+.today-grid .stat-card small{display:block;line-height:1.4}
