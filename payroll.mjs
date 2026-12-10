@@ -237,3 +237,45 @@ export function buildGoalBonus({ goal, shifts = [], employees = [], payments = [
     dueTotal: roundMoney(rows.filter((r) => !r.paid).reduce((s, r) => s + r.amount, 0)),
   };
 }
+
+// Resumo por pessoa da tela Pagar: junta os dias em aberto (horas + taxa) com o
+// bônus da meta do mês (quando batida) num total único "a pagar".
+// people: saída de buildPayDays; bonus: saída de buildGoalBonus (ou null).
+export function buildPayPeople(people = [], bonus = null) {
+  const byId = new Map();
+  for (const p of people) {
+    const due = p.days.filter((d) => !d.paid);
+    byId.set(p.employeeId, {
+      employeeId: p.employeeId, name: p.name, pixKey: p.pixKey || "", days: p.days,
+      dueMinutes: due.reduce((s, d) => s + (d.minutes || 0), 0),
+      dueHourAmount: roundMoney(due.reduce((s, d) => s + (d.hourAmount || 0), 0)),
+      dueServiceAmount: roundMoney(due.reduce((s, d) => s + (d.serviceAmount || 0), 0)),
+      dueDays: p.dueDays, dayDueTotal: p.dueTotal,
+      payableDays: p.payableDays, payableDayTotal: p.payableTotal,
+      problemDays: due.filter((d) => d.problems.length).length,
+      paidTotal: p.paidTotal, bonus: null,
+    });
+  }
+  if (bonus?.reached) {
+    for (const r of bonus.rows || []) {
+      if (!(r.amount > 0) && !r.paid) continue;
+      if (!byId.has(r.employeeId)) byId.set(r.employeeId, {
+        employeeId: r.employeeId, name: r.name, pixKey: r.pixKey || "", days: [],
+        dueMinutes: 0, dueHourAmount: 0, dueServiceAmount: 0, dueDays: 0, dayDueTotal: 0,
+        payableDays: 0, payableDayTotal: 0, problemDays: 0, paidTotal: 0, bonus: null,
+      });
+      byId.get(r.employeeId).bonus = r;
+    }
+  }
+  return [...byId.values()].map((p) => {
+    const bonusDue = p.bonus && !p.bonus.paid ? p.bonus.amount : 0;
+    const bonusPaid = p.bonus?.paid ? p.bonus.paidAmount : 0;
+    const payableTotal = roundMoney(p.payableDayTotal + bonusDue);
+    return {
+      ...p, bonusDue, bonusPaid,
+      dueTotal: roundMoney(p.dayDueTotal + bonusDue),
+      payableTotal, payable: payableTotal > 0,
+      paidTotal: roundMoney(p.paidTotal + bonusPaid),
+    };
+  }).sort((a, b) => (b.dueTotal > 0) - (a.dueTotal > 0) || a.name.localeCompare(b.name, "pt-BR"));
+}

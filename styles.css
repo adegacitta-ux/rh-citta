@@ -476,44 +476,53 @@ body{background:var(--paper);color:var(--ink)}
 @media(max-width:700px){.clock-adjust-fields{grid-template-columns:1fr}.clock-entry-detail{align-items:flex-start}}
 .hours-exit-shortcuts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
 /* Pagar: tela única de pagamento */
-.pay-toolbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 18px}
-.pay-period{display:flex;gap:10px}.pay-period label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--muted)}
-.pay-period input{border:1px solid #dedbd2;border-radius:6px;padding:9px;font:13px "DM Sans",Arial,sans-serif;color:var(--ink);background:#fff}
-.pay-quick{display:flex;flex-wrap:wrap;gap:6px}.pay-quick .btn.is-active{background:var(--brand-purple);color:#fff;border-color:var(--brand-purple)}
-.pay-show-paid{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-left:auto}
-.pay-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:18px 0 6px}
-.pay-summary>div{background:#f7f6f2;border:1px solid var(--line);border-radius:8px;padding:12px 14px}
-.pay-summary span,.pay-summary small{display:block;font-size:11px;color:var(--muted)}.pay-summary b{display:block;font-size:22px;margin:4px 0 2px}
+.pay-toolbar{display:grid;gap:8px}
+.pay-quick{display:flex;flex-wrap:wrap;gap:6px}.pay-quick .btn{flex:1;padding:10px 8px}.pay-quick .btn.is-active{background:var(--brand-purple);color:#fff;border-color:var(--brand-purple)}
+.pay-more>summary{cursor:pointer;font-size:12px;color:var(--muted);list-style:none;padding:4px 0}.pay-more>summary::-webkit-details-marker{display:none}.pay-more>summary::before{content:"▸ "}.pay-more[open]>summary::before{content:"▾ "}
+.pay-period{display:flex;gap:10px;margin:6px 0}.pay-period label{flex:1;display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--muted)}
+.pay-period input{width:100%;border:1px solid #dedbd2;border-radius:6px;padding:9px;font:13px "DM Sans",Arial,sans-serif;color:var(--ink);background:#fff}
+.pay-show-paid{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-top:4px}
+.pay-summary{display:grid;grid-template-columns:2fr 1fr;gap:10px;margin:14px 0 8px}
+.pay-summary>div{border-radius:12px;padding:14px 16px;background:#f7f6f2;border:1px solid var(--line)}
+.pay-summary .pay-summary-main{background:var(--brand-purple);border-color:var(--brand-purple);color:#fff}
+.pay-summary span,.pay-summary small{display:block;font-size:11px;opacity:.85}.pay-summary b{display:block;font-size:28px;margin:4px 0 2px;letter-spacing:-.5px}
+.pay-summary-paid{color:var(--muted)}.pay-summary .pay-summary-paid b{font-size:17px;color:var(--ink)}
 .pay-list{display:grid;gap:12px;margin-top:8px}
-.pay-card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:#fff}
-.pay-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-.pay-card-head b{display:block;font-size:15px}.pay-pix{display:block;padding:4px 0 0;font-size:11px;text-align:left;overflow-wrap:anywhere}
-.pay-card-total{text-align:right}.pay-card-total small{display:block;font-size:10px;color:var(--muted)}.pay-card-total strong{font-size:20px}
-.pay-all{width:100%;margin:12px 0 4px;padding:12px;font-size:12px}
+.pay-empty{padding:24px;text-align:center;color:#53724e;background:#f6faf4;border:1px solid #dce8d7;border-radius:12px;font-weight:600}
+.pay-card{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.pay-card.is-done{background:#fafaf7}.pay-card.is-done .pay-card-total strong{color:var(--muted)}
+.pay-card-head{display:flex;align-items:center;gap:12px}
+.pay-avatar{flex:0 0 40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;color:var(--brand-purple);background:#efeafb}
+.pay-who{flex:1;min-width:0}.pay-who b{display:block;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pay-who small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.pay-card-total{text-align:right;flex-shrink:0}.pay-card-total strong{display:block;font-size:24px;letter-spacing:-.5px}.pay-card-total small{display:block;font-size:10px;color:var(--muted)}
+.pay-parts{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
+.pay-parts span{font-size:13px;font-weight:600;background:#f7f6f2;border-radius:8px;padding:6px 10px}.pay-parts small{display:block;font-size:10px;font-weight:400;color:var(--muted)}
+.pay-warn{margin:10px 0 0;font-size:12px;color:#9a6a1f}
+.pay-actions{display:flex;gap:8px;margin-top:12px;align-items:center}
+.pay-actions .pay-all{flex:1;margin:0;padding:13px;font-size:14px}
+.pay-pix-btn{padding:12px 14px;white-space:nowrap}.pay-nopix{font-size:11px;color:var(--muted);padding:0 6px}
+.pay-done{flex:1;text-align:center;font-size:13px;font-weight:700;color:#53724e}
+.pay-details{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.pay-details>summary{cursor:pointer;font-size:12px;color:var(--muted);list-style:none}.pay-details>summary::-webkit-details-marker{display:none}.pay-details>summary::before{content:"▸ "}.pay-details[open]>summary::before{content:"▾ "}
 .pay-days{list-style:none;margin:6px 0 0;padding:0}
-.pay-day{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
-.pay-day-info b,.pay-day-info small{display:block}.pay-day-info small{font-size:11px;color:var(--muted);margin-top:3px}
+.pay-day{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}.pay-day:first-child{border-top:0}
+.pay-day-info b,.pay-day-info small{display:block}.pay-day-info b{font-size:13px}.pay-day-info small{font-size:11px;color:var(--muted);margin-top:2px}
 .pay-day-info .pay-note{color:#9a6a1f}
-.pay-day-action{display:flex;align-items:center;gap:10px;flex-shrink:0}.pay-day-action strong{font-size:14px;min-width:84px;text-align:right}
-.pay-day-action .btn{min-width:84px;padding:10px 12px}.pay-day-action .btn:disabled{opacity:.4;cursor:not-allowed}
+.pay-day-action{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0}.pay-day-action strong{font-size:14px}
+.pay-day-action .text-button{font-size:11px;padding:0}
 .pay-day.is-paid .pay-day-info b,.pay-day.is-paid strong{color:var(--muted)}
-.pay-badge{font-size:10px;font-weight:700;color:#53724e;background:#eef4eb;border:1px solid #dce8d7;border-radius:20px;padding:4px 8px}
+.pay-badge{font-size:10px;font-weight:700;color:#53724e;background:#eef4eb;border:1px solid #dce8d7;border-radius:20px;padding:2px 8px}
 @media(max-width:700px){
- .pay-period{width:100%}.pay-period label{flex:1}.pay-period input{width:100%}
- .pay-quick{width:100%}.pay-quick .btn{flex:1;padding:10px 6px}
- .pay-show-paid{margin-left:0}
- .pay-summary b{font-size:19px}
+ .pay-summary b{font-size:24px}
  .pay-card{padding:12px}
- .pay-day{flex-wrap:wrap}.pay-day-info{flex:1 1 100%}.pay-day-action{width:100%;justify-content:space-between}
- .pay-day-action strong{text-align:left;min-width:0}
+ .pay-card-total strong{font-size:21px}
 }
-.pay-card-head small.pay-pix{margin:0;font-size:11px}
 .goal-bonus-fields{margin:14px 0 4px;padding-top:12px;border-top:1px dashed var(--line)}.goal-bonus-fields>b{font-size:12px}
 .employee-goal-bonus{margin:10px 0 0;font-size:13px;color:#53724e}
-.pay-bonus{border:1px solid #dce8d7;background:#f6faf4;border-radius:10px;padding:14px 16px;margin:6px 0 4px}
+.pay-bonus{border:1px solid #dce8d7;background:#f6faf4;border-radius:10px;padding:10px 14px;margin:0 0 4px}
 .pay-bonus.is-pending{background:#f7f6f2;border-color:var(--line)}
-.pay-bonus>b,.pay-bonus small{display:block}.pay-bonus small{font-size:11px;color:var(--muted);margin-top:4px}
-.pay-bonus-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.pay-bonus-head b{display:block;font-size:14px}
+.pay-bonus>summary{cursor:pointer;font-size:13px;font-weight:600;list-style:none}.pay-bonus>summary::-webkit-details-marker{display:none}
+.pay-bonus small{display:block;font-size:11px;color:var(--muted);margin-top:6px}
 /* Aviso do ponto do colaborador: grande e colorido para não passar despercebido. */
 .clock-feedback{margin:12px 0;padding:14px 16px;border-radius:8px;font-size:15px;font-weight:600;line-height:1.45;border:2px solid transparent}
 .clock-feedback[hidden]{display:none}
