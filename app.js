@@ -880,14 +880,17 @@ function renderAdmin(){
       <div class="side-label">GESTÃO</div>
       <nav class="main-nav" aria-label="Navegação principal">
         <button class="nav-item active" data-view="dashboard">◫　Hoje</button>
-        <button class="nav-item" data-view="employees">♙　Equipe</button>
-        <button class="nav-item" data-view="goals">◎　Metas coletivas</button>
         <button class="nav-item" data-view="availability">▦　Escala</button>
-        <button class="nav-item" data-view="reservations">▣　Reservas</button>
-        <button class="nav-item" data-view="recruitment">♧　Banco de talentos</button>
-        <button class="nav-item" data-view="feedback">♡　Sugestões e reclamações</button>
         <button class="nav-item" data-view="timeclock">◷　Ponto</button>
         <button class="nav-item" data-view="payments">▤　Pagamentos</button>
+        <button class="nav-item" data-view="employees">♙　Equipe</button>
+        <button class="nav-item" data-view="goals">◎　Metas coletivas</button>
+        <button class="nav-item" data-view="reservations">▣　Reservas</button>
+      </nav>
+      <div class="side-label side-label-more">MAIS</div>
+      <nav class="main-nav" aria-label="Outras telas">
+        <button class="nav-item" data-view="recruitment">♧　Banco de talentos</button>
+        <button class="nav-item" data-view="feedback">♡　Sugestões e reclamações</button>
       </nav>
       <div class="sidebar-bottom"><div class="side-label">SISTEMA</div><div class="security-note"><span class="lock-dot"></span><span><b>Administrador autenticado</b><small>Acesso autorizado pelo Firebase</small></span></div><button class="text-button" id="logoutBtn">Sair da conta</button><div class="sidebar-foot">RH Città • gestão de pessoas</div></div>
     </aside>
@@ -1055,7 +1058,8 @@ function goalsTemplate(){
   return `<div class="welcome-row"><div><div class="eyebrow">OBJETIVO COMPARTILHADO</div><h1>Metas coletivas</h1><p class="muted">Acompanhe o resultado mensal e o progresso de toda a equipe.</p></div><span class="demo-tag">VISÍVEL PARA A EQUIPE</span></div>
     <div class="panel goal-editor"><div class="panel-heading"><div><div class="eyebrow">ATUALIZAÇÃO ADMINISTRATIVA</div><h2>Registrar resultado do mês</h2></div></div>
       <form id="goalForm" class="goal-form">
-        <div class="goal-fields"><label>Mês de referência<input id="goalMonth" type="month" required value="${currentMonthKey()}"></label><label>Meta do mês (R$)<input id="goalTarget" type="number" min="0.01" step="0.01" required placeholder="0,00"></label><label>Valor realizado (R$)<input id="goalRealized" type="number" min="0" step="0.01" required placeholder="0,00"></label></div>
+        <div class="goal-fields"><label>Mês de referência<input id="goalMonth" type="month" required value="${currentMonthKey()}"></label><label>Meta do mês (R$)<input id="goalTarget" type="number" min="0.01" step="0.01" required placeholder="0,00"></label><label>Valor realizado (R$)<input id="goalRealized" type="number" min="0" step="0.01" required placeholder="0,00" readonly></label></div>
+        <div class="goal-auto"><label><input type="checkbox" id="goalRealizedManual"> Digitar o realizado à mão</label><small class="muted" id="goalRealizedAuto">Calculado pela taxa de serviço lançada no mês (taxa × 10).</small></div>
         <div class="goal-bonus-fields"><b>Bônus se a equipe bater a meta</b> <small class="muted">(opcional)</small><div class="goal-fields"><label>Valor fixo por pessoa (R$)<input id="goalBonusFixed" type="number" min="0" step="0.01" placeholder="0,00"></label><label>Adicional por hora trabalhada (R$)<input id="goalBonusPerHour" type="number" min="0" step="0.01" placeholder="0,00"></label></div></div>
         <p class="form-error" id="goalError" role="alert"></p><button class="btn btn-dark" id="saveGoalBtn" type="submit">Salvar meta</button>
       </form>
@@ -1081,6 +1085,38 @@ function goalProgressMarkup(goal){
     </div>
     <div class="goal-percent"><b class="goal-percent-value ${gaugeStatus}">${m.percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</b><span>${gaugeLabel}</span></div>${goalBonusText(goal)?`<p class="muted">${goalBonusText(goal)}${m.percent>=100?" O bônus aparece na aba Pagar, em Pagamentos.":""}</p>`:""}`;
 }
+// Realizado da meta = faturamento = taxa de serviço (10%) × 10, somando as noites lançadas no mês.
+const SERVICE_FEE_RATE=0.10;
+async function serviceRevenueForMonth(month){
+ const last=addDaysKey(addDaysKey(month+"-01",32).slice(0,8)+"01",-1);
+ const snap=await getDocs(query(collection(db,"service_nights"),where("date",">=",month+"-01"),where("date","<=",last)));
+ const fee=snap.docs.reduce((sum,d)=>sum+(Number(d.data().totalAmount)||0),0);
+ return {fee:Number(fee.toFixed(2)),revenue:Number((fee/SERVICE_FEE_RATE).toFixed(2)),nights:snap.size};
+}
+function goalPublicPayload(month,targetAmount,realizedAmount,extra={}){
+ const percent=targetAmount>0?(realizedAmount/targetAmount)*100:0;
+ return {month,percent:Number(percent.toFixed(1)),bar:Math.min(100,Math.max(0,percent)),...extra,updatedAt:serverTimestamp()};
+}
+// Depois de lançar a taxa de uma noite, atualiza sozinho o realizado da meta daquele mês (se a meta não estiver no modo manual).
+async function syncGoalRealizedFromService(month){
+ try{
+  const snap=await getDoc(doc(db,"goals",month));if(!snap.exists())return;
+  const goal=snap.data();if(goal.realizedSource!=="service")return; // metas antigas (sem origem) só passam a automáticas ao salvar a meta uma vez
+  const {revenue}=await serviceRevenueForMonth(month),target=Number(goal.targetAmount)||0;
+  const batch=writeBatch(db);
+  batch.set(doc(db,"goals",month),{realizedAmount:revenue,realizedSource:"service",updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid},{merge:true});
+  batch.set(doc(db,"goal_public",month),goalPublicPayload(month,target,revenue),{merge:true});
+  await batch.commit();
+ }catch(error){console.warn("RH Città - não foi possível atualizar a meta pela taxa:",error);}
+}
+async function refreshGoalRealizedAuto(){
+ const month=document.getElementById("goalMonth")?.value,manual=document.getElementById("goalRealizedManual")?.checked,input=document.getElementById("goalRealized"),info=document.getElementById("goalRealizedAuto");
+ if(!month||!input)return;
+ input.readOnly=!manual;
+ if(manual){if(info)info.textContent="Modo manual: o valor não muda quando a taxa é lançada.";return;}
+ try{const r=await serviceRevenueForMonth(month);input.value=r.revenue.toFixed(2);if(info)info.textContent=`Calculado pela taxa: ${money(r.fee)} em ${r.nights} noite(s) × 10 = ${money(r.revenue)}. Atualiza sozinho a cada fechamento da noite.`;}
+ catch(error){console.error(error);if(info)info.textContent="Não foi possível somar a taxa do mês.";}
+}
 async function loadGoalForMonth(){
   const month=document.getElementById("goalMonth")?.value;
   const preview=document.getElementById("goalPreview");
@@ -1088,12 +1124,14 @@ async function loadGoalForMonth(){
   preview.innerHTML='<p class="muted">Carregando resultado...</p>';
   try{
     const snap=await getDoc(doc(db,"goals",month));
-    if(!snap.exists()){preview.innerHTML='<div class="empty-state compact"><b>Nenhuma meta registrada para este mês</b><p>Preencha os valores acima e salve para iniciar o acompanhamento.</p></div>';document.getElementById("goalTarget").value="";document.getElementById("goalRealized").value="";document.getElementById("goalBonusFixed").value="";document.getElementById("goalBonusPerHour").value="";return;}
+    if(!snap.exists()){preview.innerHTML='<div class="empty-state compact"><b>Nenhuma meta registrada para este mês</b><p>Preencha os valores acima e salve para iniciar o acompanhamento.</p></div>';document.getElementById("goalTarget").value="";document.getElementById("goalRealized").value="";document.getElementById("goalBonusFixed").value="";document.getElementById("goalBonusPerHour").value="";document.getElementById("goalRealizedManual").checked=false;refreshGoalRealizedAuto();return;}
     const goal=snap.data();
     document.getElementById("goalTarget").value=goal.targetAmount??"";
     document.getElementById("goalRealized").value=goal.realizedAmount??"";
     document.getElementById("goalBonusFixed").value=goal.bonusFixed||"";
     document.getElementById("goalBonusPerHour").value=goal.bonusPerHour||"";
+    document.getElementById("goalRealizedManual").checked=goal.realizedSource==="manual";
+    refreshGoalRealizedAuto();
     preview.innerHTML=goalProgressMarkup(goal);
   }catch(error){
     console.error("RH Città - erro ao consultar meta:",error);
@@ -1130,8 +1168,9 @@ async function saveGoal(event){
   button.disabled=true;button.textContent="Salvando...";
   try{
     const percent=targetAmount>0?(realizedAmount/targetAmount)*100:0;
+    const realizedSource=document.getElementById("goalRealizedManual")?.checked?"manual":"service";
     const batch=writeBatch(db);
-    batch.set(doc(db,"goals",month),{month,targetAmount,realizedAmount,bonusFixed:Number(bonusFixed.toFixed(2)),bonusPerHour:Number(bonusPerHour.toFixed(2)),updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid},{merge:true});
+    batch.set(doc(db,"goals",month),{month,targetAmount,realizedAmount,realizedSource,bonusFixed:Number(bonusFixed.toFixed(2)),bonusPerHour:Number(bonusPerHour.toFixed(2)),updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid},{merge:true});
     batch.set(doc(db,"goal_public",month),{month,percent:Number(percent.toFixed(1)),bar:Math.min(100,Math.max(0,percent)),bonusFixed:Number(bonusFixed.toFixed(2)),bonusPerHour:Number(bonusPerHour.toFixed(2)),updatedAt:serverTimestamp()},{merge:true});
     await batch.commit();
     errorEl.textContent="";
@@ -1207,7 +1246,16 @@ async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
 
 let selectedShiftEmployees=new Set();
 
+let agendaShiftRows=[],agendaUnavailableRows=[],agendaEmployeesById=new Map(),editingShiftId=null;
+function shiftDateUnavailable(date){return new Set(agendaUnavailableRows.filter(u=>u.date===date).map(u=>u.uid));}
+function shiftDateScheduled(date){return new Set(agendaShiftRows.filter(s=>s.date===date&&s.status!=="cancelled"&&s.id!==editingShiftId).map(s=>s.uid));}
 function updateShiftSelectionUI(){
+ const date=document.getElementById("shiftDate")?.value||"",off=shiftDateUnavailable(date),busy=shiftDateScheduled(date);
+ document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>{
+  const id=button.dataset.employeeId,tag=off.has(id)?"não pode":busy.has(id)?"já escalado":"";
+  button.classList.toggle("is-unavailable",off.has(id));button.classList.toggle("is-busy",!off.has(id)&&busy.has(id));
+  let small=button.querySelector("small");if(tag){if(!small){small=document.createElement("small");button.append(small);}small.textContent=" • "+tag;}else small?.remove();
+ });
  const count=document.getElementById("shiftSelectionCount");
  if(count)count.textContent=selectedShiftEmployees.size
   ? selectedShiftEmployees.size+" freelancer(s) selecionado(s)"
@@ -1228,12 +1276,12 @@ function activeAgendaTemplate(){
  <div class="panel calendar-sync-panel"><div><div class="eyebrow">GOOGLE CALENDAR</div><h2>Sincronização da agenda</h2><p class="muted">Conecte a conta [EMAIL REMOVIDO] para sincronizar as escalas com a agenda RH Città — Freelancers.</p></div><div class="calendar-sync-actions"><button class="btn btn-dark" id="connectGoogleCalendar" type="button">Conectar Google Calendar</button><button class="btn btn-outline" id="syncGoogleCalendar" type="button">Sincronizar agora</button></div><p class="calendar-sync-status" id="calendarSyncStatus" role="status">Ainda não conectado nesta sessão.</p></div>
  <div class="panel agenda-editor"><div class="eyebrow">NOVA ESCALA</div><h2>Adicionar freelancer à agenda</h2>
  <form id="shiftForm" class="goal-form"><div class="goal-fields">
+ <label>Data<input id="shiftDate" type="date" required><button type="button" class="text-button shift-repeat" id="repeatLastWeek">↻ Repetir a escala de 7 dias antes</button></label>
  <div class="shift-employee-field"><span class="field-label">Escolha um ou mais freelancers</span><input type="hidden" id="shiftEmployee" name="shiftEmployee"><div class="shift-selection-actions"><button type="button" class="text-button" id="selectAllShiftEmployees">Selecionar todos</button><button type="button" class="text-button" id="clearShiftEmployees">Limpar seleção</button><span id="shiftSelectionCount" class="shift-selection-count" aria-live="polite">Carregando equipe...</span></div><div id="shiftEmployeeButtons" class="employee-choice-buttons"><p class="muted">Carregando equipe...</p></div></div>
- <label>Data<input id="shiftDate" type="date" required></label>
  <label>Horário de início (opcional)<input id="shiftStart" type="time"></label>
  <label>Horário de término (opcional)<input id="shiftEnd" type="time"><small class="muted">Se for menor que o início, conta como dia seguinte.</small></label>
  <label>Função / observação<input id="shiftRole" maxlength="100" placeholder="Ex.: salão, cozinha, bar"></label>
- </div><p class="form-error" id="shiftError" role="alert"></p><button class="btn btn-dark" id="saveShiftBtn" type="submit">Adicionar à agenda</button></form><div id="shiftNotify" class="shift-notify" aria-live="polite"></div></div>
+ </div><p class="form-error" id="shiftError" role="alert"></p><button class="btn btn-dark" id="saveShiftBtn" type="submit">Adicionar à agenda</button> <button class="btn btn-outline" id="cancelShiftEdit" type="button" hidden>Cancelar edição</button></form><div id="shiftNotify" class="shift-notify" aria-live="polite"></div></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PROGRAMAÇÃO</div><h2>Escalas cadastradas</h2></div><button class="btn btn-dark" id="refreshAgenda">Atualizar</button></div><div id="shiftConfirmationAlerts" aria-live="polite"></div><div id="shiftList"><p class="muted">Carregando escalas...</p></div></div>
  <div class="panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Indisponibilidades da equipe</h2><div id="unavailableList"><p class="muted">Carregando...</p></div></div>`;
 }
@@ -1507,9 +1555,10 @@ async function loadActiveAgenda(){
   const active=employees.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
   select.value="";selectedShiftEmployees.clear();buttons.innerHTML=active.length?active.map(e=>`<button type="button" class="employee-choice" data-employee-id="${escapeHtml(e.id)}" aria-pressed="false">${escapeHtml(e.fullName||e.email||e.id)}</button>`).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';updateShiftSelectionUI();
   const shiftRows=shifts.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+  agendaShiftRows=shiftRows;agendaUnavailableRows=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled");
   const allEmployees=employees.docs.map(d=>({id:d.id,...d.data()}));
   const names=Object.fromEntries(allEmployees.map(e=>[e.id,e.fullName||e.email||"Freelancer"]));
-  const employeesById=new Map(allEmployees.map(e=>[e.id,e]));
+  const employeesById=new Map(allEmployees.map(e=>[e.id,e]));agendaEmployeesById=employeesById;
   const alerts=document.getElementById("shiftConfirmationAlerts");
   if(alerts){
    const now=Date.now(),deadlineMs=24*60*60*1000;
@@ -1535,7 +1584,7 @@ async function loadActiveAgenda(){
      const response=s.responseStatus||"pending";
      const responseLabel=response==="confirmed"?"Confirmado":response==="declined"?"Recusado":"Pendente";
      const responseClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
-     return `<article class="agenda-row"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span>${response==="pending"||response==="confirmed"?shiftWhatsAppButton(s,employeesById.get(s.uid)):""}</div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
+     return `<article class="agenda-row"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span>${response==="pending"||response==="confirmed"?shiftWhatsAppButton(s,employeesById.get(s.uid)):""}${s.status!=="cancelled"&&(s.date||"")>=todayKey()?`<span class="shift-row-actions"><button type="button" class="text-button" data-edit-shift="${escapeHtml(s.id)}">Editar</button><button type="button" class="text-button shift-cancel" data-cancel-shift="${escapeHtml(s.id)}">Cancelar</button></span>`:""}</div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
     }).join("")}</div>
    </section>`).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
   const unavailableList=document.getElementById("unavailableList");
@@ -1547,6 +1596,11 @@ async function saveShift(event){
  event.preventDefault();const form=event.currentTarget,button=document.getElementById("saveShiftBtn"),err=document.getElementById("shiftError");
  const employeeIds=[...selectedShiftEmployees],date=form.shiftDate.value,start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
  if(!employeeIds.length||!date||((start&&!end)||(!start&&end))||(start&&end&&end===start)){err.textContent="Selecione pelo menos um freelancer e informe a data. Os dois horários são opcionais, mas, se preencher um, informe também o outro. Término igual ao início não é aceito; se o turno passa da meia-noite, informe o término do dia seguinte (ex.: 18:00 às 02:00).";return;}
+ const off=shiftDateUnavailable(date),offNames=employeeIds.filter(id=>off.has(id)).map(id=>agendaEmployeesById.get(id)?.fullName||"Freelancer");
+ if(offNames.length&&!confirm(offNames.join(", ")+" avisou que não pode trabalhar em "+dateLabel(date)+". Escalar mesmo assim?"))return;
+ if(editingShiftId){await saveShiftEdit(employeeIds,date,start,end,role);return;}
+ const busy=shiftDateScheduled(date),busyIds=employeeIds.filter(id=>busy.has(id));
+ if(busyIds.length){err.textContent=busyIds.map(id=>agendaEmployeesById.get(id)?.fullName||"Freelancer").join(", ")+" já está escalado(a) em "+dateLabel(date)+". Use Editar na escala existente.";return;}
  button.disabled=true;button.textContent="Salvando...";
  try{
   const employees=await Promise.all(employeeIds.map(uid=>getDoc(doc(db,"employees",uid))));
@@ -1564,6 +1618,71 @@ async function saveShift(event){
   if(googleCalendarToken)await runGoogleCalendarSync();
  }catch(error){console.error(error);err.textContent=error.message||"Não foi possível salvar as escalas. Confira as regras do Firestore.";}
  finally{button.disabled=false;button.textContent="Adicionar à agenda";}
+}
+function startShiftEdit(id){
+ const s=agendaShiftRows.find(x=>x.id===id);if(!s)return;
+ editingShiftId=id;
+ document.getElementById("shiftDate").value=s.date||"";document.getElementById("shiftStart").value=s.start||"";document.getElementById("shiftEnd").value=s.end||"";document.getElementById("shiftRole").value=s.role||"";
+ selectedShiftEmployees.clear();selectedShiftEmployees.add(s.uid);updateShiftSelectionUI();
+ document.getElementById("saveShiftBtn").textContent="Salvar alteração";document.getElementById("cancelShiftEdit").hidden=false;
+ document.getElementById("shiftError").textContent="Editando a escala de "+(agendaEmployeesById.get(s.uid)?.fullName||"Freelancer")+". Se mudar data ou horário, a pessoa precisa confirmar de novo.";
+ document.getElementById("shiftForm").scrollIntoView({behavior:"smooth",block:"start"});
+}
+function stopShiftEdit(){
+ editingShiftId=null;document.getElementById("shiftForm")?.reset();selectedShiftEmployees.clear();updateShiftSelectionUI();
+ const b=document.getElementById("saveShiftBtn");if(b)b.textContent="Adicionar à agenda";const c=document.getElementById("cancelShiftEdit");if(c)c.hidden=true;
+}
+async function saveShiftEdit(employeeIds,date,start,end,role){
+ const err=document.getElementById("shiftError"),button=document.getElementById("saveShiftBtn"),s=agendaShiftRows.find(x=>x.id===editingShiftId);
+ if(!s){stopShiftEdit();return;}
+ if(employeeIds.length!==1){err.textContent="Na edição, deixe só uma pessoa selecionada. Para trocar a pessoa, cancele esta escala e crie outra.";return;}
+ if(employeeIds[0]!==s.uid){err.textContent="Para trocar a pessoa, cancele esta escala e crie uma nova.";return;}
+ const changedTime=s.date!==date||(s.start||"")!==start||(s.end||"")!==end;
+ button.disabled=true;button.textContent="Salvando...";
+ try{
+  const patch={date,start,end,role,updatedAt:serverTimestamp()};
+  if(changedTime){patch.responseStatus="pending";patch.responseAt=null;}
+  await updateDoc(doc(db,"shifts",s.id),patch);
+  const employee=agendaEmployeesById.get(s.uid);
+  stopShiftEdit();
+  if(changedTime)renderShiftNotify([{shift:{...s,...patch,id:s.id,status:"scheduled"},employee}]);
+  err.textContent="Escala alterada."+(changedTime?" Avise a pessoa pelo WhatsApp: ela precisa confirmar de novo.":"");
+  await loadActiveAgenda();if(googleCalendarToken)await runGoogleCalendarSync();
+ }catch(error){console.error(error);err.textContent="Não foi possível alterar a escala.";}
+ finally{button.disabled=false;if(!editingShiftId)button.textContent="Adicionar à agenda";}
+}
+async function cancelShift(id){
+ const s=agendaShiftRows.find(x=>x.id===id);if(!s)return;
+ const name=agendaEmployeesById.get(s.uid)?.fullName||"Freelancer";
+ if(!confirm("Cancelar a escala de "+name+" em "+dateLabel(s.date)+"?"))return;
+ try{
+  await updateDoc(doc(db,"shifts",id),{status:"cancelled",cancelledAt:serverTimestamp(),cancelledBy:auth.currentUser.uid,cancellationReason:"Cancelada pelo RH",updatedAt:serverTimestamp()});
+  if(editingShiftId===id)stopShiftEdit();
+  document.getElementById("shiftError").textContent="Escala de "+name+" cancelada. Avise a pessoa.";
+  await loadActiveAgenda();if(googleCalendarToken)await runGoogleCalendarSync();
+ }catch(error){console.error(error);alert("Não foi possível cancelar a escala.");}
+}
+// Copia a escala de 7 dias antes (mesmas pessoas, horários e função) para a data escolhida.
+async function repeatLastWeekShifts(){
+ const err=document.getElementById("shiftError"),date=document.getElementById("shiftDate").value;
+ if(!date){err.textContent="Escolha primeiro a data que vai receber a escala.";return;}
+ const from=addDaysKey(date,-7);
+ try{
+  const [prevSnap,targetSnap]=await Promise.all([getDocs(query(collection(db,"shifts"),where("date","==",from))),getDocs(query(collection(db,"shifts"),where("date","==",date)))]);
+  const already=new Set(targetSnap.docs.map(d=>d.data()).filter(x=>x.status!=="cancelled").map(x=>x.uid));
+  const off=shiftDateUnavailable(date);
+  const prev=prevSnap.docs.map(d=>d.data()).filter(x=>x.status!=="cancelled");
+  const copy=prev.filter(x=>!already.has(x.uid)&&agendaEmployeesById.get(x.uid)?.status==="active"&&!off.has(x.uid));
+  const skipped=prev.filter(x=>!copy.includes(x)).map(x=>(agendaEmployeesById.get(x.uid)?.fullName||"Freelancer")+(off.has(x.uid)?" (não pode)":already.has(x.uid)?" (já escalado)":" (inativo)"));
+  if(!copy.length){err.textContent=prev.length?"Nada para copiar de "+dateLabel(from)+": "+skipped.join(", ")+".":"Não há escala em "+dateLabel(from)+" para repetir.";return;}
+  if(!confirm("Copiar a escala de "+dateLabel(from)+" para "+dateLabel(date)+"?\n\n"+copy.map(x=>"• "+(agendaEmployeesById.get(x.uid)?.fullName||"Freelancer")+(x.start&&x.end?" "+x.start+"–"+x.end:"")+(x.role?" ("+x.role+")":"")).join("\n")+(skipped.length?"\n\nFica de fora: "+skipped.join(", "):"")))return;
+  const batch=writeBatch(db),created=[];
+  copy.forEach(x=>{const ref=doc(collection(db,"shifts"));const data={uid:x.uid,date,start:x.start||"",end:x.end||"",role:x.role||"",status:"scheduled",responseStatus:"pending",responseAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid};batch.set(ref,data);created.push({shift:{id:ref.id,...data},employee:agendaEmployeesById.get(x.uid)});});
+  await batch.commit();
+  renderShiftNotify(created);
+  err.textContent=created.length+" escala(s) copiada(s) para "+dateLabel(date)+"."+(skipped.length?" Fora: "+skipped.join(", ")+".":"");
+  await loadActiveAgenda();if(googleCalendarToken)await runGoogleCalendarSync();
+ }catch(error){console.error(error);err.textContent="Não foi possível repetir a escala.";}
 }
 async function submitUnavailable(event,user,employeeId=user.uid){
  event.preventDefault();const form=event.currentTarget,err=document.getElementById("unavailableError"),date=form.unavailableDate.value,reason=form.unavailableReason.value.trim();
@@ -2154,7 +2273,7 @@ async function handlePayClick(event){
  catch(error){console.error(error);message.textContent="Não foi possível salvar. Verifique a conexão.";button.disabled=false;}
 }
 function payrollTemplate(view){
- const point=view==="timeclock",title=point?"Ponto":"Pagamentos",subtitle=point?"Marque, confira e aprove os turnos da equipe.":"Veja quanto pagar a cada pessoa e marque o que já pagou.";
+ const point=view==="timeclock",title=point?"Ponto":"Pagamentos",subtitle=point?"Confira e corrija as marcações de ponto da equipe.":"Veja quanto pagar a cada pessoa e marque o que já pagou.";
  const tabs=point?[["entries","Conferir e corrigir"],["report","Relatório por período"]]:[["pay","Pagar"],["service","Taxa de serviço"],["rates","Valor da hora"]];
  return `<div class="welcome-row"><div><div class="eyebrow">GESTÃO DA EQUIPE</div><h1>${title}</h1><p class="muted">${subtitle}</p></div></div><div class="ops-tabs-wrap"><div class="ops-tabs" role="tablist" aria-label="Seções de ${title}">${tabs.map(([key,label],index)=>`<button class="ops-tab" type="button" role="tab" id="${view}-tab-${key}" aria-controls="${view}-panel-${key}" aria-selected="${index===0}" tabindex="${index===0?0:-1}" data-ops-tab="${key}">${label}</button>`).join("")}</div><div class="ops-tab-panels" id="opsTabPanels"></div></div><template id="opsSource">${legacyPayrollMarkup()}</template>`;
 }
@@ -2283,6 +2402,7 @@ async function saveServiceNight(event){
    await batch.commit();
   }
   document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";updateServicePreview();await loadServiceHistory();
+  await syncGoalRealizedFromService(date.slice(0,7));
   if(document.getElementById("payList"))loadPayScreen();
  }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
  finally{button.disabled=false;await loadServiceTeamForDate();}
@@ -2394,7 +2514,7 @@ function pageTemplate(view){
  return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
 function employeesTemplate(){
- return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Equipe</h1><p class='muted'>Cadastre freelancers manualmente ou aprove inscrições recebidas pelo link.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label><label>Valor da hora (R$)<input id='manualEmployeeRate' inputmode='decimal' maxlength='10' required placeholder='Ex.: 15,00'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Equipe cadastrada</h2></div><div class='employee-list-actions'><select id='employeeStatusFilter' aria-label='Filtrar colaboradores'><option value='all'>Todos os cadastros</option><option value='active'>Ativos</option><option value='inactive'>Inativos</option><option value='pending'>Pendentes</option><option value='rejected'>Recusados</option></select><button class='btn btn-outline' id='migrateGoalEligibility'>Preparar acesso às metas</button><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
+ return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Equipe</h1><p class='muted'>Cadastre freelancers ou aprove quem se cadastrou pelo app. Cadastros novos também aparecem em Hoje.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label><label>Valor da hora (R$)<input id='manualEmployeeRate' inputmode='decimal' maxlength='10' required placeholder='Ex.: 15,00'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Equipe cadastrada</h2></div><div class='employee-list-actions'><select id='employeeStatusFilter' aria-label='Filtrar colaboradores'><option value='all'>Todos os cadastros</option><option value='active'>Ativos</option><option value='inactive'>Inativos</option><option value='pending'>Pendentes</option><option value='rejected'>Recusados</option></select><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
 }
 async function saveManualEmployee(event){
  event.preventDefault();if(!currentAdmin)return;
@@ -2457,28 +2577,6 @@ async function saveEmployeeChanges(event,employeeId,emailLocked){
   await updateDoc(doc(db,"employees",employeeId),{fullName,phone,email,admissionDate,birthday,pixKey,goalsEligibleAt,goalsManualOverride,goalsOverrideUpdatedAt:serverTimestamp(),goalsOverrideUpdatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
   closeEmployeeEditor();await loadEmployees();
  }catch(err){console.error("Erro ao editar colaborador:",err);error.textContent=err.message||"Não foi possível salvar. Confira as permissões do Firestore.";button.disabled=false;button.textContent="Salvar alterações";}
-}
-async function migrateGoalEligibility(){
- if(!currentAdmin)return;
- const button=document.getElementById("migrateGoalEligibility");if(!button)return;
- if(!confirm("Preparar a data de liberação das metas para todos os colaboradores com data de admissão? Nenhuma liberação manual será alterada."))return;
- button.disabled=true;button.textContent="Preparando...";
- try{
-  const snap=await getDocs(collection(db,"employees"));
-  const pending=snap.docs.filter(d=>!d.data().goalsEligibleAt&&calculateGoalsEligibleAt(d.data().admissionDate));
-  let updated=0;
-  for(let i=0;i<pending.length;i+=450){
-   const batch=writeBatch(db);
-   pending.slice(i,i+450).forEach(d=>{
-    const eligible=calculateGoalsEligibleAt(d.data().admissionDate);
-    batch.update(d.ref,{goalsEligibleAt:Timestamp.fromDate(eligible),goalsManualOverride:d.data().goalsManualOverride===true,updatedAt:serverTimestamp()});
-   });
-   await batch.commit();updated+=pending.slice(i,i+450).length;
-  }
-  await loadEmployees();
-  alert("Preparação concluída: "+updated+" cadastro(s) atualizado(s). Cadastros sem data de admissão precisam ser corrigidos manualmente.");
- }catch(error){console.error("RH Città - erro ao preparar acesso às metas:",error);alert("Não foi possível preparar os cadastros. Confira as permissões do Firestore e tente novamente.");}
- finally{button.disabled=false;button.textContent="Preparar acesso às metas";}
 }
 // Cadastros antigos guardavam o motivo do desligamento no próprio documento do colaborador,
 // que ele consegue ler. Move esses dados para employee_private (somente RH) uma única vez.
@@ -2634,15 +2732,15 @@ function navigate(view){
   content.innerHTML=employeesTemplate();
   document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);
   document.getElementById("employeeStatusFilter").addEventListener("change",loadEmployees);
-  document.getElementById("migrateGoalEligibility").addEventListener("click",migrateGoalEligibility);
   document.getElementById("manualEmployeeForm").addEventListener("submit",saveManualEmployee);
   loadEmployees();
  }else if(view==="goals"){
   content.innerHTML=goalsTemplate();
   document.getElementById("goalForm").addEventListener("submit",saveGoal);
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
+  document.getElementById("goalRealizedManual").addEventListener("change",refreshGoalRealizedAuto);
   loadGoalForMonth();loadGoalHistory();
- }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("shiftList").addEventListener("click",handleWhatsappClick);document.getElementById("shiftNotify").addEventListener("click",handleWhatsappClick);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
+ }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("shiftList").addEventListener("click",event=>{handleWhatsappClick(event);const e=event.target.closest("[data-edit-shift]");if(e)startShiftEdit(e.dataset.editShift);const c=event.target.closest("[data-cancel-shift]");if(c)cancelShift(c.dataset.cancelShift);});document.getElementById("shiftDate").addEventListener("change",updateShiftSelectionUI);document.getElementById("repeatLastWeek").addEventListener("click",repeatLastWeekShifts);document.getElementById("cancelShiftEdit").addEventListener("click",()=>{stopShiftEdit();document.getElementById("shiftError").textContent="";});document.getElementById("shiftNotify").addEventListener("click",handleWhatsappClick);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
  }else if(view==="reservations"){renderReservationsPage(content);
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();
