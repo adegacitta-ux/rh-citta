@@ -234,12 +234,20 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <section class="emp-view" data-emp-view="meta" hidden>
         <h2 class="emp-title">Meta do mês</h2>
         <div class="emp-card gm-recado" id="employeeTeamMessage" hidden></div>
-        <div class="emp-card gm-goal gm-reward employee-goal-panel" id="employeeGoalSummary"><p class="muted">Carregando…</p></div>
-        <div class="emp-card gm-calendar" id="employeeCalendar" hidden></div>
-        <div class="emp-card gm-mine" id="employeeParticipation" hidden></div>
-        <div class="emp-card gm-tip" id="employeeTip" hidden></div>
-        <div class="emp-card gm-bonus" id="employeeBonusCard" hidden></div>
-        <div class="emp-card gm-album" id="employeeAlbum" hidden></div>
+        <div class="gm-switch" role="tablist" aria-label="Tipo de meta">
+          <button type="button" role="tab" data-meta-switch="coletiva">🏆 Meta coletiva</button>
+          <button type="button" role="tab" data-meta-switch="individual">🙋 Meta individual</button>
+        </div>
+        <div class="gm-pane" data-meta-pane="coletiva">
+          <div class="emp-card gm-goal gm-reward employee-goal-panel" id="employeeGoalSummary"><p class="muted">Carregando…</p></div>
+          <div class="emp-card gm-calendar" id="employeeCalendar" hidden></div>
+          <div class="emp-card gm-album" id="employeeAlbum" hidden></div>
+        </div>
+        <div class="gm-pane" data-meta-pane="individual" hidden>
+          <div class="emp-card gm-mine" id="employeeParticipation" hidden></div>
+          <div class="emp-card gm-bonus" id="employeeBonusCard" hidden></div>
+          <div class="emp-card gm-tip" id="employeeTip" hidden></div>
+        </div>
         ${employeeHelp("Como funciona a meta",["A meta coletiva do mês mostra quanto a equipe já alcançou. Cada atendimento e cada cuidado contam.","O acompanhamento fica disponível após 6 meses da sua data de admissão, ou antes, se o RH liberar.","Quando a meta é batida, quem trabalhou no mês entra no bônus: um valor fixo mais um adicional por hora trabalhada. O RH confere os cálculos no fechamento do mês antes de aprovar o pagamento.","A dica do dia muda todo dia e combina com a sua função. As dicas não mudam valores, horas nem o bônus."])}
       </section>
 
@@ -278,6 +286,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   loadEmployeeTip(profile,employeeId);
   loadEmployeeTeamMessage();
   loadEmployeeParticipation(employeeId);
+  bindMetaSwitch();
   loadEmployeeAgenda(user,employeeId);
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{
@@ -1446,9 +1455,12 @@ function gmAnimateCounter(el,target){
 }
 // Confete leve: ~36 peças com CSS (transform/opacity), removidas depois de 3,2 s. Não roda com "reduzir movimento".
 function gmWhenMetaVisible(fn,delay=0){
- const tab=document.querySelector('[data-emp-view="meta"]');
- if(tab&&tab.hidden){const obs=new MutationObserver(()=>{if(!tab.hidden){obs.disconnect();setTimeout(fn,delay);}});obs.observe(tab,{attributes:true,attributeFilter:["hidden"]});}
- else setTimeout(fn,delay);
+ // Espera a aba Meta e o painel "Meta coletiva" estarem visíveis (a surpresa não acontece escondida).
+ const tab=document.querySelector('[data-emp-view="meta"]'),pane=document.querySelector('[data-meta-pane="coletiva"]');
+ const visible=()=>!(tab&&tab.hidden)&&!(pane&&pane.hidden);
+ if(visible()){setTimeout(fn,delay);return;}
+ const obs=new MutationObserver(()=>{if(visible()){obs.disconnect();setTimeout(fn,delay);}});
+ [tab,pane].filter(Boolean).forEach(el=>obs.observe(el,{attributes:true,attributeFilter:["hidden"]}));
 }
 function gmConfetti(host,count=36){
  if(!host||gmReducedMotion())return;
@@ -1589,6 +1601,19 @@ async function bindTeamMessageAdmin(){
  form.addEventListener("submit",e=>{e.preventDefault();save({text:text.value,signature:sign.value});});
  document.getElementById("clearTeamMessage").addEventListener("click",()=>save({text:"",signature:sign.value}));
  try{const snap=await getDoc(doc(db,"team_message","current"));if(snap.exists()){text.value=snap.data().text||"";sign.value=snap.data().signature||"";}}catch(e){console.warn(e);}
+}
+// Aba Meta separada em "Meta coletiva" (equipe) e "Meta individual" (a própria pessoa). Lembra a escolha na sessão.
+const META_PANE_KEY="rhCittaMetaPane";
+function showMetaPane(id){
+ if(id!=="individual")id="coletiva";
+ document.querySelectorAll("[data-meta-pane]").forEach(p=>{p.hidden=p.dataset.metaPane!==id;});
+ document.querySelectorAll("[data-meta-switch]").forEach(b=>{const on=b.dataset.metaSwitch===id;b.classList.toggle("is-active",on);b.setAttribute("aria-selected",on?"true":"false");});
+ try{sessionStorage.setItem(META_PANE_KEY,id);}catch(e){}
+}
+function bindMetaSwitch(){
+ document.querySelectorAll("[data-meta-switch]").forEach(b=>b.addEventListener("click",()=>showMetaPane(b.dataset.metaSwitch)));
+ let saved="coletiva";try{saved=sessionStorage.getItem(META_PANE_KEY)||"coletiva";}catch(e){}
+ showMetaPane(saved);
 }
 // --- Nossa Conquista, fase 3: Minha participação (dados da própria pessoa; sem ranking nem R$) ---
 function spMinutesOfDay(date){

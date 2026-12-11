@@ -990,3 +990,11 @@ button.gm-stage{cursor:pointer}
 .gm-badge.is-on>span{filter:none;opacity:1;background:radial-gradient(circle at 35% 30%,#fff3c4,#e3b858 65%,#b8862f);animation:gmMsPop .8s cubic-bezier(.3,1.6,.5,1) .4s both}
 .gm-badge.is-on b{color:#713c36}.gm-badge.is-on small{color:#8a7b5c;font-weight:600}
 @media(prefers-reduced-motion:reduce){.gm-badge>span{animation:none!important}}
+
+/* Meta coletiva x Meta individual */
+.gm-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:0 0 14px;border-radius:14px;background:#f1ece3;position:sticky;top:6px;z-index:5}
+.gm-switch button{min-height:44px;border:0;border-radius:11px;background:transparent;color:#77776f;font:700 14px "DM Sans",Arial,sans-serif;cursor:pointer;transition:background .2s,color .2s,box-shadow .2s}
+.gm-switch button.is-active{background:#fff;color:#713c36;box-shadow:0 2px 8px -3px #0003,inset 0 0 0 1px #ecd9ad}
+.gm-pane{animation:gmCardIn .35s ease both}
+.gm-pane[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.gm-pane{animation:none}}

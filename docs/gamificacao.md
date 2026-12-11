@@ -128,3 +128,7 @@ XP, níveis, ranking e premiação **não existem** nesta fase. A base comporta:
   - Pontualidade: ≥ 3 escalas com horário e entrada até 10 min depois do início em todas.
   - Disponível para ajudar: ≥ 4 escalas confirmadas ("Vou") no mês.
 - Dados: `time_entries` e `shifts` da própria pessoa (regras já existentes). Nada novo no Firestore.
+- A aba Meta tem dois botões (Ronan, 11/12): **Meta coletiva** (Missão + marcos, Calendário, Álbum) e
+  **Meta individual** (Minha participação, Seu bônus, Dica do dia). O Recado dos chefes fica acima
+  dos botões. A escolha fica salva na sessão (`rhCittaMetaPane`). Surpresas e comemorações só rodam
+  com o painel coletivo visível. Futuro XP pessoal entra no painel individual.
