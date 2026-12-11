@@ -63,3 +63,36 @@ export function shortDate(dateKey) {
   const [, m, d] = String(dateKey).split("-");
   return d + "/" + m;
 }
+
+// Separa escalas em "de hoje em diante" e "dias anteriores" (nada é apagado, só escondido na tela).
+// today = noite de trabalho atual (antes das 06h ainda conta a noite anterior). Sem data fica em upcoming.
+export function splitShiftsByDay(shifts = [], today) {
+  const upcoming = [], past = [];
+  for (const s of shifts) ((s.date || "") && s.date < today ? past : upcoming).push(s);
+  return { upcoming, past };
+}
+
+// Aviso mensal no WhatsApp: agrupa por pessoa as escalas do mês (de hoje em diante),
+// sem canceladas nem recusadas. signature muda quando a escala da pessoa muda,
+// para o botão voltar a "Avisar" depois de uma edição ou de um dia novo.
+function activeUpcoming(shifts, today) {
+  return shifts.filter(s => s && s.uid && s.date && s.date >= today && s.status !== "cancelled" && (s.responseStatus || "pending") !== "declined");
+}
+
+export function noticeMonths(shifts = [], today) {
+  return [...new Set(activeUpcoming(shifts, today).map(s => s.date.slice(0, 7)))].sort();
+}
+
+export function monthNoticePeople(shifts = [], monthKey, today) {
+  const byUid = new Map();
+  for (const s of activeUpcoming(shifts, today)) {
+    if (s.date.slice(0, 7) !== monthKey) continue;
+    if (!byUid.has(s.uid)) byUid.set(s.uid, []);
+    byUid.get(s.uid).push(s);
+  }
+  return [...byUid.entries()].map(([uid, list]) => {
+    const sorted = [...list].sort((a, b) => a.date.localeCompare(b.date) || String(a.start || "").localeCompare(String(b.start || "")));
+    const signature = sorted.map(s => [s.id, s.date, s.start || "", s.end || "", s.role || ""].join("|")).join(";");
+    return { uid, shifts: sorted, signature };
+  });
+}

@@ -125,7 +125,15 @@
     var el = document.getElementById(BAR_ID);
     return el && !el.hidden && !el.classList.contains("install");
   }
-  function canInstall() { return !isStandalone() && (deferredPrompt || isIOS()); }
+  // Só em celular/tablet: no computador o convite não aparece (pedido do Ronan, 11/12).
+  function isMobileDevice() {
+    if (isIOS()) return true;
+    var ua = navigator.userAgent || "";
+    if (/Android|Mobi|iPhone|iPad|iPod/i.test(ua)) return true;
+    try { if (navigator.userAgentData && navigator.userAgentData.mobile) return true; } catch (e) {}
+    return false;
+  }
+  function canInstall() { return !isStandalone() && isMobileDevice() && (deferredPrompt || isIOS()); }
   function offerInstall() {
     if (!canInstall() || recentlyDismissed() || statusBarVisible()) return;
     show("install", "Instale o RH Città no celular e abra direto pela tela inicial.", { label: "Instalar app", onClick: installApp });

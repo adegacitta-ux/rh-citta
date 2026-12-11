@@ -45,3 +45,29 @@ test("plan skips people who can't or are already scheduled", () => {
 });
 
 test("short date", () => { assert.equal(shortDate("2026-12-03"), "03/12"); });
+
+test("splitShiftsByDay hides past days only", async () => {
+  const { splitShiftsByDay } = await import("./escala-mes.mjs");
+  const rows = [{ date: "2026-12-08" }, { date: "2026-12-10" }, { date: "2026-12-11" }, { date: "2026-12-19" }, {}];
+  const { upcoming, past } = splitShiftsByDay(rows, "2026-12-10");
+  assert.deepEqual(past.map(s => s.date), ["2026-12-08"]);
+  assert.deepEqual(upcoming.map(s => s.date), ["2026-12-10", "2026-12-11", "2026-12-19", undefined]);
+});
+
+test("month notice groups upcoming shifts per person, skipping cancelled/declined/past", async () => {
+  const { noticeMonths, monthNoticePeople } = await import("./escala-mes.mjs");
+  const rows = [
+    { id: "a", uid: "julia", date: "2026-12-24", start: "18:00", end: "02:00" },
+    { id: "b", uid: "julia", date: "2026-12-17", start: "18:00", end: "02:00" },
+    { id: "c", uid: "julia", date: "2026-12-05" },
+    { id: "d", uid: "ana", date: "2026-12-18", status: "cancelled" },
+    { id: "e", uid: "ana", date: "2026-12-19", responseStatus: "declined" },
+    { id: "f", uid: "ana", date: "2027-01-02" },
+  ];
+  assert.deepEqual(noticeMonths(rows, "2026-12-11"), ["2026-12", "2027-01"]);
+  const dec = monthNoticePeople(rows, "2026-12", "2026-12-11");
+  assert.equal(dec.length, 1);
+  assert.deepEqual(dec[0].shifts.map(s => s.id), ["b", "a"]);
+  const edited = monthNoticePeople(rows.map(s => s.id === "a" ? { ...s, start: "19:00" } : s), "2026-12", "2026-12-11");
+  assert.notEqual(edited[0].signature, dec[0].signature);
+});

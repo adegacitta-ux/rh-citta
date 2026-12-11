@@ -11,12 +11,12 @@
  * Arquivos do app: rede primeiro (sempre a versão mais nova quando há internet) e cópia local
  * só quando a rede falha. Para soltar uma versão nova do service worker, troque SW_VERSION.
  */
-const SW_VERSION = "20261211-pwa1";
+const SW_VERSION = "20261211-pwa2";
 const APP_CACHE = "rh-citta-app-" + SW_VERSION;
 const LIB_CACHE = "rh-citta-lib-v1";
 const CACHE_PREFIX = "rh-citta-";
 const NAVIGATION_TIMEOUT_MS = 6000;
-const SHELL_URLS = ["./", "./manifest.webmanifest", "./favicon.svg?v=20261208", "./icons/icon-192.png", "./icons/apple-touch-icon.png?v=20261211-pwa1", "./pwa.js?v=20261211-pwa1"];
+const SHELL_URLS = ["./", "./manifest.webmanifest", "./favicon.svg?v=20261208", "./icons/icon-192.png", "./icons/apple-touch-icon.png?v=20261211-pwa1", "./pwa.js?v=20261211-pwa2"];
 
 // Decide o que fazer com um pedido. Retorna "app", "lib" ou null (não mexe: vai direto à rede).
 function cachePolicy(request, scopeUrl) {
