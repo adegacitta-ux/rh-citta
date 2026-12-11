@@ -390,6 +390,37 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // Gorjeta e desconto (mercadoria, porção) por pessoa e dia, lançados pelo RH na tela Pagar.
+    // O colaborador ativo lê só os próprios, para ver em "Meus ganhos". Sem edição: para
+    // corrigir, o RH apaga e lança de novo. Dia já pago não aceita lançar nem apagar.
+    function payDayIsPaid(date, employeeId) {
+      let payPath = /databases/$(database)/documents/daily_payments/$(date + '_' + employeeId);
+      return exists(payPath) && get(payPath).data.status == 'paid';
+    }
+
+    match /pay_adjustments/{adjustmentId} {
+      allow get, list: if isAdmin() || (isActiveEmployee()
+        && resource.data.employeeId == employeeIdForAuth());
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['date', 'employeeId', 'employeeName', 'kind', 'amount', 'note', 'createdAt', 'createdBy'])
+        && request.resource.data.keys().hasAll(['date', 'employeeId', 'kind', 'amount', 'createdAt', 'createdBy'])
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.employeeId is string
+        && request.resource.data.employeeId.size() > 0
+        && request.resource.data.kind in ['tip', 'deduction']
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.amount <= 10000
+        && (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 80))
+        && (!('employeeName' in request.resource.data) || (request.resource.data.employeeName is string && request.resource.data.employeeName.size() <= 120))
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdBy == request.auth.uid
+        && !payDayIsPaid(request.resource.data.date, request.resource.data.employeeId);
+      allow delete: if isAdmin() && !payDayIsPaid(resource.data.date, resource.data.employeeId);
+      allow update: if false;
+    }
+
     // Parcela individual da taxa de serviço (uma por pessoa e noite): o RH grava;
     // o colaborador ativo lê só a própria. A noite completa segue só para o RH.
     match /service_shares/{shareId} {
@@ -696,7 +727,8 @@ service cloud.firestore {
         && collectionId != 'gamificationEvents'
         && collectionId != 'gamificationProfiles'
         && collectionId != 'gamificationLevelUps'
-        && collectionId != 'missing_items';
+        && collectionId != 'missing_items'
+        && collectionId != 'pay_adjustments';
     }
   }
 }

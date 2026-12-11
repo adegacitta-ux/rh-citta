@@ -1,11 +1,11 @@
 import { auth, db } from "./firebase.js";
 import { renderReservationsPage } from "./reservations.js?v=20261210-nomes1";
-import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey } from "./payroll.mjs?v=20261211-bonusmes1";
+import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261211-gorjeta1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage } from "./whatsapp.mjs?v=20261211-avisomes1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople } from "./escala-mes.mjs?v=20261211-avisomes1";
-import { buildDashboard } from "./dashboard.mjs?v=20261211-taxa1";
+import { buildDashboard } from "./dashboard.mjs?v=20261211-gorjeta1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin } from "./checklist.js?v=20261211-check1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
@@ -34,6 +34,7 @@ let timeClockAdminUnsubscribe=null;
 let timeClockAdminKnownIds=null;
 let timeClockAdminRows=[];
 let payScreenRows=[];
+let payScreenEmployees=[];
 let serviceDayWorkers=[],serviceRecipients=[],serviceAddedRecipients=[],serviceDefaultPercent=null,serviceNightExisting=null,serviceNightLocked=false,serviceOpenShifts=[],pendingExitFixId=null;
 let employeeClockReminderTimer=null;
 
@@ -249,7 +250,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <section class="emp-view" data-emp-view="ganhos" hidden>
         <h2 class="emp-title">Meus ganhos</h2>
         <div id="employeeEarnings"><p class="muted">Calculando…</p></div>
-        ${employeeHelp("Como é calculado",["Valor do dia = horas do ponto × seu valor da hora + sua parte da taxa de serviço da noite (dividida igualmente entre quem trabalhou).","Mostra os últimos 2 meses. Dias já pagos ficam com o valor que foi pago.","Se algum dia estiver errado (saída esquecida, horário a mais ou a menos), avise o RH."])}
+        ${employeeHelp("Como é calculado",["Valor do dia = horas do ponto × seu valor da hora + sua parte da taxa de serviço da noite (dividida igualmente entre quem trabalhou).","Gorjeta lançada pelo RH soma no dia. Desconto (mercadoria ou porção que você pegou) diminui o valor do dia.","Mostra os últimos 2 meses. Dias já pagos ficam com o valor que foi pago.","Se algum dia estiver errado (saída esquecida, horário a mais ou a menos), avise o RH."])}
       </section>
 
       <section class="emp-view" data-emp-view="agenda" id="employeeAgendaPanel" hidden>
@@ -401,22 +402,27 @@ function employeeEarningsDayRow(day){
  const parts=[];
  if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+empMoney(shown.hourlyRate)+specialRateTag(shown):""));
  if(shown.serviceAmount>0)parts.push("Taxa de serviço "+empMoney(shown.serviceAmount));
+ (shown.adjustments||[]).forEach(a=>parts.push(a.kind==="tip"?"Gorjeta "+empMoney(a.amount):"Desconto"+(a.note?" ("+escapeHtml(a.note)+")":"")+" −"+empMoney(a.amount)));
  let note="";
  if(day.problems.includes("open-shift"))note="Saída em aberto";
  else if(day.problems.includes("missing-rate"))note="Valor da hora a definir";
  else if(!day.paid&&day.serviceMissing)note="Taxa de serviço ainda não lançada";
- const working=day.openShifts>0&&!shown.minutes;
+ const working=day.openShifts>0&&!shown.minutes&&!(shown.adjustments||[]).length;
  return `<li class="emp-earn-row"><div><b>${clockShortDateLabel(new Date(day.date+"T12:00:00"))}</b>${working?"":`<small>${parts.join(" + ")||"—"}</small>`}${note?`<small class="emp-earn-note">${working?"Turno em andamento":note}</small>`:""}</div><strong>${working?"…":empMoney(shown.totalAmount)}</strong></li>`;
 }
 async function loadEmployeeEarnings(profile,employeeId){
  const target=document.getElementById("employeeEarnings");if(!target)return;
  const from=addDaysKey(todayKey(),-EMPLOYEE_EARNINGS_DAYS),month=currentMonthKey();
  try{
-  const [entriesResult,paymentsResult,sharesResult]=await Promise.allSettled([
+  const [entriesResult,paymentsResult,sharesResult,adjResult]=await Promise.allSettled([
    fetchEmployeeRecentEntries(employeeId),
    getDocs(query(collection(db,"daily_payments"),where("employeeId","==",employeeId))),
-   getDocs(query(collection(db,"service_shares"),where("employeeId","==",employeeId)))
+   getDocs(query(collection(db,"service_shares"),where("employeeId","==",employeeId))),
+   getDocs(query(collection(db,"pay_adjustments"),where("employeeId","==",employeeId)))
   ]);
+  // Gorjeta e desconto: se a regra ainda não foi publicada, os ganhos aparecem sem eles.
+  if(adjResult.status!=="fulfilled")console.warn("RH Città - gorjeta/desconto do colaborador indisponíveis:",adjResult.reason);
+  const adjustments=adjResult.status==="fulfilled"?adjResult.value.docs.map(d=>({id:d.id,...d.data()})).filter(a=>(a.date||"")>=from):[];
   if(entriesResult.status!=="fulfilled")throw entriesResult.reason;
   if(paymentsResult.status!=="fulfilled")console.warn("RH Città - pagamentos do colaborador indisponíveis:",paymentsResult.reason);
   if(sharesResult.status!=="fulfilled")console.warn("RH Città - taxa de serviço do colaborador indisponível:",sharesResult.reason);
@@ -427,7 +433,7 @@ async function loadEmployeeEarnings(profile,employeeId){
    nightsByDate.get(s.date).participants.push({uid:employeeId,name:profile.fullName,amount:Number(s.amount)||0});
   });
   const shifts=entriesResult.value.map(e=>({employeeId,name:profile.fullName,day:clockEntryDayKey(e.entryAt),minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null}));
-  const person=buildPayDays({shifts,payments,nights:[...nightsByDate.values()],employees:[{id:employeeId,...profile}],specialDay:await specialDayResolver()})[0];
+  const person=buildPayDays({shifts,payments,adjustments,nights:[...nightsByDate.values()],employees:[{id:employeeId,...profile}],specialDay:await specialDayResolver()})[0];
   const days=person?person.days:[];
   const due=days.filter(d=>!d.paid).sort((a,b)=>b.date.localeCompare(a.date));
   const paidMonth=days.filter(d=>d.paid&&d.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date));
@@ -992,7 +998,7 @@ function renderAdmin(){
 function birthdayLabel(x){if(/^\d{2}\/\d{2}$/.test(x?.birthday||""))return x.birthday;const m=/^\d{4}-(\d{2})-(\d{2})/.exec(x?.birthDate||"");return m?m[2]+"/"+m[1]:"";}
 // Backup sob demanda (só RH): baixa um .json com todas as coleções. Custa uma leitura por
 // documento, então é para usar de vez em quando (ex.: uma vez por mês), não todo dia.
-const BACKUP_COLLECTIONS=["checklist_templates","checklist_items","gamificationEvents","gamificationProfiles","gamificationLevelUps","missing_items","employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","goal_bonus_rules","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","reservations","reservation_day_settings","payroll_entries","payroll_closures","gamificationTips","team_message"];
+const BACKUP_COLLECTIONS=["checklist_templates","checklist_items","gamificationEvents","gamificationProfiles","gamificationLevelUps","missing_items","employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","pay_adjustments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","goal_bonus_rules","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","reservations","reservation_day_settings","payroll_entries","payroll_closures","gamificationTips","team_message"];
 function backupValue(value){if(value===null||value===undefined)return value;if(typeof value.toDate==="function")return value.toDate().toISOString();if(Array.isArray(value))return value.map(backupValue);if(typeof value==="object"){const out={};Object.entries(value).forEach(([k,v])=>out[k]=backupValue(v));return out;}return value;}
 async function buildBackup(){
  const data={exportedAt:new Date().toISOString(),exportedBy:auth.currentUser?.email||auth.currentUser?.uid||"",collections:{}},failed=[];let total=0;
@@ -2781,7 +2787,7 @@ function legacyPayrollMarkup(){
 // Ao marcar como pago, o valor do dia fica gravado em daily_payments.
 function payScreenTemplate(){
  const panel=document.createElement("div");panel.className="panel pay-screen";
- panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período"><button class="btn btn-outline" type="button" data-pay-range="open">Em aberto</button><button class="btn btn-outline" type="button" data-pay-range="month">Este mês</button><button class="btn btn-outline" type="button" data-pay-range="last">Mês passado</button></div><details class="pay-more"><summary>Outro período e opções</summary><div class="pay-period"><label>De<input id="payFrom" type="date"></label><label>Até<input id="payTo" type="date"></label></div><label class="pay-show-paid"><input id="payShowPaid" type="checkbox"> Mostrar dias já pagos dentro de cada pessoa</label></details></div><div id="paySummary" class="pay-summary" aria-live="polite"></div><section id="payBonus" class="pay-bonus-month" aria-live="polite"></section><p class="form-error" id="payMessage" role="status"></p><div id="payList" class="pay-list"><p class="muted">Carregando...</p></div>`;
+ panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período"><button class="btn btn-outline" type="button" data-pay-range="open">Em aberto</button><button class="btn btn-outline" type="button" data-pay-range="month">Este mês</button><button class="btn btn-outline" type="button" data-pay-range="last">Mês passado</button></div><details class="pay-more"><summary>Outro período e opções</summary><div class="pay-period"><label>De<input id="payFrom" type="date"></label><label>Até<input id="payTo" type="date"></label></div><label class="pay-show-paid"><input id="payShowPaid" type="checkbox"> Mostrar dias já pagos dentro de cada pessoa</label></details></div><div id="paySummary" class="pay-summary" aria-live="polite"></div><button class="btn btn-outline pay-adj-open" type="button" data-adj-open="">＋ Gorjeta ou desconto</button><form id="payAdjForm" class="pay-adj-form" hidden><div class="pay-adj-kind" role="group" aria-label="Tipo"><button type="button" class="is-active" data-adj-kind="tip" aria-pressed="true">💰 Gorjeta</button><button type="button" data-adj-kind="deduction" aria-pressed="false">➖ Desconto</button></div><label>Quem<select id="payAdjEmployee" required></select></label><div class="pay-adj-row"><label>Valor (R$)<input id="payAdjAmount" inputmode="decimal" autocomplete="off" placeholder="0,00" required></label><label>Dia<input id="payAdjDate" type="date" required></label></div><label><span id="payAdjNoteLabel">Observação (opcional)</span><input id="payAdjNote" maxlength="80" placeholder="Ex.: mesa 12"></label><p class="form-error" id="payAdjError" role="status"></p><div class="pay-adj-actions"><button class="btn btn-dark" type="submit" id="payAdjSave">Lançar gorjeta</button><button class="btn btn-outline" type="button" id="payAdjCancel">Cancelar</button></div><details class="pay-adj-help"><summary>ⓘ Como funciona</summary><p class="muted">Gorjeta soma e desconto (mercadoria, porção) diminui o valor a pagar da pessoa naquele dia. Aparece para ela em Ganhos. Depois que o dia é pago, o lançamento fica guardado no pagamento e não pode mais ser apagado; para corrigir, desfaça o pagamento do dia.</p></details></form><section id="payBonus" class="pay-bonus-month" aria-live="polite"></section><p class="form-error" id="payMessage" role="status"></p><div id="payList" class="pay-list"><p class="muted">Carregando...</p></div>`;
  return panel;
 }
 function setPayRange(kind){
@@ -2799,6 +2805,7 @@ function bindPayScreen(){
  ["payFrom","payTo"].forEach(id=>document.getElementById(id).addEventListener("change",()=>{document.querySelectorAll("[data-pay-range]").forEach(b=>b.classList.remove("is-active"));loadPayScreen();}));
  document.getElementById("payShowPaid").addEventListener("change",renderPayScreen);
  document.getElementById("payList").addEventListener("click",handlePayClick);
+ bindPayAdjustments();
  const bonusBox=document.getElementById("payBonus");
  bonusBox.addEventListener("click",handleBonusClick);
  bonusBox.addEventListener("change",e=>{if(e.target.id==="payBonusMonth")loadMonthBonus(e.target.value);});
@@ -2811,14 +2818,16 @@ async function loadPayScreen(){
  if(!from||!to||from>to){list.innerHTML='<p class="form-error">Confira o período.</p>';return;}
  list.innerHTML='<p class="muted">Calculando...</p>';
  try{
-  const [clockSnap,paySnap,nightSnap,employeeSnap]=await Promise.all([
+  const [clockSnap,paySnap,nightSnap,employeeSnap,adjSnap]=await Promise.all([
    getDocs(clockEntriesRangeQuery(from,to)),
    getDocs(query(collection(db,"daily_payments"),where("date",">=",from),where("date","<=",to))),
    getDocs(query(collection(db,"service_nights"),where("date",">=",from),where("date","<=",to))),
-   getDocs(collection(db,"employees"))
+   getDocs(collection(db,"employees")),
+   getDocs(query(collection(db,"pay_adjustments"),where("date",">=",from),where("date","<=",to)))
   ]);
   const shifts=clockSnap.docs.map(d=>d.data()).filter(e=>e.entryAt&&(e.employeeId||e.uid)).map(e=>({employeeId:e.employeeId||e.uid,name:e.employeeName,day:clockEntryDayKey(e.entryAt),minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null}));
-  payScreenRows=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights:nightSnap.docs.map(d=>d.data()),employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()})),specialDay:await specialDayResolver()});
+  payScreenEmployees=employeeSnap.docs.map(d=>({id:d.id,...d.data()}));
+  payScreenRows=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights:nightSnap.docs.map(d=>d.data()),adjustments:adjSnap.docs.map(d=>({id:d.id,...d.data()})),employees:payScreenEmployees,specialDay:await specialDayResolver()});
   renderPayScreen();
  }catch(error){console.error("Erro na tela de pagamento:",error);list.innerHTML='<p class="form-error">Não foi possível calcular os pagamentos. Verifique a conexão e tente novamente.</p>';}
 }
@@ -2828,6 +2837,8 @@ function payDayLine(day){
  const parts=[];
  if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+money(shown.hourlyRate)+"/h"+specialRateTag(shown):""));
  if(shown.serviceAmount>0)parts.push("taxa "+money(shown.serviceAmount));
+ if(shown.tipAmount>0)parts.push("gorjeta "+money(shown.tipAmount));
+ if(shown.deductionAmount>0)parts.push("desconto −"+money(shown.deductionAmount));
  const notes=[];
  if(day.problems.includes("open-shift"))notes.push("Turno em aberto: registre a saída no Ponto.");
  if(day.problems.includes("missing-rate"))notes.push("Sem valor-hora nesta data: cadastre em Valor da hora.");
@@ -2836,8 +2847,9 @@ function payDayLine(day){
  if(day.changedAfterPayment)notes.push("Valor atual "+money(day.totalAmount)+" mudou depois do pagamento (diferença "+money(day.totalAmount-day.paidSnapshot.totalAmount)+").");
  const action=day.paid
   ?`<span class="pay-badge">Pago</span><button class="text-button pay-undo" type="button" data-unpay="${escapeHtml(day.key)}">Desfazer</button>`
-  :(day.payable?`<button class="text-button" type="button" data-pay-day="${escapeHtml(day.key)}">Pagar só este</button>`:"");
- return `<li class="pay-day ${day.paid?"is-paid":""}"><div class="pay-day-info"><b>${dateLabel(day.date)}</b><small>${parts.join(" + ")||hours+" h"}</small>${notes.map(n=>`<small class="pay-note">${escapeHtml(n)}</small>`).join("")}</div><div class="pay-day-action"><strong>${money(shown.totalAmount)}</strong>${action}</div></li>`;
+  :(day.payable&&day.totalAmount>0?`<button class="text-button" type="button" data-pay-day="${escapeHtml(day.key)}">Pagar só este</button>`:"");
+ const adjs=(shown.adjustments||[]).map(a=>`<small class="pay-adj-line is-${a.kind}">${a.kind==="tip"?"💰 Gorjeta":"➖ Desconto"} ${a.kind==="tip"?"":"−"}${money(a.amount)}${a.note?" · "+escapeHtml(a.note):""}${!day.paid&&a.id?` <button class="text-button pay-adj-del" type="button" data-adj-del="${escapeHtml(a.id)}" aria-label="Apagar lançamento">apagar</button>`:""}</small>`).join("");
+ return `<li class="pay-day ${day.paid?"is-paid":""}"><div class="pay-day-info"><b>${dateLabel(day.date)}</b><small>${parts.join(" + ")||hours+" h"}</small>${adjs}${notes.map(n=>`<small class="pay-note">${escapeHtml(n)}</small>`).join("")}</div><div class="pay-day-action"><strong>${money(shown.totalAmount)}</strong>${action}</div></li>`;
 }
 function payInitials(name){return String(name||"?").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("").toUpperCase();}
 function payCard(p,showPaid){
@@ -2845,24 +2857,28 @@ function payCard(p,showPaid){
  const parts=[];
  if(p.dueHourAmount>0)parts.push(`<span><small>Horas a pagar (${clockFormatMinutes(p.dueMinutes)})</small>${money(p.dueHourAmount)}</span>`);
  if(p.dueServiceAmount>0)parts.push(`<span><small>Taxa</small>${money(p.dueServiceAmount)}</span>`);
+ if(p.dueTipAmount>0)parts.push(`<span class="pay-chip-tip"><small>Gorjeta</small>+${money(p.dueTipAmount)}</span>`);
+ if(p.dueDeductionAmount>0)parts.push(`<span class="pay-chip-deduction"><small>Desconto</small>−${money(p.dueDeductionAmount)}</span>`);
  const meta=[p.dueDays?p.dueDays+(p.dueDays===1?" dia a pagar":" dias a pagar"):"",p.paidTotal?"já recebeu "+money(p.paidTotal):""].filter(Boolean).join(" • ");
  const worked=p.workedMinutes?`<p class="pay-worked"><span>Horas trabalhadas no período</span><b>${clockFormatMinutes(p.workedMinutes)}${p.workedHourAmount?" = "+money(p.workedHourAmount):""}</b></p>`:"";
  const noTax=p.days.filter(d=>d.payable&&d.serviceMissing);
  const warn=(p.problemDays?`<p class="pay-warn">⚠ ${p.problemDays===1?"1 dia com pendência fica de fora":p.problemDays+" dias com pendência ficam de fora"} (veja os dias)</p>`:"")+(noTax.length?`<p class="pay-warn">⚠ Taxa de serviço ainda não lançada: ${noTax.map(d=>escapeHtml(dateLabel(d.date).slice(0,5))).join(", ")}. Lance antes de pagar.</p>`:"");
  const pix=p.pixKey?`<button class="btn btn-outline pay-pix-btn" type="button" data-copy-pix="${escapeHtml(p.pixKey)}" title="${escapeHtml(p.pixKey)}">Copiar PIX</button>`:'<span class="pay-nopix">Sem PIX</span>';
- const pay=p.payable?`<button class="btn btn-dark pay-all" type="button" data-pay-person="${escapeHtml(p.employeeId)}">✓ Marcar pago • ${money(p.payableTotal)}</button>`:(p.dueTotal>0?"":`<span class="pay-done">✓ Pago${p.paidTotal?" • "+money(p.paidTotal):""}</span>`);
+ const pay=p.payable?`<button class="btn btn-dark pay-all" type="button" data-pay-person="${escapeHtml(p.employeeId)}">✓ Marcar pago • ${money(p.payableTotal)}</button>`:(p.dueTotal<0?`<span class="pay-owes">Desconto maior que o valor: fica para o próximo pagamento</span>`:p.dueTotal>0?"":`<span class="pay-done">✓ Pago${p.paidTotal?" • "+money(p.paidTotal):""}</span>`);
+ const adjBtn=`<button class="btn btn-outline pay-adj-btn" type="button" data-adj-open="${escapeHtml(p.employeeId)}" aria-label="Gorjeta ou desconto para ${escapeHtml(p.name)}">＋ Gorjeta / desconto</button>`;
  const detailCount=visible.length;
- return `<article class="pay-card ${p.dueTotal>0?"":"is-done"}"><header class="pay-card-head"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(p.name))}</span><div class="pay-who"><b>${escapeHtml(p.name)}</b><small>${meta}</small></div><div class="pay-card-total"><strong>${money(p.dueTotal)}</strong><small>a pagar</small></div></header>${worked}${parts.length?`<div class="pay-parts">${parts.join("")}</div>`:""}${warn}<div class="pay-actions">${pix}${pay}</div>${detailCount?`<details class="pay-details"><summary>Ver dias (${detailCount})</summary><ul class="pay-days">${visible.map(payDayLine).join("")}</ul></details>`:""}</article>`;
+ return `<article class="pay-card ${p.dueTotal!==0?"":"is-done"}"><header class="pay-card-head"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(p.name))}</span><div class="pay-who"><b>${escapeHtml(p.name)}</b><small>${meta}</small></div><div class="pay-card-total"><strong>${money(p.dueTotal)}</strong><small>${p.dueTotal<0?"desconto":"a pagar"}</small></div></header>${worked}${parts.length?`<div class="pay-parts">${parts.join("")}</div>`:""}${warn}<div class="pay-actions">${pix}${pay}</div><div class="pay-adj-slot" data-adj-slot="${escapeHtml(p.employeeId)}">${adjBtn}</div>${detailCount?`<details class="pay-details"><summary>Ver dias (${detailCount})</summary><ul class="pay-days">${visible.map(payDayLine).join("")}</ul></details>`:""}</article>`;
 }
 let payPeople=[];
 function renderPayScreen(){
  const list=document.getElementById("payList"),summary=document.getElementById("paySummary");if(!list)return;
  const showPaid=document.getElementById("payShowPaid")?.checked;
  payPeople=buildPayPeople(payScreenRows);
- const owing=payPeople.filter(p=>p.dueTotal>0),due=owing.reduce((s,p)=>s+p.dueTotal,0),paid=payPeople.reduce((s,p)=>s+p.paidTotal,0),workedMin=payPeople.reduce((s,p)=>s+p.workedMinutes,0),workedAmount=payPeople.reduce((s,p)=>s+p.workedHourAmount,0);
+ const owing=payPeople.filter(p=>p.dueTotal!==0),due=owing.reduce((s,p)=>s+Math.max(0,p.dueTotal),0),paid=payPeople.reduce((s,p)=>s+p.paidTotal,0),workedMin=payPeople.reduce((s,p)=>s+p.workedMinutes,0),workedAmount=payPeople.reduce((s,p)=>s+p.workedHourAmount,0);
  if(summary)summary.innerHTML=`<div class="pay-summary-main"><span>Total a pagar</span><b>${money(due)}</b><small>${owing.length?owing.length+(owing.length===1?" pessoa":" pessoas"):"Ninguém para pagar"}</small></div><div class="pay-summary-paid"><span>Horas trabalhadas</span><b>${clockFormatMinutes(workedMin)}</b><small>= ${money(workedAmount)}</small></div><div class="pay-summary-paid"><span>Já pago</span><b>${money(paid)}</b></div>`;
- const settled=payPeople.filter(p=>p.dueTotal<=0&&p.paidTotal>0);
+ const settled=payPeople.filter(p=>p.dueTotal===0&&p.paidTotal>0);
  const paidSection=settled.length?`<details class="pay-paid-section"><summary>✓ Já pagos no período (${settled.length}) • ${money(settled.reduce((s,p)=>s+p.paidTotal,0))}</summary><div class="pay-list">${settled.map(p=>payCard(p,true)).join("")}</div></details>`:"";
+ payAdjParkForm();
  list.innerHTML=(owing.length?owing.map(p=>payCard(p,showPaid)).join(""):'<p class="pay-empty">✓ Nada a pagar neste período.</p>')+paidSection;
 }
 // --- Bônus do mês (decisão D1, 11/12/2026) ---
@@ -2962,13 +2978,14 @@ function payNoTaxWarning(days){
 function findPayDay(key){for(const p of payScreenRows){const d=p.days.find(x=>x.key===key);if(d)return d;}return null;}
 function payDayDoc(day,paid){
  return paid
-  ?{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"paid",paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,minutes:day.minutes,hours:day.hours,hourlyRate:day.hourlyRate,dayType:day.dayType||null,specialRate:!!day.specialRate,hourAmount:day.hourAmount,serviceAmount:day.serviceAmount,totalAmount:day.totalAmount,updatedAt:serverTimestamp()}
+  ?{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"paid",paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,minutes:day.minutes,hours:day.hours,hourlyRate:day.hourlyRate,dayType:day.dayType||null,specialRate:!!day.specialRate,hourAmount:day.hourAmount,serviceAmount:day.serviceAmount,tipAmount:day.tipAmount||0,deductionAmount:day.deductionAmount||0,adjustments:(day.adjustments||[]).map(a=>({id:a.id,kind:a.kind,amount:a.amount,note:a.note||""})),totalAmount:day.totalAmount,updatedAt:serverTimestamp()}
   :{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"pending",paidAt:null,paidBy:null,undoneBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
 }
 async function handlePayClick(event){
  const message=document.getElementById("payMessage");
  const pix=event.target.closest("[data-copy-pix]");
  if(pix){try{await navigator.clipboard.writeText(pix.dataset.copyPix);message.textContent="Chave PIX copiada: "+pix.dataset.copyPix;message.className="form-error is-success";}catch(e){message.textContent="Não foi possível copiar. PIX: "+pix.dataset.copyPix;message.className="form-error";}return;}
+ if(event.target.closest("[data-adj-open],[data-adj-del]"))return; // gorjeta/desconto: bindPayAdjustments
  const button=event.target.closest("[data-pay-day],[data-unpay],[data-pay-person]");if(!button)return;
  const batch=writeBatch(db);let question="",paid=true,count=0,done="";
  if(button.dataset.payPerson){
@@ -2976,7 +2993,9 @@ async function handlePayClick(event){
   const days=p.days.filter(d=>d.payable);
   days.forEach(d=>{batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count++;});
   const what=days.length+(days.length===1?" dia":" dias");
-  question=payNoTaxWarning(days)+`Confirmar que você pagou ${p.name}: ${money(p.payableTotal)}?\n(${what})${p.pixKey?"\nPIX: "+p.pixKey:""}\n\nO valor sai do total a pagar.`;
+  const tips=days.reduce((s,d)=>s+(d.tipAmount||0),0),cuts=days.reduce((s,d)=>s+(d.deductionAmount||0),0);
+  const extra=(tips>0?"\nInclui gorjeta "+money(tips):"")+(cuts>0?"\nJá descontado "+money(cuts):"");
+  question=payNoTaxWarning(days)+`Confirmar que você pagou ${p.name}: ${money(p.payableTotal)}?\n(${what})${extra}${p.pixKey?"\nPIX: "+p.pixKey:""}\n\nO valor sai do total a pagar.`;
   done=`✓ Pagamento de ${p.name} registrado (${money(p.payableTotal)}). O valor saiu do total a pagar.`;
  }else if(button.dataset.payDay){
   const d=findPayDay(button.dataset.payDay);if(!d?.payable)return;
@@ -2989,6 +3008,85 @@ async function handlePayClick(event){
  button.disabled=true;message.textContent="";message.className="form-error";
  try{await batch.commit();await loadPayScreen();message.textContent=done||(paid?"Pagamento registrado.":"Pagamento desfeito.");message.className="form-error is-success";}
  catch(error){console.error(error);message.textContent="Não foi possível salvar. Verifique a conexão.";button.disabled=false;}
+}
+// --- Gorjeta e desconto (pay_adjustments) ---
+// Um formulário só: abre no topo (escolhe a pessoa) ou dentro do card da pessoa.
+// Gorjeta soma e desconto diminui o valor do dia; ao pagar, fica gravado no pagamento.
+let payAdjKind="tip";
+function payAdjSetKind(kind){
+ payAdjKind=kind==="deduction"?"deduction":"tip";
+ document.querySelectorAll("[data-adj-kind]").forEach(b=>{const on=b.dataset.adjKind===payAdjKind;b.classList.toggle("is-active",on);b.setAttribute("aria-pressed",String(on));});
+ const save=document.getElementById("payAdjSave"),note=document.getElementById("payAdjNote"),form=document.getElementById("payAdjForm");
+ if(save)save.textContent=payAdjKind==="tip"?"Lançar gorjeta":"Lançar desconto";
+ if(note)note.placeholder=payAdjKind==="tip"?"Ex.: mesa 12":"Ex.: porção de batata, 2 cervejas";
+ form?.classList.toggle("is-deduction",payAdjKind==="deduction");
+}
+// Antes de redesenhar a lista, devolve o formulário para o topo (senão ele some junto com o card).
+function payAdjParkForm(){
+ const form=document.getElementById("payAdjForm"),anchor=document.querySelector(".pay-screen .pay-adj-open");
+ if(form&&anchor&&form.previousElementSibling!==anchor)anchor.after(form);
+}
+function payAdjOpen(employeeId){
+ const form=document.getElementById("payAdjForm"),select=document.getElementById("payAdjEmployee");if(!form||!select)return;
+ const active=payScreenEmployees.filter(e=>e.status==="active"||e.id===employeeId).sort((a,b)=>String(a.fullName||"").localeCompare(String(b.fullName||""),"pt-BR"));
+ select.innerHTML='<option value="">Escolha a pessoa</option>'+active.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(e.fullName||"Freelancer")}</option>`).join("");
+ select.value=employeeId||"";
+ select.closest("label").hidden=!!employeeId;
+ document.getElementById("payAdjAmount").value="";document.getElementById("payAdjNote").value="";
+ document.getElementById("payAdjDate").value=workDayKeyAt();
+ document.getElementById("payAdjError").textContent="";
+ payAdjSetKind("tip");
+ const slot=employeeId?document.querySelector(`[data-adj-slot="${CSS.escape(employeeId)}"]`):null;
+ if(slot)slot.after(form);else payAdjParkForm();
+ form.hidden=false;
+ try{form.scrollIntoView({block:"nearest",behavior:"smooth"});}catch(e){}
+ document.getElementById("payAdjAmount").focus();
+}
+function payAdjClose(){const form=document.getElementById("payAdjForm");if(form){form.hidden=true;payAdjParkForm();}}
+async function payAdjSave(event){
+ event.preventDefault();
+ const err=document.getElementById("payAdjError"),save=document.getElementById("payAdjSave");
+ const employeeId=document.getElementById("payAdjEmployee").value,date=document.getElementById("payAdjDate").value;
+ const amount=parseMoneyInput(document.getElementById("payAdjAmount").value),note=document.getElementById("payAdjNote").value.trim().slice(0,80);
+ const person=payScreenEmployees.find(e=>e.id===employeeId);
+ err.className="form-error";
+ if(!person){err.textContent="Escolha a pessoa.";return;}
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){err.textContent="Escolha o dia.";return;}
+ if(!(amount>0)||amount>10000){err.textContent="Digite um valor válido, por exemplo 15,50.";return;}
+ if(findPayDay(date+"_"+employeeId)?.paid){err.textContent="Esse dia já foi pago para essa pessoa. Lance em outro dia (por exemplo hoje) ou desfaça o pagamento do dia.";return;}
+ const data={date,employeeId,employeeName:person.fullName||"Freelancer",kind:payAdjKind,amount,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
+ if(note)data.note=note;
+ save.disabled=true;
+ try{
+  await setDoc(doc(collection(db,"pay_adjustments")),data);
+  payAdjClose();
+  const message=document.getElementById("payMessage");
+  const outside=date<document.getElementById("payFrom").value||date>document.getElementById("payTo").value;
+  if(message){message.textContent=`✓ ${payAdjKind==="tip"?"Gorjeta":"Desconto"} de ${money(amount)} lançado para ${person.fullName||"Freelancer"} em ${dateLabel(date).slice(0,5)}.`+(outside?" Esse dia está fora do período da tela.":"");message.className="form-error is-success";}
+  await loadPayScreen();
+ }catch(error){
+  console.error("Erro ao lançar gorjeta/desconto:",error);
+  err.textContent=error?.code==="permission-denied"?"Não foi possível lançar: o dia pode já estar pago, ou a regra nova do Firestore ainda não foi publicada.":"Não foi possível salvar. Verifique a conexão.";
+ }finally{save.disabled=false;}
+}
+async function payAdjDelete(id){
+ let found=null;
+ for(const p of payScreenRows)for(const d of p.days){const a=(d.adjustments||[]).find(x=>x.id===id);if(a)found={a,d};}
+ if(!found||found.d.paid)return;
+ const {a,d}=found,message=document.getElementById("payMessage");
+ if(!confirm(`Apagar ${a.kind==="tip"?"a gorjeta":"o desconto"} de ${money(a.amount)} de ${d.name} em ${dateLabel(d.date).slice(0,5)}?`))return;
+ try{await deleteDoc(doc(db,"pay_adjustments",id));await loadPayScreen();if(message){message.textContent="Lançamento apagado.";message.className="form-error is-success";}}
+ catch(error){console.error(error);if(message){message.textContent="Não foi possível apagar (o dia pode já estar pago).";message.className="form-error";}}
+}
+function bindPayAdjustments(){
+ const screen=document.querySelector(".pay-screen"),form=document.getElementById("payAdjForm");if(!screen||!form||screen.dataset.adjBound)return;screen.dataset.adjBound="1";
+ screen.addEventListener("click",event=>{
+  const open=event.target.closest("[data-adj-open]");if(open){event.preventDefault();payAdjOpen(open.dataset.adjOpen);return;}
+  const del=event.target.closest("[data-adj-del]");if(del){event.preventDefault();payAdjDelete(del.dataset.adjDel);return;}
+  const kind=event.target.closest("[data-adj-kind]");if(kind){event.preventDefault();payAdjSetKind(kind.dataset.adjKind);}
+ });
+ form.addEventListener("submit",payAdjSave);
+ document.getElementById("payAdjCancel").addEventListener("click",payAdjClose);
 }
 function payrollTemplate(view){
  const point=view==="timeclock",title=point?"Ponto":"Pagamentos",subtitle=point?"Confira e corrija as marcações de ponto da equipe.":"Veja quanto pagar a cada pessoa e marque o que já pagou.";
