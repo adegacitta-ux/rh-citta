@@ -79,9 +79,19 @@ service cloud.firestore {
             && string(at.year()) + '-' + (at.month() < 10 ? '0' : '') + string(at.month()) <= monthId));
     }
 
-    // Progresso da meta (só percentuais, nunca valores em R$): toda a equipe ativa vê (decisão D3).
+    // Meta coletiva e Nossa Conquista: só depois de 6 meses de casa ou com liberação manual
+    // (decisão do Ronan em 11/12, revendo a D3). Mesmo assim, só percentuais, nunca valores em R$.
+    function canViewEmployeeGoals() {
+      let employeePath = /databases/$(database)/documents/employees/$(employeeIdForAuth());
+      return isActiveEmployee()
+        && exists(employeePath)
+        && (get(employeePath).data.goalsManualOverride == true
+          || (get(employeePath).data.goalsEligibleAt is timestamp
+            && request.time >= get(employeePath).data.goalsEligibleAt));
+    }
+
     match /goal_public/{monthId} {
-      allow get, list: if isAdmin() || isActiveEmployee();
+      allow get, list: if isAdmin() || canViewEmployeeGoals();
       allow create, update, delete: if isAdmin();
     }
 
