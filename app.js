@@ -1,6 +1,6 @@
 import { auth, db } from "./firebase.js";
 import { renderReservationsPage } from "./reservations.js?v=20261210-nomes1";
-import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth } from "./payroll.mjs?v=20261211-bonusmes1";
+import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey } from "./payroll.mjs?v=20261211-bonusmes1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage } from "./whatsapp.mjs?v=20261211-mes1";
@@ -984,7 +984,7 @@ function renderAdmin(){
 function birthdayLabel(x){if(/^\d{2}\/\d{2}$/.test(x?.birthday||""))return x.birthday;const m=/^\d{4}-(\d{2})-(\d{2})/.exec(x?.birthDate||"");return m?m[2]+"/"+m[1]:"";}
 // Backup sob demanda (só RH): baixa um .json com todas as coleções. Custa uma leitura por
 // documento, então é para usar de vez em quando (ex.: uma vez por mês), não todo dia.
-const BACKUP_COLLECTIONS=["checklist_templates","checklist_items","gamificationEvents","gamificationProfiles","gamificationLevelUps","missing_items","employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","reservations","reservation_day_settings","payroll_entries","payroll_closures","gamificationTips","team_message"];
+const BACKUP_COLLECTIONS=["checklist_templates","checklist_items","gamificationEvents","gamificationProfiles","gamificationLevelUps","missing_items","employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","goal_bonus_rules","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","reservations","reservation_day_settings","payroll_entries","payroll_closures","gamificationTips","team_message"];
 function backupValue(value){if(value===null||value===undefined)return value;if(typeof value.toDate==="function")return value.toDate().toISOString();if(Array.isArray(value))return value.map(backupValue);if(typeof value==="object"){const out={};Object.entries(value).forEach(([k,v])=>out[k]=backupValue(v));return out;}return value;}
 async function buildBackup(){
  const data={exportedAt:new Date().toISOString(),exportedBy:auth.currentUser?.email||auth.currentUser?.uid||"",collections:{}},failed=[];let total=0;
@@ -1377,10 +1377,30 @@ async function loadGoalForMonth(){
     preview.innerHTML='<p class="form-error">Não foi possível carregar a meta. Verifique as regras do Firestore.</p>';
   }
 }
+// Metas antigas guardavam fixo/por hora em goal_public (que agora toda a equipe vê).
+// Ao abrir Metas, o admin move esses valores para goal_bonus_rules e apaga de goal_public.
+async function migrateGoalBonusValues(goalsSnap){
+ try{
+  const pub=await getDocs(collection(db,"goal_public"));
+  const legacy=pub.docs.filter(d=>{const x=d.data();return "bonusFixed" in x||"bonusPerHour" in x;});
+  if(!legacy.length)return 0;
+  const goals=new Map(goalsSnap.docs.map(d=>[d.id,d.data()]));
+  const batch=writeBatch(db);
+  legacy.forEach(d=>{
+   const x=d.data(),g=goals.get(d.id)||{};
+   const fixed=Number(g.bonusFixed??x.bonusFixed)||0,perHour=Number(g.bonusPerHour??x.bonusPerHour)||0;
+   batch.set(doc(db,"goal_bonus_rules",d.id),{month:d.id,bonusFixed:fixed,bonusPerHour:perHour,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid},{merge:true});
+   batch.update(doc(db,"goal_public",d.id),{bonusFixed:deleteField(),bonusPerHour:deleteField()});
+  });
+  await batch.commit();
+  return legacy.length;
+ }catch(error){console.warn("RH Città - não foi possível mover os valores do bônus para goal_bonus_rules:",error);return 0;}
+}
 async function loadGoalHistory(){
   const target=document.getElementById("goalHistory");if(!target)return;
   try{
     const snap=await getDocs(collection(db,"goals"));
+    if(currentAdmin)migrateGoalBonusValues(snap);
     const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.id.localeCompare(a.id));
     if(!rows.length){target.innerHTML='<p class="muted">O histórico aparecerá aqui após o primeiro lançamento.</p>';return;}
     target.innerHTML=rows.map(goal=>{
@@ -1410,7 +1430,9 @@ async function saveGoal(event){
     const realizedSource=document.getElementById("goalRealizedManual")?.checked?"manual":"service";
     const batch=writeBatch(db);
     batch.set(doc(db,"goals",month),{month,targetAmount,realizedAmount,realizedSource,bonusFixed:Number(bonusFixed.toFixed(2)),bonusPerHour:Number(bonusPerHour.toFixed(2)),updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid},{merge:true});
-    batch.set(doc(db,"goal_public",month),{month,percent:Number(percent.toFixed(1)),bar:Math.min(100,Math.max(0,percent)),bonusFixed:Number(bonusFixed.toFixed(2)),bonusPerHour:Number(bonusPerHour.toFixed(2)),updatedAt:serverTimestamp()},{merge:true});
+    // goal_public é visto por toda a equipe: só percentuais. Valores do bônus ficam em goal_bonus_rules (só elegíveis).
+    batch.set(doc(db,"goal_public",month),{month,percent:Number(percent.toFixed(1)),bar:Math.min(100,Math.max(0,percent)),bonusFixed:deleteField(),bonusPerHour:deleteField(),updatedAt:serverTimestamp()},{merge:true});
+    batch.set(doc(db,"goal_bonus_rules",month),{month,bonusFixed:Number(bonusFixed.toFixed(2)),bonusPerHour:Number(bonusPerHour.toFixed(2)),updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid},{merge:true});
     await batch.commit();
     errorEl.textContent="";
     if(realizedSource==="service")await syncGoalRealizedFromService(month);
@@ -1429,13 +1451,6 @@ function calculateGoalsEligibleAt(admissionDate){
  const lastDay=new Date(targetYear,targetMonth+1,0).getDate();
  return new Date(targetYear,targetMonth,Math.min(day,lastDay),0,0,0,0);
 }
-function employeeGoalsEligible(profile){
-  if(profile?.goalsManualOverride===true)return true;
-  const admission=profile?.admissionDate;
-  if(!admission||!/^\d{4}-\d{2}-\d{2}$/.test(admission))return false;
-  const eligible=calculateGoalsEligibleAt(admission);
-  return !!eligible&&new Date()>=eligible;
-}
 // --- Colaborador: gamificação fase 1 (só engajamento; não altera valores, bônus, horas nem elegibilidade) ---
 function gmPercentLabel(p){return (Number(p)||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";}
 function monthNameLabel(month){const [y,m]=month.split("-").map(Number);const l=new Intl.DateTimeFormat("pt-BR",{month:"long"}).format(new Date(y,m-1,15));return l.charAt(0).toUpperCase()+l.slice(1);}
@@ -1443,9 +1458,24 @@ function gmStepsMarkup(stageId){
  const order=BONUS_STEPS.map(s=>s.id),at=order.indexOf(stageId);
  return '<ol class="gm-steps">'+BONUS_STEPS.map((s,i)=>`<li class="${i<at?"is-done":i===at?"is-current":""}"><i aria-hidden="true">${i<at||(i===at&&stageId==="aprovado")?"✓":""}</i><span>${escapeHtml(s.label)}</span></li>`).join("")+'</ol>';
 }
-async function renderEmployeeBonusCard(goal,percent,employeeId){
+function bonusStartLabel(profile){
+ const key=goalsEligibleDateKey(profile?.admissionDate);if(!key)return "";
+ const label=monthNameLabel(key.slice(0,7)).toLowerCase();
+ return label+" de "+key.slice(0,4);
+}
+async function renderEmployeeBonusCard(goal,percent,employeeId,profile){
  const box=document.getElementById("employeeBonusCard");if(!box)return;
  const month=currentMonthKey(),prev=previousMonthKey(month);
+ if(!eligibleForBonusMonth(profile,month)){
+  // Ainda não elegível: vê a meta coletiva normalmente, mas sem valores de bônus.
+  const start=bonusStartLabel(profile);
+  box.hidden=false;
+  box.innerHTML=`<h3 class="gm-card-title">🎁 Bônus da meta</h3><p class="gm-lead">${start?`Você participa do bônus a partir de ${escapeHtml(start)}.`:"O bônus da meta vale a partir de 6 meses de casa."}</p><p class="gm-note">Até lá, a meta coletiva também é sua: cada noite ajuda a equipe a chegar lá.</p>`;
+  return;
+ }
+ // Valores do mês vêm de goal_bonus_rules (só elegíveis podem ler). Metas antigas: goal_public até o RH abrir Metas.
+ try{const r=await getDoc(doc(db,"goal_bonus_rules",month));if(r.exists())goal={...goal,bonusFixed:r.data().bonusFixed,bonusPerHour:r.data().bonusPerHour};}
+ catch(error){console.warn("RH Città - valores do bônus indisponíveis:",error);}
  let entries=[];try{entries=await fetchEmployeeRecentEntries(employeeId);}catch(error){console.warn("RH Città - horas do mês indisponíveis:",error);}
  const minutes=employeeMonthMinutes(entries,month);
  const stage=bonusStage({percent,monthClosed:false});
@@ -1520,10 +1550,7 @@ function gmParticles(){return '<span class="gm-particles" aria-hidden="true">'+[
 async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
   const target=document.getElementById("employeeGoalSummary");if(!target)return;
   const lockedStage=(icon,title,text)=>`<div class="gm-reward-head"><span class="gm-reward-kicker">🏆 Nossa meta</span></div><div class="gm-stage gm-tier-locked"><span class="gm-halo" aria-hidden="true"></span><div class="gm-gift">${GM_GIFT_SVG}</div></div><div class="emp-empty gm-reward-empty"><span>${icon}</span><b>${title}</b><p class="muted">${text}</p></div>`;
-  if(!employeeGoalsEligible(profile)){
-    target.innerHTML=lockedStage("🔒","Ainda não liberada","Libera após 6 meses de casa.");
-    return;
-  }
+  // D3: toda a equipe ativa acompanha a meta coletiva. Só os valores do bônus dependem da elegibilidade.
   const month=currentMonthKey();
   try{
     const snap=await getDoc(doc(db,"goal_public",month));
@@ -1573,7 +1600,7 @@ async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
       if(first)gmWhenMetaVisible(open,700);else open();
       document.getElementById("employeeGift")?.addEventListener("click",()=>{const st=target.querySelector(".gm-stage");if(!st)return;st.classList.remove("is-celebrating");void st.offsetWidth;st.classList.add("is-celebrating");gmConfetti(st);setTimeout(()=>st.classList.remove("is-celebrating"),2600);});
     }
-    renderEmployeeBonusCard(goal,percent,employeeId);
+    renderEmployeeBonusCard(goal,percent,employeeId,profile);
     renderEmployeeCalendar(goal,percent,month);
     loadEmployeeAlbum(employeeId,month);
   }catch(error){
