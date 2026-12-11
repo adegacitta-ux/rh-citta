@@ -6,7 +6,7 @@ import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mj
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage } from "./whatsapp.mjs?v=20261211-mes1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate } from "./escala-mes.mjs?v=20261211-mes1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-taxa1";
-import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals } from "./gamification.mjs?v=20261211-conq2";
+import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -236,6 +236,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         <div class="emp-card gm-recado" id="employeeTeamMessage" hidden></div>
         <div class="emp-card gm-goal gm-reward employee-goal-panel" id="employeeGoalSummary"><p class="muted">Carregando…</p></div>
         <div class="emp-card gm-calendar" id="employeeCalendar" hidden></div>
+        <div class="emp-card gm-mine" id="employeeParticipation" hidden></div>
         <div class="emp-card gm-tip" id="employeeTip" hidden></div>
         <div class="emp-card gm-bonus" id="employeeBonusCard" hidden></div>
         <div class="emp-card gm-album" id="employeeAlbum" hidden></div>
@@ -276,6 +277,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   loadEmployeeGoalSummary(user,profile,employeeId);
   loadEmployeeTip(profile,employeeId);
   loadEmployeeTeamMessage();
+  loadEmployeeParticipation(employeeId);
   loadEmployeeAgenda(user,employeeId);
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{
@@ -1587,6 +1589,30 @@ async function bindTeamMessageAdmin(){
  form.addEventListener("submit",e=>{e.preventDefault();save({text:text.value,signature:sign.value});});
  document.getElementById("clearTeamMessage").addEventListener("click",()=>save({text:"",signature:sign.value}));
  try{const snap=await getDoc(doc(db,"team_message","current"));if(snap.exists()){text.value=snap.data().text||"";sign.value=snap.data().signature||"";}}catch(e){console.warn(e);}
+}
+// --- Nossa Conquista, fase 3: Minha participação (dados da própria pessoa; sem ranking nem R$) ---
+function spMinutesOfDay(date){
+ const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date);
+ const v=Object.fromEntries(parts.map(p=>[p.type,p.value]));return Number(v.hour)*60+Number(v.minute);
+}
+async function loadEmployeeParticipation(employeeId){
+ const box=document.getElementById("employeeParticipation");if(!box)return;
+ try{
+  const [raw,shiftSnap]=await Promise.all([fetchEmployeeRecentEntries(employeeId),getDocs(query(collection(db,"shifts"),where("uid","==",employeeId)))]);
+  const entries=raw.filter(e=>e.entryAt?.toDate).map(e=>{const d=e.entryAt.toDate();return {date:workDayKeyAt(d),entryMinutes:spMinutesOfDay(d),minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null};});
+  const month=workDayKeyAt().slice(0,7),today=workDayKeyAt();
+  const p=buildParticipation({entries,shifts:shiftSnap.docs.map(d=>d.data()),month,today});
+  const earned=p.badges.filter(b=>b.earned).length;
+  box.hidden=false;
+  box.innerHTML=`<div class="gm-cal-head"><h3 class="gm-card-title">🙋 Minha participação</h3><small>${escapeHtml(monthNameLabel(month))}</small></div>
+   <div class="gm-mine-stats">
+    <div><b>${p.shiftsWorked}</b><small>turno${p.shiftsWorked===1?"":"s"}</small></div>
+    <div><b>${Math.floor(p.minutes/60)}h${p.minutes%60?String(p.minutes%60).padStart(2,"0"):""}</b><small>no ponto</small></div>
+    <div><b>${p.scheduled?p.attended+"/"+p.scheduled:"—"}</b><small>escalas cumpridas</small></div>
+   </div>
+   <div class="gm-badges">${p.badges.map(b=>`<div class="gm-badge${b.earned?" is-on":""}"><span aria-hidden="true">${b.earned?b.icon:"🔒"}</span><div><b>${escapeHtml(b.label)}</b><small>${b.earned?"Conquistado este mês":escapeHtml(b.hint)}</small></div></div>`).join("")}</div>
+   <p class="gm-note">${earned?"Sua participação faz diferença. Obrigado! ❤":"Sua participação também importa."} Só você vê esta área.</p>`;
+ }catch(error){console.warn("RH Città - participação indisponível:",error);box.hidden=true;}
 }
 let employeeTipState=null;
 function employeeTipMarkup(tip){

@@ -117,3 +117,14 @@ XP, níveis, ranking e premiação **não existem** nesta fase. A base comporta:
   Medalha nova pisca uma vez (`rhCittaAlbum:{employeeId}` no aparelho).
 - Ordem na aba Meta: Recado → Missão + marcos → Calendário → (Minha participação, fase 3) → Dica →
   Bônus → Álbum.
+
+## Nossa Conquista — fase 3 (pessoal)
+
+- **Minha participação** (só a própria pessoa vê; aparece para todo colaborador ativo):
+  turnos no mês (noites com ponto), horas do ponto (só entradas com saída), escalas cumpridas
+  (escalas não canceladas até hoje com ponto na mesma noite). Sem R$, sem comparação com colegas.
+- Selos com critérios fixos (`buildParticipation`, `PERSONAL_BADGES`):
+  - Presença consistente: ≥ 4 escalas no mês até hoje e ponto em todas.
+  - Pontualidade: ≥ 3 escalas com horário e entrada até 10 min depois do início em todas.
+  - Disponível para ajudar: ≥ 4 escalas confirmadas ("Vou") no mês.
+- Dados: `time_entries` e `shifts` da própria pessoa (regras já existentes). Nada novo no Firestore.
