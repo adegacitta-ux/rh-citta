@@ -67,19 +67,28 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    function canViewEmployeeGoals() {
+    // Elegível ao bônus de um mês (igual ao app): liberação manual, ou a data dos 6 meses
+    // (goalsEligibleAt) cai até o fim daquele mês.
+    function canViewBonusMonth(monthId) {
       let employeePath = /databases/$(database)/documents/employees/$(employeeIdForAuth());
+      let data = get(employeePath).data;
+      let at = data.get('goalsEligibleAt', null);
       return isActiveEmployee()
-        && exists(employeePath)
-        && (get(employeePath).data.goalsManualOverride == true
-          || (get(employeePath).data.goalsEligibleAt is timestamp
-            && request.time >= get(employeePath).data.goalsEligibleAt));
+        && (data.get('goalsManualOverride', false) == true
+          || (at is timestamp
+            && string(at.year()) + '-' + (at.month() < 10 ? '0' : '') + string(at.month()) <= monthId));
     }
 
-    // Resumo de metas: somente RH ou colaborador elegível (6 meses ou liberação manual).
+    // Progresso da meta (só percentuais, nunca valores em R$): toda a equipe ativa vê (decisão D3).
     match /goal_public/{monthId} {
-      allow get, list: if isAdmin() || canViewEmployeeGoals();
+      allow get, list: if isAdmin() || isActiveEmployee();
       allow create, update, delete: if isAdmin();
+    }
+
+    // Valores do bônus da meta do mês (fixo + por hora): só RH ou quem é elegível naquele mês.
+    match /goal_bonus_rules/{monthId} {
+      allow get: if isAdmin() || canViewBonusMonth(monthId);
+      allow list, create, update, delete: if isAdmin();
     }
 
     match /employees/{uid} {
