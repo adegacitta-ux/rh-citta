@@ -229,3 +229,98 @@ export function nextMilestoneMessage(percent) {
   if (next.at === 100) return `O presente está esperando! Falta ${left}% para desbloquear nossa conquista.`;
   return `Faltam ${left}% para o marco de ${next.at}%: ${next.label}.`;
 }
+
+// --- Nossa Conquista, fase 2: reconhecimento ---
+// Recado dos chefes (team_message/current). Texto curto, sem dados pessoais nem valores.
+export const TEAM_MESSAGE_SUGGESTIONS = [
+  "Hoje é dia de fazer acontecer!",
+  "Um bom atendimento pode transformar a noite.",
+  "O cliente percebe quando trabalhamos juntos.",
+  "Obrigado por fazer parte dessa equipe.",
+];
+export function cleanTeamMessage(input = {}) {
+  const text = String(input.text || "").replace(/\s+/g, " ").trim().slice(0, 160);
+  const signature = String(input.signature || "").replace(/\s+/g, " ").trim().slice(0, 40);
+  return { message: { text, signature }, errors: text.length < 3 ? ["Escreva um recado com pelo menos 3 letras."] : [] };
+}
+
+// Contribuição de cada noite para a meta, em pontos percentuais (nunca em R$).
+// fees = [{date, fee}] (taxa cheia de cada noite), target = meta do mês em R$, rate = 0,10.
+export function dailyGoalContributions(fees, target, rate = 0.1) {
+  const t = Number(target) || 0;
+  if (!(t > 0)) return {};
+  const out = {};
+  for (const { date, fee } of Array.isArray(fees) ? fees : []) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) continue;
+    out[date] = (out[date] || 0) + (Number(fee) || 0) / rate / t * 100;
+  }
+  for (const k of Object.keys(out)) out[k] = Math.round(out[k] * 10) / 10;
+  return out;
+}
+
+// Calendário da conquista: semanas (domingo a sábado) do mês, com as noites que somaram,
+// as 3 de maior evolução (⭐), hoje e os dias que ainda vêm.
+export function buildConquestCalendar(monthKey, days = {}, todayKey = "") {
+  const [y, m] = String(monthKey).split("-").map(Number);
+  const total = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const firstWeekday = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const ranked = Object.entries(days || {}).filter(([k, v]) => k.startsWith(monthKey) && Number(v) > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const top = new Set(ranked.slice(0, 3).map(([k]) => k));
+  const cells = [];
+  for (let i = 0; i < firstWeekday; i++) cells.push(null);
+  for (let d = 1; d <= total; d++) {
+    const key = monthKey + "-" + String(d).padStart(2, "0");
+    const value = Number(days?.[key]) || 0;
+    cells.push({ day: d, key, value, open: value > 0, top: top.has(key), today: key === todayKey, future: !!todayKey && key > todayKey });
+  }
+  while (cells.length % 7) cells.push(null);
+  const weeks = [];
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+  const lastKey = monthKey + "-" + String(total).padStart(2, "0");
+  return { weeks, openDays: ranked.length, lastDay: todayKey === lastKey, closed: !!todayKey && todayKey > lastKey };
+}
+
+// Álbum de conquistas da equipe, a partir do histórico de goal_public ({month, percent}).
+// Critérios fixos e conferíveis:
+//  - Meta alcançada: mês com 100% ou mais.
+//  - Equipe superou o desafio: mês com 110% ou mais.
+//  - Mês de destaque: o mês de maior % entre os que bateram a meta.
+//  - Evolução consistente: 3 meses seguidos com 80% ou mais.
+export const ALBUM_MEDALS = [
+  { id: "meta", icon: "🏆", label: "Meta alcançada", hint: "Bater 100% da meta no mês" },
+  { id: "superou", icon: "🚀", label: "Equipe superou o desafio", hint: "Chegar a 110% da meta" },
+  { id: "destaque", icon: "🌟", label: "Mês de destaque", hint: "O melhor mês da equipe" },
+  { id: "consistente", icon: "📈", label: "Evolução consistente", hint: "3 meses seguidos com 80% ou mais" },
+];
+function nextMonthKey(k) {
+  const [y, m] = k.split("-").map(Number);
+  return m === 12 ? (y + 1) + "-01" : y + "-" + String(m + 1).padStart(2, "0");
+}
+export function buildAlbum(history, { currentMonth = "" } = {}) {
+  const rows = (Array.isArray(history) ? history : [])
+    .filter((h) => /^\d{4}-\d{2}$/.test(String(h?.month || "")))
+    .map((h) => ({ month: h.month, percent: Number(h.percent) || 0 }))
+    .sort((a, b) => a.month.localeCompare(b.month));
+  const reached = rows.filter((r) => r.percent >= 100);
+  const over = rows.filter((r) => r.percent >= 110);
+  const best = reached.slice().sort((a, b) => b.percent - a.percent || a.month.localeCompare(b.month))[0];
+  const streaks = [];
+  for (let i = 0; i + 2 < rows.length; i++) {
+    const [a, b, c] = rows.slice(i, i + 3);
+    if (nextMonthKey(a.month) === b.month && nextMonthKey(b.month) === c.month && [a, b, c].every((r) => r.percent >= 80)) streaks.push(c.month);
+  }
+  // O mês em andamento só entra quando já bateu (100%/110%); destaque e sequência só com meses fechados.
+  const closed = (list) => list.filter((r) => r.month !== currentMonth || r.percent >= 100);
+  const monthsOf = {
+    meta: closed(reached).map((r) => r.month),
+    superou: closed(over).map((r) => r.month),
+    destaque: best && (best.month !== currentMonth) ? [best.month] : [],
+    consistente: streaks.filter((m) => m !== currentMonth),
+  };
+  return ALBUM_MEDALS.map((m) => ({ ...m, months: monthsOf[m.id], unlocked: monthsOf[m.id].length > 0 }));
+}
+export function albumKey(employeeId) { return "rhCittaAlbum:" + String(employeeId || ""); }
+export function newMedals(album, seen) {
+  const s = new Set(Array.isArray(seen) ? seen : []);
+  return album.flatMap((m) => m.months.map((mo) => m.id + ":" + mo)).filter((k) => !s.has(k));
+}

@@ -123,3 +123,44 @@ test("frase do próximo marco usa o que falta de verdade", () => {
   assert.equal(nextMilestoneMessage(0), "Faltam 25% para o marco de 25%: Primeiro passo.");
   assert.equal(nextMilestoneMessage(104), "CONQUISTA DESBLOQUEADA! Parabéns, equipe Città!");
 });
+import { cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, newMedals } from "./gamification.mjs";
+test("recado dos chefes: limpa, limita e exige texto", () => {
+  assert.deepEqual(cleanTeamMessage({ text: "  Vamos   juntos! ", signature: " Ronan " }).message, { text: "Vamos juntos!", signature: "Ronan" });
+  assert.equal(cleanTeamMessage({ text: "x".repeat(300) }).message.text.length, 160);
+  assert.equal(cleanTeamMessage({ text: "a" }).errors.length, 1);
+});
+test("contribuição diária em % da meta, sem R$", () => {
+  const d = dailyGoalContributions([{ date: "2026-12-05", fee: 500 }, { date: "2026-12-06", fee: 250 }, { date: "2026-12-06", fee: 250 }, { date: "x", fee: 9 }], 100000);
+  assert.deepEqual(d, { "2026-12-05": 5, "2026-12-06": 5 });
+  assert.deepEqual(dailyGoalContributions([{ date: "2026-12-05", fee: 500 }], 0), {});
+});
+test("calendário: semanas, noites abertas, top 3, hoje e futuro", () => {
+  const cal = buildConquestCalendar("2026-12", { "2026-12-04": 2, "2026-12-05": 6, "2026-12-06": 4, "2026-12-10": 1, "2026-11-30": 9 }, "2026-12-11");
+  const cells = cal.weeks.flat();
+  assert.equal(cal.weeks[0].filter((c) => c === null).length, 2); // 1/12/2026 é terça
+  assert.equal(cells.filter(Boolean).length, 31);
+  assert.equal(cal.openDays, 4);
+  assert.deepEqual(cells.filter((c) => c?.top).map((c) => c.day), [4, 5, 6]);
+  assert.equal(cells.find((c) => c?.today).day, 11);
+  assert.equal(cells.find((c) => c?.day === 12).future, true);
+  assert.equal(cal.lastDay, false);
+  assert.equal(buildConquestCalendar("2026-12", {}, "2026-12-31").lastDay, true);
+  assert.equal(buildConquestCalendar("2026-11", {}, "2026-12-01").closed, true);
+});
+test("álbum: critérios de cada medalha", () => {
+  const h = [{ month: "2026-08", percent: 82 }, { month: "2026-09", percent: 95 }, { month: "2026-10", percent: 101 }, { month: "2026-11", percent: 112 }, { month: "2026-12", percent: 60 }];
+  const a = Object.fromEntries(buildAlbum(h, { currentMonth: "2026-12" }).map((m) => [m.id, m.months]));
+  assert.deepEqual(a.meta, ["2026-10", "2026-11"]);
+  assert.deepEqual(a.superou, ["2026-11"]);
+  assert.deepEqual(a.destaque, ["2026-11"]);
+  assert.deepEqual(a.consistente, ["2026-10", "2026-11"]);
+  const none = buildAlbum([{ month: "2026-12", percent: 90 }], { currentMonth: "2026-12" });
+  assert.ok(none.every((m) => !m.unlocked));
+  const gap = buildAlbum([{ month: "2026-07", percent: 90 }, { month: "2026-09", percent: 90 }, { month: "2026-10", percent: 90 }]);
+  assert.deepEqual(gap.find((m) => m.id === "consistente").months, []); // meses precisam ser seguidos
+});
+test("medalha nova só pisca uma vez", () => {
+  const album = buildAlbum([{ month: "2026-10", percent: 101 }]);
+  assert.deepEqual(newMedals(album, []), ["meta:2026-10", "destaque:2026-10"]);
+  assert.deepEqual(newMedals(album, ["meta:2026-10", "destaque:2026-10"]), []);
+});
