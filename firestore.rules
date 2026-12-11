@@ -405,6 +405,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Feriados (ajustes do RH sobre a lista de Limeira/SP): todos os logados leem,
+    // para "Meus ganhos" usar o valor-hora de domingo/feriado nas mesmas datas; só o RH grava.
+    match /app_settings/holidays {
+      allow get: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
     // Competências fechadas são snapshots históricos: o cliente administrativo
     // pode criar uma vez, mas não alterar nem apagar um fechamento existente.
     match /payroll_closures/{monthId} {
