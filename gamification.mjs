@@ -324,3 +324,43 @@ export function newMedals(album, seen) {
   const s = new Set(Array.isArray(seen) ? seen : []);
   return album.flatMap((m) => m.months.map((mo) => m.id + ":" + mo)).filter((k) => !s.has(k));
 }
+
+// --- Nossa Conquista, fase 3: Minha participação (só a própria pessoa vê; sem ranking, sem R$) ---
+// entries: [{date (noite de trabalho AAAA-MM-DD), entryMinutes (hora local da entrada, em minutos), minutes (duração se fechada, senão null)}]
+// shifts:  [{date, start "HH:MM", status, responseStatus}]
+export const PERSONAL_BADGES = [
+  { id: "presenca", icon: "🗓️", label: "Presença consistente", hint: "Ir a todas as escalas do mês (mín. 4)" },
+  { id: "pontual", icon: "⏰", label: "Pontualidade", hint: "Chegar até 10 min do horário em todas as escalas (mín. 3)" },
+  { id: "disponivel", icon: "🤝", label: "Disponível para ajudar", hint: "Confirmar 4 escalas ou mais no mês" },
+];
+const hhmm = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || "")); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+export function buildParticipation({ entries = [], shifts = [], month = "", today = "" } = {}) {
+  const mine = entries.filter((e) => String(e?.date || "").startsWith(month));
+  const workedDays = new Set(mine.map((e) => e.date));
+  const minutes = mine.reduce((sum, e) => sum + (Number(e.minutes) > 0 ? Number(e.minutes) : 0), 0);
+  const monthShifts = shifts.filter((s) => String(s?.date || "").startsWith(month) && s.status !== "cancelled");
+  const pastShifts = monthShifts.filter((s) => !today || s.date <= today);
+  const attended = pastShifts.filter((s) => workedDays.has(s.date));
+  const firstEntry = new Map();
+  for (const e of mine) { if (e.entryMinutes == null) continue; const cur = firstEntry.get(e.date); if (cur == null || e.entryMinutes < cur) firstEntry.set(e.date, e.entryMinutes); }
+  const timed = attended.filter((s) => hhmm(s.start) != null && firstEntry.has(s.date));
+  const onTime = timed.filter((s) => {
+    let diff = firstEntry.get(s.date) - hhmm(s.start);
+    if (diff < -720) diff += 1440; // entrada depois da meia-noite numa escala da noite anterior
+    return diff <= 10;
+  });
+  const confirmed = monthShifts.filter((s) => s.responseStatus === "confirmed").length;
+  const earned = {
+    presenca: pastShifts.length >= 4 && attended.length === pastShifts.length,
+    pontual: timed.length >= 3 && onTime.length === timed.length,
+    disponivel: confirmed >= 4,
+  };
+  return {
+    shiftsWorked: workedDays.size,
+    minutes,
+    scheduled: pastShifts.length,
+    attended: attended.length,
+    confirmed,
+    badges: PERSONAL_BADGES.map((b) => ({ ...b, earned: earned[b.id] })),
+  };
+}

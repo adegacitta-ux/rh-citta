@@ -164,3 +164,40 @@ test("medalha nova só pisca uma vez", () => {
   assert.deepEqual(newMedals(album, []), ["meta:2026-10", "destaque:2026-10"]);
   assert.deepEqual(newMedals(album, ["meta:2026-10", "destaque:2026-10"]), []);
 });
+import { buildParticipation } from "./gamification.mjs";
+test("minha participação: turnos, horas e presença do mês", () => {
+  const entries = [
+    { date: "2026-12-02", entryMinutes: 18 * 60 + 55, minutes: 360 },
+    { date: "2026-12-04", entryMinutes: 19 * 60 + 5, minutes: 300 },
+    { date: "2026-12-05", entryMinutes: 19 * 60 + 30, minutes: null }, // saída em aberto não soma horas
+    { date: "2026-11-28", entryMinutes: 19 * 60, minutes: 400 },
+  ];
+  const shifts = [
+    { date: "2026-12-02", start: "19:00", status: "scheduled", responseStatus: "confirmed" },
+    { date: "2026-12-04", start: "19:00", status: "scheduled", responseStatus: "confirmed" },
+    { date: "2026-12-05", start: "19:00", status: "scheduled", responseStatus: "confirmed" },
+    { date: "2026-12-06", start: "19:00", status: "cancelled", responseStatus: "confirmed" },
+    { date: "2026-12-20", start: "19:00", status: "scheduled", responseStatus: "confirmed" },
+  ];
+  const p = buildParticipation({ entries, shifts, month: "2026-12", today: "2026-12-10" });
+  assert.equal(p.shiftsWorked, 3);
+  assert.equal(p.minutes, 660);
+  assert.equal(p.scheduled, 3);
+  assert.equal(p.attended, 3);
+  assert.equal(p.confirmed, 4);
+  const b = Object.fromEntries(p.badges.map((x) => [x.id, x.earned]));
+  assert.equal(b.presenca, false); // só 3 escalas até hoje (mínimo 4)
+  assert.equal(b.pontual, false);  // dia 5 chegou 30 min depois
+  assert.equal(b.disponivel, true);
+});
+test("selos: presença consistente e pontualidade com critérios fixos", () => {
+  const days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"];
+  const p = buildParticipation({ entries: days.map((d) => ({ date: d, entryMinutes: 19 * 60 + 8, minutes: 300 })), shifts: days.map((d) => ({ date: d, start: "19:00", status: "scheduled" })), month: "2026-12", today: "2026-12-10" });
+  const b = Object.fromEntries(p.badges.map((x) => [x.id, x.earned]));
+  assert.equal(b.presenca, true); assert.equal(b.pontual, true); assert.equal(b.disponivel, false);
+  const faltou = buildParticipation({ entries: days.slice(1).map((d) => ({ date: d, entryMinutes: 1140, minutes: 300 })), shifts: days.map((d) => ({ date: d, start: "19:00", status: "scheduled" })), month: "2026-12", today: "2026-12-10" });
+  assert.equal(faltou.badges[0].earned, false);
+  const meiaNoite = buildParticipation({ entries: days.slice(0, 3).map((d) => ({ date: d, entryMinutes: 5, minutes: 200 })), shifts: days.slice(0, 3).map((d) => ({ date: d, start: "23:55", status: "scheduled" })), month: "2026-12", today: "2026-12-10" });
+  assert.equal(meiaNoite.badges[1].earned, true);
+  assert.equal(buildParticipation({ month: "2026-12" }).shiftsWorked, 0);
+});
