@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, previousMonthKey, STARTER_TIPS, GAMIFICATION_ROLES, ALL_ROLES } from "./gamification.mjs";
+import { celebrationKey, shouldCelebrate, counterValueAt, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, previousMonthKey, STARTER_TIPS, GAMIFICATION_ROLES, ALL_ROLES } from "./gamification.mjs";
 
 const tips = [
   { id: "a", title: "Geral", active: true, targetRoles: ["todos"] },
@@ -44,7 +44,8 @@ test("faixas da mensagem da meta", () => {
   assert.equal(goalMessage(79.9).tone, "mid");
   assert.equal(goalMessage(80).tone, "close");
   assert.equal(goalMessage(99.9).tone, "close");
-  assert.equal(goalMessage(100).text, "Meta alcançada! Parabéns, equipe Città!");
+  assert.equal(goalMessage(100).text, "CONQUISTA DESBLOQUEADA! Parabéns, equipe Città!");
+  assert.equal(goalMessage(10).text, "Nossa jornada começou! Cada atitude conta.");
   assert.equal(goalMessage(130).tone, "done");
 });
 test("status do bônus segue o processo real", () => {
@@ -74,4 +75,17 @@ test("dicas iniciais: válidas e pelo menos 4 para cada função", () => {
 test("mês anterior", () => {
   assert.equal(previousMonthKey("2026-01"), "2025-12");
   assert.equal(previousMonthKey("2026-12"), "2026-11");
+});
+test("comemoração só uma vez por conquista (pessoa + mês)", () => {
+  assert.equal(shouldCelebrate(100, false), true);
+  assert.equal(shouldCelebrate(120, true), false);
+  assert.equal(shouldCelebrate(99.9, false), false);
+  assert.notEqual(celebrationKey("emp1", "2026-12"), celebrationKey("emp1", "2027-01"));
+  assert.notEqual(celebrationKey("emp1", "2026-12"), celebrationKey("emp2", "2026-12"));
+});
+test("contador animado começa em 0 e termina exatamente no percentual real", () => {
+  assert.equal(counterValueAt(87.4, 0), 0);
+  assert.equal(counterValueAt(87.4, 1), 87.4);
+  assert.ok(counterValueAt(87.4, 0.5) > 0 && counterValueAt(87.4, 0.5) < 87.4);
+  assert.equal(counterValueAt(87.4, 2), 87.4);
 });
