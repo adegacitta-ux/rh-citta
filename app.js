@@ -1,5 +1,5 @@
 import { auth, db } from "./firebase.js";
-import { renderReservationsPage } from "./reservations.js?v=20261211-reslista1";
+import { renderReservationsPage } from "./reservations.js?v=20261211-reslista2";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261211-gorjeta1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";

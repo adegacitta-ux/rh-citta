@@ -1,4 +1,5 @@
 import { auth, db } from "./firebase.js";
+import { parseReservationGuests } from "./reservas-parse.mjs?v=20261211-reslista2";
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, serverTimestamp, query, where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
@@ -409,10 +410,15 @@ function renderReservationData() {
       ? '<div class="reservation-row-controls"><label>Quantidade de pessoas<input type="number" min="1" max="300" step="1" data-people-input="' + escapeHtml(item.id) + '" placeholder="Informar quantidade"></label>' +
         '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-save-reservation="' + escapeHtml(item.id) + '">Salvar</button></div></div>'
       : "";
+    // Uma linha por grupo quando a descrição traz "Nome - N pessoas".
+    const guests = parseReservationGuests(item.description);
+    const details = guests.length
+      ? '<ul class="reservation-guests">' + guests.map(guest =>
+          '<li><span><b>' + escapeHtml(guest.name || "Sem nome") + '</b>' + (guest.note ? '<small>' + escapeHtml(guest.note) + '</small>' : '') + '</span>' +
+          (guest.people ? '<strong>' + guest.people + '</strong>' : '') + '</li>').join("") + '</ul>'
+      : '<small>' + escapeHtml((item.description || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180) || "Sem observações") + '</small>';
     return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
-      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b><small>' +
-      escapeHtml((item.description || "").replace(/\s+/g, " ").slice(0, 180) || "Sem observações") +
-      '</small></div>' + badge + '</div>' + missingControl + '</article>';
+      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b></div>' + badge + '</div>' + details + missingControl + '</article>';
   }).join("");
 }
 async function saveReservationCount(id) {
