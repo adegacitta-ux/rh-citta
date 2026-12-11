@@ -1,17 +1,17 @@
 # Como instalar o RH Città no celular
 
-O RH Città não está na loja de aplicativos. Ele é instalado direto pelo navegador, em 1 minuto.
+O RH Città não está na loja de aplicativos. Ele é instalado direto pelo navegador, em 1 minuto. Ao abrir o site no celular aparece o botão **Instalar app**.
 Endereço: **https://adegacitta-ux.github.io/rh-citta/**
 
 ## Android (Chrome)
 1. Abra o endereço acima no **Chrome**.
-2. Toque em **Instalar app** (aviso na parte de baixo) ou no menu **⋮** › **Instalar app** / **Adicionar à tela inicial**.
+2. Toque em **Instalar app** (aviso bordô na parte de baixo) ou no menu **⋮** › **Instalar app** / **Adicionar à tela inicial**.
 3. Confirme em **Instalar**.
 4. Abra pelo ícone **RH Città** na tela inicial e entre com sua conta Google.
 
 ## iPhone (Safari)
 1. Abra o endereço acima no **Safari** (não funciona pelo Instagram/WhatsApp: use "Abrir no Safari").
-2. Toque em **Compartilhar** (quadrado com seta para cima).
+2. Toque em **Instalar app** para ver o passo a passo, ou direto em **Compartilhar** (quadrado com seta para cima).
 3. Role e toque em **Adicionar à Tela de Início**.
 4. Confirme em **Adicionar**.
 5. Abra pelo ícone **RH Città** e entre com sua conta Google. No iPhone o app tem login separado do Safari, então é preciso entrar uma vez dentro do app.

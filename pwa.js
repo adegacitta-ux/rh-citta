@@ -14,7 +14,13 @@
       + "max-width:520px;margin:0 auto;padding:11px 14px;border-radius:10px;font:500 13px/1.4 'DM Sans',Arial,sans-serif;box-shadow:0 10px 30px #0003;color:#fff;background:#3a3a34}"
       + ".rh-pwa-bar[hidden]{display:none}.rh-pwa-bar.offline{background:#713C36}.rh-pwa-bar.online{background:#3f6d3b}.rh-pwa-bar.update{background:#24241f}"
       + ".rh-pwa-bar span{flex:1}.rh-pwa-bar button{flex:0 0 auto;border:0;border-radius:7px;padding:8px 12px;font:600 13px 'DM Sans',Arial,sans-serif;background:#D8B878;color:#24241f;cursor:pointer}"
-      + ".rh-pwa-bar .rh-pwa-close{background:transparent;color:#fff;padding:6px 8px;font-size:16px;line-height:1}";
+      + ".rh-pwa-bar .rh-pwa-close{background:transparent;color:#fff;padding:6px 8px;font-size:16px;line-height:1}"
+      + ".rh-pwa-bar.install{background:#713C36}.rh-pwa-bar.install img{width:34px;height:34px;border-radius:8px;flex:0 0 auto;box-shadow:0 0 0 1px #D8B87880}"
+      + ".rh-pwa-sheet{position:fixed;inset:0;z-index:10000;background:#0008;display:flex;align-items:flex-end;justify-content:center}"
+      + ".rh-pwa-sheet>div{width:min(520px,100%);background:#F7F6F2;color:#24241f;border-radius:16px 16px 0 0;padding:22px 20px max(22px,env(safe-area-inset-bottom));font:14px/1.5 'DM Sans',Arial,sans-serif}"
+      + ".rh-pwa-sheet h2{margin:0 0 12px;font:600 19px 'Playfair Display',Georgia,serif;color:#713C36}.rh-pwa-sheet ol{margin:0 0 14px;padding-left:22px}.rh-pwa-sheet li{margin:7px 0}"
+      + ".rh-pwa-sheet small{display:block;color:#77776f;margin-bottom:14px}.rh-pwa-sheet button{width:100%;border:0;border-radius:9px;padding:13px;font:600 15px 'DM Sans',Arial,sans-serif;background:#713C36;color:#fff}"
+      + ".rh-pwa-share{display:inline-block;vertical-align:-3px;width:18px;height:18px}";
     var s = document.createElement("style");
     s.id = STYLE_ID; s.textContent = css;
     (document.head || document.documentElement).appendChild(s);
@@ -36,14 +42,15 @@
     var el = bar();
     el.className = "rh-pwa-bar " + kind;
     el.innerHTML = "";
+    if (kind === "install") { var img = document.createElement("img"); img.src = "./icons/icon-192.png"; img.alt = ""; el.appendChild(img); }
     var span = document.createElement("span"); span.textContent = text; el.appendChild(span);
     if (button) {
       var b = document.createElement("button"); b.type = "button"; b.textContent = button.label;
       b.addEventListener("click", button.onClick); el.appendChild(b);
     }
-    if (kind === "update") {
+    if (kind === "update" || kind === "install") {
       var x = document.createElement("button"); x.type = "button"; x.className = "rh-pwa-close"; x.setAttribute("aria-label", "Depois"); x.textContent = "×";
-      x.addEventListener("click", hide); el.appendChild(x);
+      x.addEventListener("click", function () { hide(); if (kind === "install") dismissInstall(); }); el.appendChild(x);
     }
     // Na área do colaborador há uma barra de abas fixa embaixo: o aviso fica logo acima dela.
     var tabbar = document.querySelector(".emp-tabbar");
@@ -76,7 +83,7 @@
     isOffline = false;
     show("online", "Conexão restabelecida.");
     if (reconnectTimer) clearTimeout(reconnectTimer);
-    reconnectTimer = setTimeout(function () { reconnectTimer = null; var el = document.getElementById(BAR_ID); if (el && el.classList.contains("online")) hide(); }, 3500);
+    reconnectTimer = setTimeout(function () { reconnectTimer = null; var el = document.getElementById(BAR_ID); if (el && el.classList.contains("online")) { hide(); offerInstall(); } }, 3500);
   }
   window.addEventListener("offline", setOffline);
   window.addEventListener("online", function () { probe().then(function (up) { if (up) setOnline(); else setOffline(); }); });
@@ -95,13 +102,77 @@
     }, 8000);
   }
 
+  // ---- Botão "Instalar app" ----
+  // Android/Chrome (e Edge/Chrome no computador): usa o pedido de instalação do próprio navegador.
+  // iPhone/iPad: o Safari não tem botão de instalar; o botão abre o passo a passo.
+  // Não aparece quando o app já está instalado/aberto pela tela inicial.
+  var DISMISS_KEY = "rhCittaInstallDismissedAt";
+  var DISMISS_DAYS = 7;
+  var deferredPrompt = null;
+  function isStandalone() {
+    try { if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return true; } catch (e) {}
+    return window.navigator.standalone === true;
+  }
+  function isIOS() {
+    var ua = navigator.userAgent || "";
+    return /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  }
+  function recentlyDismissed() {
+    try { var t = Number(localStorage.getItem(DISMISS_KEY) || 0); return t && (Date.now() - t) < DISMISS_DAYS * 864e5; } catch (e) { return false; }
+  }
+  function dismissInstall() { try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch (e) {} }
+  function statusBarVisible() {
+    var el = document.getElementById(BAR_ID);
+    return el && !el.hidden && !el.classList.contains("install");
+  }
+  function canInstall() { return !isStandalone() && (deferredPrompt || isIOS()); }
+  function offerInstall() {
+    if (!canInstall() || recentlyDismissed() || statusBarVisible()) return;
+    show("install", "Instale o RH Città no celular e abra direto pela tela inicial.", { label: "Instalar app", onClick: installApp });
+  }
+  function installApp() {
+    if (isIOS()) { showIOSHelp(); return; }
+    if (deferredPrompt) {
+      var p = deferredPrompt; deferredPrompt = null; hide();
+      p.prompt();
+      (p.userChoice || Promise.resolve({})).then(function (choice) { if (choice && choice.outcome === "dismissed") dismissInstall(); });
+    }
+  }
+  function showIOSHelp() {
+    var old = document.getElementById("rhPwaSheet"); if (old) old.remove();
+    injectStyle();
+    var share = '<svg class="rh-pwa-share" viewBox="0 0 24 24" fill="none" stroke="#0a72ef" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
+    var inApp = /FBAN|FBAV|Instagram|Line\/|WhatsApp/i.test(navigator.userAgent || "");
+    var sheet = document.createElement("div");
+    sheet.id = "rhPwaSheet"; sheet.className = "rh-pwa-sheet"; sheet.setAttribute("role", "dialog"); sheet.setAttribute("aria-modal", "true");
+    sheet.innerHTML = '<div><h2>Instalar no iPhone</h2>'
+      + (inApp ? '<small>Primeiro abra este link no <b>Safari</b> (menu ••• › Abrir no navegador).</small>' : '')
+      + '<ol><li>Toque em <b>Compartilhar</b> ' + share + ' na barra do Safari.</li>'
+      + '<li>Role e toque em <b>Adicionar à Tela de Início</b>.</li>'
+      + '<li>Toque em <b>Adicionar</b>. Depois abra pelo ícone <b>RH Città</b> e entre com o Google.</li></ol>'
+      + '<button type="button">Entendi</button></div>';
+    sheet.addEventListener("click", function (e) { if (e.target === sheet || e.target.tagName === "BUTTON") { sheet.remove(); hide(); dismissInstall(); } });
+    document.body.appendChild(sheet);
+  }
+  window.addEventListener("beforeinstallprompt", function (e) {
+    e.preventDefault(); // guarda o pedido para o nosso botão
+    deferredPrompt = e;
+    offerInstall();
+  });
+  window.addEventListener("appinstalled", function () {
+    deferredPrompt = null;
+    show("online", "RH Città instalado. Abra pelo ícone na tela inicial.");
+    setTimeout(function () { var el = document.getElementById(BAR_ID); if (el && el.classList.contains("online")) hide(); }, 5000);
+  });
+  window.rhCittaInstallApp = function () { if (canInstall()) installApp(); };
+
   // ---- Service worker ----
   function warmCache(reg) {
     var sw = navigator.serviceWorker.controller || (reg && reg.active);
     if (!sw || !window.performance || !performance.getEntriesByType) return;
     var urls = [location.href];
     performance.getEntriesByType("resource").forEach(function (e) { if (e && e.name) urls.push(e.name); });
-    try { sw.postMessage({ type: "WARM_CACHE", urls: urls }); } catch (e) {}
+    try { sw.postMessage({ type: "WARM_CACHE", urls: urls, complete: true }); } catch (e) {}
   }
 
   function offerUpdate(worker) {
@@ -131,7 +202,7 @@
   }
 
   function start() {
-    probe().then(function (up) { if (!up) setOffline(); });
+    probe().then(function (up) { if (!up) setOffline(); else setTimeout(offerInstall, 2500); });
     watchStuckLoading();
     register();
   }

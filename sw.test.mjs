@@ -7,7 +7,7 @@ import vm from "node:vm";
 const ctx = { self: {}, URL, Response: class {}, setTimeout, clearTimeout };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(new URL("./sw.js", import.meta.url), "utf8"), ctx);
-const { cachePolicy, isCacheableResponse, navigationCacheKey, sameAssetOtherVersion } = ctx.self.RHCittaSW;
+const { cachePolicy, isCacheableResponse, navigationCacheKey, staleAppEntries } = ctx.self.RHCittaSW;
 const SCOPE = "https://adegacitta-ux.github.io/rh-citta/";
 const req = (url, method = "GET", headers = {}) => ({ url, method, headers: { get: k => headers[k.toLowerCase()] || null } });
 const res = (status, type, cc = "") => ({ status, type, headers: { get: k => (k === "cache-control" ? cc : null) } });
@@ -70,10 +70,10 @@ test("página guardada sem query string e index.html = raiz", () => {
   assert.equal(navigationCacheKey(SCOPE + "cadastro/"), SCOPE + "cadastro/");
 });
 
-test("versão nova do mesmo arquivo substitui a antiga", () => {
-  assert.equal(sameAssetOtherVersion(SCOPE + "app.js?v=1", SCOPE + "app.js?v=2"), true);
-  assert.equal(sameAssetOtherVersion(SCOPE + "app.js?v=2", SCOPE + "app.js?v=2"), false);
-  assert.equal(sameAssetOtherVersion(SCOPE + "styles.css?v=1", SCOPE + "app.js?v=2"), false);
+test("limpeza: sai só a versão antiga; módulo com e sem ?v fica", () => {
+  const cached = [SCOPE, SCOPE + "app.js?v=1", SCOPE + "app.js?v=2", SCOPE + "payroll.mjs", SCOPE + "payroll.mjs?v=9", SCOPE + "sobra.js"];
+  const loaded = [SCOPE + "?x", SCOPE + "app.js?v=2", SCOPE + "payroll.mjs", SCOPE + "payroll.mjs?v=9"];
+  assert.deepEqual([...staleAppEntries(cached, loaded)], [SCOPE + "app.js?v=1"]);
 });
 
 test("manifest tem o necessário para instalar", () => {

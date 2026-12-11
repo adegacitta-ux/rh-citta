@@ -56,21 +56,27 @@ function navigationCacheKey(url) {
   return u.href;
 }
 
-// Ao guardar app.js?v=NOVO, apaga app.js?v=ANTIGO (o cache não cresce a cada versão).
-function sameAssetOtherVersion(cachedUrl, newUrl) {
-  const a = new URL(cachedUrl), b = new URL(newUrl);
-  return a.origin === b.origin && a.pathname === b.pathname && a.search !== b.search;
+// Limpeza: a página informa o que está usando agora. Um arquivo guardado cujo caminho a página usa,
+// mas com outra query (ex.: app.js?v=ANTIGO), é sobra de versão antiga e pode sair.
+// Não apaga por "mesmo caminho" na hora de guardar: um módulo pode ser importado com e sem ?v ao
+// mesmo tempo (ex.: payroll.mjs e payroll.mjs?v=...), e as duas cópias são necessárias offline.
+function staleAppEntries(cachedUrls, loadedUrls) {
+  const loaded = new Set(loadedUrls);
+  const loadedPaths = new Set();
+  for (const u of loadedUrls) { try { loadedPaths.add(new URL(u).pathname); } catch (e) {} }
+  return cachedUrls.filter(u => {
+    let p; try { p = new URL(u).pathname; } catch (e) { return false; }
+    if (p.endsWith("/")) return false; // páginas (navegação)
+    return loadedPaths.has(p) && !loaded.has(u);
+  });
 }
 
 if (typeof self !== "undefined") {
-  self.RHCittaSW = { SW_VERSION, APP_CACHE, LIB_CACHE, cachePolicy, isCacheableResponse, navigationCacheKey, sameAssetOtherVersion };
+  self.RHCittaSW = { SW_VERSION, APP_CACHE, LIB_CACHE, cachePolicy, isCacheableResponse, navigationCacheKey, staleAppEntries };
 }
 
 async function putApp(cache, request, response, key) {
-  const k = key || request.url;
-  const keys = await cache.keys();
-  await Promise.all(keys.filter(r => sameAssetOtherVersion(r.url, k)).map(r => cache.delete(r)));
-  await cache.put(k, response);
+  await cache.put(key || request.url, response);
 }
 
 function withTimeout(promise, ms) {
@@ -150,7 +156,7 @@ if (typeof self !== "undefined" && typeof self.addEventListener === "function" &
     if (data.type === "WARM_CACHE" && Array.isArray(data.urls)) {
       // A página manda a lista do que já carregou; guardamos só o que a política permite.
       event.waitUntil((async () => {
-        for (const raw of data.urls.slice(0, 80)) {
+        for (const raw of data.urls.slice(0, 200)) {
           let req;
           try { req = new Request(raw, { credentials: "same-origin" }); } catch (e) { continue; }
           const kind = cachePolicy(req, self.registration.scope);
@@ -161,6 +167,11 @@ if (typeof self !== "undefined" && typeof self.addEventListener === "function" &
             const res = await fetch(req);
             if (isCacheableResponse(res)) { if (kind === "lib") await cache.put(req, res); else await putApp(cache, req, res); }
           } catch (e) { /* sem rede: tenta na próxima abertura */ }
+        }
+        if (data.complete) {
+          const cache = await caches.open(APP_CACHE);
+          const cached = (await cache.keys()).map(r => r.url);
+          await Promise.all(staleAppEntries(cached, data.urls).map(u => cache.delete(u)));
         }
       })());
     }
