@@ -89,3 +89,37 @@ test("contador animado começa em 0 e termina exatamente no percentual real", ()
   assert.ok(counterValueAt(87.4, 0.5) > 0 && counterValueAt(87.4, 0.5) < 87.4);
   assert.equal(counterValueAt(87.4, 2), 87.4);
 });
+import { MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale } from "./gamification.mjs";
+test("marcos 25/50/75/100: alcançados e próximo prêmio", () => {
+  assert.deepEqual(MILESTONES.map((m) => m.at), [25, 50, 75, 100]);
+  assert.deepEqual(milestoneState(0), { reached: [], next: MILESTONES[0] });
+  assert.deepEqual(milestoneState(78).reached, [25, 50, 75]);
+  assert.equal(milestoneState(78).next.at, 100);
+  assert.equal(milestoneState(100).next, null);
+  assert.deepEqual(milestoneState(49.9).reached, [25]);
+});
+test("surpresa do marco aparece só para marcos ainda não vistos", () => {
+  assert.deepEqual(newMilestones(78, []), [25, 50, 75]);
+  assert.deepEqual(newMilestones(78, [25, 50]), [75]);
+  assert.deepEqual(newMilestones(78, [25, 50, 75]), []);
+  assert.notEqual(milestonesKey("e1", "2026-12"), milestonesKey("e1", "2027-01"));
+});
+test("título da missão por faixa", () => {
+  assert.equal(missionHeadline(10), "A jornada começou! 🚀");
+  assert.equal(missionHeadline(30), "Primeiro passo dado! 👣");
+  assert.equal(missionHeadline(60), "Equipe forte! 💪");
+  assert.equal(missionHeadline(78), "Estamos quase lá! 🔥");
+  assert.equal(missionHeadline(100), "Conquista desbloqueada! 🏆");
+});
+test("termômetro: moedas e tamanho do presente acompanham o % real", () => {
+  assert.equal(coinsFor(0), 0); assert.equal(coinsFor(12.4), 0); assert.equal(coinsFor(12.5), 1);
+  assert.equal(coinsFor(78), 6); assert.equal(coinsFor(150), 8);
+  assert.equal(giftScale(0), 0.82); assert.equal(giftScale(100), 1.02); assert.equal(giftScale(250), 1.02);
+});
+import { nextMilestoneMessage } from "./gamification.mjs";
+test("frase do próximo marco usa o que falta de verdade", () => {
+  assert.equal(nextMilestoneMessage(78), "O presente está esperando! Falta 22% para desbloquear nossa conquista.");
+  assert.equal(nextMilestoneMessage(42.5), "Faltam 7,5% para o marco de 50%: Equipe forte.");
+  assert.equal(nextMilestoneMessage(0), "Faltam 25% para o marco de 25%: Primeiro passo.");
+  assert.equal(nextMilestoneMessage(104), "CONQUISTA DESBLOQUEADA! Parabéns, equipe Città!");
+});
