@@ -63,3 +63,11 @@ export function shortDate(dateKey) {
   const [, m, d] = String(dateKey).split("-");
   return d + "/" + m;
 }
+
+// Separa escalas em "de hoje em diante" e "dias anteriores" (nada é apagado, só escondido na tela).
+// today = noite de trabalho atual (antes das 06h ainda conta a noite anterior). Sem data fica em upcoming.
+export function splitShiftsByDay(shifts = [], today) {
+  const upcoming = [], past = [];
+  for (const s of shifts) ((s.date || "") && s.date < today ? past : upcoming).push(s);
+  return { upcoming, past };
+}

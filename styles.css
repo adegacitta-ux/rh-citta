@@ -1203,3 +1203,9 @@ button.gm-stage{cursor:pointer}
 .ck-check{flex-basis:44px;width:44px;height:44px;border-radius:13px}
 .ck-check svg{width:24px;height:24px}
 .ck-fix .text-button{color:#6b7280;font-weight:500}
+.past-shift-days{margin:4px 0 0;padding-top:10px;border-top:1px dashed var(--line,#e8e5df)}
+.past-shift-days>summary{cursor:pointer;list-style:none;font-size:13px;font-weight:700;color:#713c36;padding:6px 0}
+.past-shift-days>summary::-webkit-details-marker{display:none}
+.past-shift-days>summary::after{content:" ›"}
+.past-shift-days[open]>summary{margin-bottom:12px}
+.past-shift-days[open]>summary::after{content:" ⌄"}

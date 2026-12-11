@@ -45,3 +45,11 @@ test("plan skips people who can't or are already scheduled", () => {
 });
 
 test("short date", () => { assert.equal(shortDate("2026-12-03"), "03/12"); });
+
+test("splitShiftsByDay hides past days only", async () => {
+  const { splitShiftsByDay } = await import("./escala-mes.mjs");
+  const rows = [{ date: "2026-12-08" }, { date: "2026-12-10" }, { date: "2026-12-11" }, { date: "2026-12-19" }, {}];
+  const { upcoming, past } = splitShiftsByDay(rows, "2026-12-10");
+  assert.deepEqual(past.map(s => s.date), ["2026-12-08"]);
+  assert.deepEqual(upcoming.map(s => s.date), ["2026-12-10", "2026-12-11", "2026-12-19", undefined]);
+});
