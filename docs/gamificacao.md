@@ -88,3 +88,15 @@ XP, níveis, ranking e premiação **não existem** nesta fase. A base comporta:
 - Só `transform`/`opacity` nas animações. Com "reduzir movimento" no aparelho: sem animação,
   sem confete, contador direto no valor final.
 - Nenhuma regra do Firestore, cálculo ou dado novo.
+
+## Nossa Conquista — fase 1 (visual)
+
+- Card "MISSÃO COLETIVA": título por faixa (`missionHeadline`), presente que cresce com o %
+  (`giftScale`) e moedas acumulando ao lado do presente, de 0 a 8 (`coinsFor`, 1 a cada 12,5%).
+- Marcos 25% Primeiro passo · 50% Equipe forte · 75% Reta final · 100% Presente (`MILESTONES`).
+  Marco alcançado fica aceso; o próximo pulsa. "Próximo prêmio: X%".
+- Surpresa do marco: na primeira vez que a pessoa vê um marco aceso no mês, ele "estoura",
+  aparece "🎉 Marco de X% desbloqueado" e um confete curto. Guardado no aparelho
+  (`rhCittaMilestones:{employeeId}:{mês}`), então não repete a cada acesso.
+- Frase final com quanto falta de verdade para o próximo marco (`nextMilestoneMessage`).
+- Tudo a partir de `goal_public.percent`. Nenhum dado, regra ou cálculo novo.
