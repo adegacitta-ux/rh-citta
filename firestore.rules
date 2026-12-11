@@ -412,6 +412,20 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // Nossa Conquista — Recado dos chefes (documento único team_message/current).
+    // Toda a equipe ativa lê; só o RH escreve. Texto curto, sem dados pessoais nem valores.
+    match /team_message/{docId} {
+      allow get: if isAdmin() || isActiveEmployee();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && docId == 'current'
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 160
+        && request.resource.data.signature is string
+        && request.resource.data.signature.size() <= 40;
+      allow delete: if isAdmin();
+    }
+
     // Competências fechadas são snapshots históricos: o cliente administrativo
     // pode criar uma vez, mas não alterar nem apagar um fechamento existente.
     match /payroll_closures/{monthId} {

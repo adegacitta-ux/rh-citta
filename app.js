@@ -6,7 +6,7 @@ import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mj
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage } from "./whatsapp.mjs?v=20261211-mes1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate } from "./escala-mes.mjs?v=20261211-mes1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-taxa1";
-import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage } from "./gamification.mjs?v=20261211-conq1";
+import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals } from "./gamification.mjs?v=20261211-conq2";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -233,9 +233,12 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
 
       <section class="emp-view" data-emp-view="meta" hidden>
         <h2 class="emp-title">Meta do mês</h2>
+        <div class="emp-card gm-recado" id="employeeTeamMessage" hidden></div>
         <div class="emp-card gm-goal gm-reward employee-goal-panel" id="employeeGoalSummary"><p class="muted">Carregando…</p></div>
+        <div class="emp-card gm-calendar" id="employeeCalendar" hidden></div>
         <div class="emp-card gm-tip" id="employeeTip" hidden></div>
         <div class="emp-card gm-bonus" id="employeeBonusCard" hidden></div>
+        <div class="emp-card gm-album" id="employeeAlbum" hidden></div>
         ${employeeHelp("Como funciona a meta",["A meta coletiva do mês mostra quanto a equipe já alcançou. Cada atendimento e cada cuidado contam.","O acompanhamento fica disponível após 6 meses da sua data de admissão, ou antes, se o RH liberar.","Quando a meta é batida, quem trabalhou no mês entra no bônus: um valor fixo mais um adicional por hora trabalhada. O RH confere os cálculos no fechamento do mês antes de aprovar o pagamento.","A dica do dia muda todo dia e combina com a sua função. As dicas não mudam valores, horas nem o bônus."])}
       </section>
 
@@ -272,6 +275,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   loadEmployeeEarnings(profile,employeeId);
   loadEmployeeGoalSummary(user,profile,employeeId);
   loadEmployeeTip(profile,employeeId);
+  loadEmployeeTeamMessage();
   loadEmployeeAgenda(user,employeeId);
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{
@@ -927,7 +931,7 @@ function renderAdmin(){
 function birthdayLabel(x){if(/^\d{2}\/\d{2}$/.test(x?.birthday||""))return x.birthday;const m=/^\d{4}-(\d{2})-(\d{2})/.exec(x?.birthDate||"");return m?m[2]+"/"+m[1]:"";}
 // Backup sob demanda (só RH): baixa um .json com todas as coleções. Custa uma leitura por
 // documento, então é para usar de vez em quando (ex.: uma vez por mês), não todo dia.
-const BACKUP_COLLECTIONS=["employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","reservations","reservation_day_settings","payroll_entries","payroll_closures"];
+const BACKUP_COLLECTIONS=["employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","reservations","reservation_day_settings","payroll_entries","payroll_closures","gamificationTips","team_message"];
 function backupValue(value){if(value===null||value===undefined)return value;if(typeof value.toDate==="function")return value.toDate().toISOString();if(Array.isArray(value))return value.map(backupValue);if(typeof value==="object"){const out={};Object.entries(value).forEach(([k,v])=>out[k]=backupValue(v));return out;}return value;}
 async function buildBackup(){
  const data={exportedAt:new Date().toISOString(),exportedBy:auth.currentUser?.email||auth.currentUser?.uid||"",collections:{}},failed=[];let total=0;
@@ -1164,6 +1168,7 @@ function goalsTemplate(){
     </div>
     <div class="panel goal-current-panel"><div class="eyebrow">RESULTADO DO MÊS SELECIONADO</div><div id="goalPreview"><p class="muted">Carregando informações...</p></div></div>
     <div class="panel goal-history-panel"><div class="eyebrow">ACOMPANHAMENTO</div><h2>Histórico mensal</h2><div id="goalHistory"><p class="muted">Carregando histórico...</p></div></div>
+    ${teamMessageAdminTemplate()}
     ${tipsAdminTemplate()}`;
 }
 // --- Admin: dicas da equipe (gamificação fase 1). Coleção gamificationTips; só admin escreve. ---
@@ -1269,7 +1274,8 @@ async function serviceRevenueForMonth(month){
  const last=addDaysKey(addDaysKey(month+"-01",32).slice(0,8)+"01",-1);
  const snap=await getDocs(query(collection(db,"service_nights"),where("date",">=",month+"-01"),where("date","<=",last)));
  const fee=snap.docs.reduce((sum,d)=>sum+serviceNightCollected(d.data()),0); // taxa cheia, não só a parte paga à equipe
- return {fee:Number(fee.toFixed(2)),revenue:Number((fee/SERVICE_FEE_RATE).toFixed(2)),nights:snap.size};
+ const fees=snap.docs.map(d=>({date:d.data().date,fee:serviceNightCollected(d.data())}));
+ return {fee:Number(fee.toFixed(2)),revenue:Number((fee/SERVICE_FEE_RATE).toFixed(2)),nights:snap.size,fees};
 }
 function goalPublicPayload(month,targetAmount,realizedAmount,extra={}){
  const percent=targetAmount>0?(realizedAmount/targetAmount)*100:0;
@@ -1280,10 +1286,12 @@ async function syncGoalRealizedFromService(month){
  try{
   const snap=await getDoc(doc(db,"goals",month));if(!snap.exists())return;
   const goal=snap.data();if(goal.realizedSource!=="service")return; // metas antigas (sem origem) só passam a automáticas ao salvar a meta uma vez
-  const {revenue}=await serviceRevenueForMonth(month),target=Number(goal.targetAmount)||0;
+  const {revenue,fees}=await serviceRevenueForMonth(month),target=Number(goal.targetAmount)||0;
   const batch=writeBatch(db);
   batch.set(doc(db,"goals",month),{realizedAmount:revenue,realizedSource:"service",updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid},{merge:true});
   batch.set(doc(db,"goal_public",month),goalPublicPayload(month,target,revenue),{merge:true});
+  // Calendário da conquista: quanto cada noite somou, em % da meta (nunca em R$). update troca o mapa inteiro.
+  batch.update(doc(db,"goal_public",month),{days:dailyGoalContributions(fees,target,SERVICE_FEE_RATE)});
   await batch.commit();
  }catch(error){console.warn("RH Città - não foi possível atualizar a meta pela taxa:",error);}
 }
@@ -1352,6 +1360,7 @@ async function saveGoal(event){
     batch.set(doc(db,"goal_public",month),{month,percent:Number(percent.toFixed(1)),bar:Math.min(100,Math.max(0,percent)),bonusFixed:Number(bonusFixed.toFixed(2)),bonusPerHour:Number(bonusPerHour.toFixed(2)),updatedAt:serverTimestamp()},{merge:true});
     await batch.commit();
     errorEl.textContent="";
+    if(realizedSource==="service")await syncGoalRealizedFromService(month);
     await Promise.all([loadGoalForMonth(),loadGoalHistory()]);
   }catch(error){
     console.error("RH Città - erro ao salvar meta:",error);
@@ -1462,7 +1471,7 @@ async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
   const month=currentMonthKey();
   try{
     const snap=await getDoc(doc(db,"goal_public",month));
-    if(!snap.exists()){target.innerHTML=lockedStage("🎯","Em preparação","O progresso aparece aqui quando o RH cadastrar a meta do mês.");return;}
+    if(!snap.exists()){target.innerHTML=lockedStage("🎯","Em preparação","O progresso aparece aqui quando o RH cadastrar a meta do mês.");loadEmployeeAlbum(employeeId,month);return;}
     const goal=snap.data();
     const percent=Number(goal.percent)||0;
     const bar=Math.min(100,Math.max(0,Number(goal.bar)||percent));
@@ -1509,10 +1518,75 @@ async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
       document.getElementById("employeeGift")?.addEventListener("click",()=>{const st=target.querySelector(".gm-stage");if(!st)return;st.classList.remove("is-celebrating");void st.offsetWidth;st.classList.add("is-celebrating");gmConfetti(st);setTimeout(()=>st.classList.remove("is-celebrating"),2600);});
     }
     renderEmployeeBonusCard(goal,percent,employeeId);
+    renderEmployeeCalendar(goal,percent,month);
+    loadEmployeeAlbum(employeeId,month);
   }catch(error){
     console.error("RH Città - erro ao consultar meta para equipe:",error);
     target.innerHTML='<h3 class="gm-card-title">Nossa meta</h3><p class="muted">Não foi possível carregar a meta agora.</p>';
   }
+}
+// --- Nossa Conquista, fase 2: Recado dos chefes, calendário da conquista e álbum ---
+async function loadEmployeeTeamMessage(){
+ const box=document.getElementById("employeeTeamMessage");if(!box)return;
+ try{
+  const snap=await getDoc(doc(db,"team_message","current"));
+  const m=snap.exists()?snap.data():null;
+  if(!m||!String(m.text||"").trim()){box.hidden=true;return;}
+  box.hidden=false;
+  box.innerHTML=`<span class="gm-recado-icon" aria-hidden="true">💬</span><div><span class="gm-recado-label">Recado dos chefes</span><p class="gm-recado-text">${escapeHtml(m.text)}</p>${m.signature?`<small class="gm-recado-sign">— ${escapeHtml(m.signature)}</small>`:""}</div>`;
+ }catch(error){console.warn("RH Città - recado indisponível:",error);box.hidden=true;}
+}
+function renderEmployeeCalendar(goal,percent,month){
+ const box=document.getElementById("employeeCalendar");if(!box)return;
+ const today=workDayKeyAt(),hasDays=goal.days&&typeof goal.days==="object";
+ const cal=buildConquestCalendar(month,hasDays?goal.days:{},today);
+ let n=0;
+ const cells=cal.weeks.map(w=>w.map(c=>{if(!c)return '<span class="gm-cal-cell is-empty"></span>';n++;const cls=["gm-cal-cell",c.open?"is-open":"",c.top?"is-top":"",c.today?"is-today":"",c.future?"is-future":""].filter(Boolean).join(" ");return `<span class="${cls}" style="--n:${n}"${c.top?' title="Uma das noites de maior evolução"':""}>${c.day}${c.top?'<i aria-hidden="true">⭐</i>':""}</span>`;}).join("")).join("");
+ box.hidden=false;
+ box.classList.toggle("gm-cal-done",percent>=100);
+ box.innerHTML=`<div class="gm-cal-head"><h3 class="gm-card-title">📅 Calendário da conquista</h3><small>${cal.openDays?`${cal.openDays} noite${cal.openDays===1?"":"s"} somaram`:""}</small></div>
+  ${cal.lastDay?'<p class="gm-cal-banner">🏁 Último dia da missão! Vamos fechar com tudo.</p>':""}
+  <div class="gm-cal-grid" role="img" aria-label="Calendário do mês com ${cal.openDays} noites que somaram para a meta">${["D","S","T","Q","Q","S","S"].map(d=>`<b>${d}</b>`).join("")}${cells}</div>
+  <p class="gm-cal-legend"><span><i class="gm-dot"></i> noite que somou</span><span>⭐ maiores evoluções</span></p>
+  ${hasDays?"":'<p class="gm-note">As noites aparecem aqui conforme o RH lança a taxa.</p>'}`;
+}
+async function loadEmployeeAlbum(employeeId,month){
+ const box=document.getElementById("employeeAlbum");if(!box)return;
+ try{
+  const snap=await getDocs(collection(db,"goal_public"));
+  const album=buildAlbum(snap.docs.map(d=>({month:d.data().month||d.id,percent:d.data().percent})),{currentMonth:month});
+  const key=albumKey(employeeId);let seen=[];try{seen=JSON.parse(localStorage.getItem(key)||"[]");}catch(e){}
+  const fresh=new Set(newMedals(album,seen).map(k=>k.split(":")[0]));
+  const shortMonth=k=>{const [y,m]=k.split("-").map(Number);return new Intl.DateTimeFormat("pt-BR",{month:"short"}).format(new Date(y,m-1,15)).replace(".","")+"/"+String(y).slice(2);};
+  const count=album.filter(m=>m.unlocked).length;
+  box.hidden=false;
+  box.innerHTML=`<div class="gm-cal-head"><h3 class="gm-card-title">🏅 Álbum de conquistas</h3><small>${count} de ${album.length}</small></div>
+   <div class="gm-medals">${album.map(m=>`<div class="gm-medal${m.unlocked?" is-on":""}${fresh.has(m.id)?" is-new":""}"><span class="gm-medal-icon" aria-hidden="true">${m.unlocked?m.icon:"🔒"}</span><b>${escapeHtml(m.label)}</b><small>${m.unlocked?escapeHtml(m.months.slice(-3).map(shortMonth).join(" · "))+(m.months.length>3?" +"+(m.months.length-3):""):escapeHtml(m.hint)}</small></div>`).join("")}</div>
+   <p class="gm-note">Conquistas da equipe, guardadas mês a mês.</p>`;
+  if(fresh.size)gmWhenMetaVisible(()=>{try{localStorage.setItem(key,JSON.stringify(album.flatMap(m=>m.months.map(mo=>m.id+":"+mo))));}catch(e){}},2500);
+ }catch(error){console.warn("RH Città - álbum indisponível:",error);box.hidden=true;}
+}
+function teamMessageAdminTemplate(){
+ return `<div class="panel recado-admin-panel" id="teamMessageAdmin"><div class="panel-heading"><div><div class="eyebrow">ENGAJAMENTO DA EQUIPE</div><h2>Recado dos chefes</h2></div></div>
+  <p class="muted">Aparece no topo da aba Meta de toda a equipe. Troque quando quiser; não precisa publicar nada.</p>
+  <form id="teamMessageForm" class="tip-form recado-form">
+   <label class="tip-desc-label">Recado<textarea id="teamMessageText" rows="2" maxlength="160" placeholder="O resultado não acontece sozinho. É a soma do cuidado de cada um. Vamos juntos! ❤"></textarea></label>
+   <div class="recado-suggestions">${TEAM_MESSAGE_SUGGESTIONS.map(t=>`<button type="button" class="recado-chip" data-recado="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join("")}</div>
+   <div class="goal-fields recado-fields"><label>Assinatura (opcional)<input id="teamMessageSignature" maxlength="40" placeholder="Ronan e equipe Città"></label></div>
+   <p class="form-error" id="teamMessageError" role="alert"></p>
+   <button class="btn btn-dark" type="submit" id="saveTeamMessage">Salvar recado</button> <button class="btn btn-outline" type="button" id="clearTeamMessage">Tirar recado</button>
+  </form></div>`;
+}
+async function bindTeamMessageAdmin(){
+ const form=document.getElementById("teamMessageForm");if(!form)return;
+ const text=document.getElementById("teamMessageText"),sign=document.getElementById("teamMessageSignature"),error=document.getElementById("teamMessageError");
+ form.querySelectorAll("[data-recado]").forEach(b=>b.addEventListener("click",()=>{text.value=b.dataset.recado;text.focus();}));
+ const save=async(value)=>{const {message,errors}=cleanTeamMessage(value);if(value.text!==""&&errors.length){error.textContent=errors.join(" ");return;}error.textContent="";
+  try{await setDoc(doc(db,"team_message","current"),{text:value.text===""?"":message.text,signature:message.signature,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});error.textContent=value.text===""?"Recado retirado.":"Recado salvo. A equipe já vê na aba Meta.";if(value.text==="")text.value="";}
+  catch(e){console.error(e);error.textContent="Não foi possível salvar o recado. Verifique se as regras do Firestore foram publicadas.";}};
+ form.addEventListener("submit",e=>{e.preventDefault();save({text:text.value,signature:sign.value});});
+ document.getElementById("clearTeamMessage").addEventListener("click",()=>save({text:"",signature:sign.value}));
+ try{const snap=await getDoc(doc(db,"team_message","current"));if(snap.exists()){text.value=snap.data().text||"";sign.value=snap.data().signature||"";}}catch(e){console.warn(e);}
 }
 let employeeTipState=null;
 function employeeTipMarkup(tip){
@@ -3249,7 +3323,7 @@ function navigate(view){
   document.getElementById("goalForm").addEventListener("submit",saveGoal);
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   document.getElementById("goalRealizedManual").addEventListener("change",refreshGoalRealizedAuto);
-  loadGoalForMonth();loadGoalHistory();bindTipsAdmin();
+  loadGoalForMonth();loadGoalHistory();bindTipsAdmin();bindTeamMessageAdmin();syncGoalRealizedFromService(currentMonthKey());
  }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("shiftList").addEventListener("click",event=>{handleWhatsappClick(event);const e=event.target.closest("[data-edit-shift]");if(e)startShiftEdit(e.dataset.editShift);const c=event.target.closest("[data-cancel-shift]");if(c)cancelShift(c.dataset.cancelShift);});document.getElementById("shiftDate").addEventListener("change",updateShiftSelectionUI);document.getElementById("repeatLastWeek").addEventListener("click",repeatLastWeekShifts);shiftMode="day";shiftMonthKey="";shiftMonthDates=new Set();document.querySelectorAll("[data-shift-mode]").forEach(b=>b.addEventListener("click",()=>{if(editingShiftId)stopShiftEdit();setShiftMode(b.dataset.shiftMode);}));document.getElementById("shiftMonthField").addEventListener("click",handleShiftMonthClick);document.getElementById("cancelShiftEdit").addEventListener("click",()=>{stopShiftEdit();document.getElementById("shiftError").textContent="";});document.getElementById("shiftNotify").addEventListener("click",handleWhatsappClick);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
  }else if(view==="reservations"){renderReservationsPage(content);
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();

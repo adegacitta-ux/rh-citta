@@ -100,3 +100,20 @@ XP, níveis, ranking e premiação **não existem** nesta fase. A base comporta:
   (`rhCittaMilestones:{employeeId}:{mês}`), então não repete a cada acesso.
 - Frase final com quanto falta de verdade para o próximo marco (`nextMilestoneMessage`).
 - Tudo a partir de `goal_public.percent`. Nenhum dado, regra ou cálculo novo.
+
+## Nossa Conquista — fase 2 (reconhecimento)
+
+- **Recado dos chefes**: `team_message/current` {text ≤ 160, signature ≤ 40, updatedAt, updatedBy}.
+  Admin edita em Metas coletivas (com sugestões prontas e "Tirar recado"); aparece no topo da aba
+  Meta para toda a equipe ativa (sem depender dos 6 meses). Regra: equipe ativa lê, só admin grava.
+- **Calendário da conquista**: `goal_public/{mês}.days` = quanto cada noite somou em **% da meta**
+  (`dailyGoalContributions`; nunca R$). Gravado junto com o realizado automático
+  (`syncGoalRealizedFromService`), ao salvar a meta e ao abrir Metas coletivas. Metas no modo
+  manual não têm dias. Mostra noites que somaram, as 3 maiores (⭐), hoje (virada às 06h) e
+  "Último dia da missão" no fim do mês.
+- **Álbum de conquistas** (histórico de `goal_public`, que o colaborador elegível já podia listar):
+  Meta alcançada (≥ 100%), Equipe superou o desafio (≥ 110%), Mês de destaque (maior % entre os
+  meses batidos, só mês fechado), Evolução consistente (3 meses seguidos ≥ 80%, só meses fechados).
+  Medalha nova pisca uma vez (`rhCittaAlbum:{employeeId}` no aparelho).
+- Ordem na aba Meta: Recado → Missão + marcos → Calendário → (Minha participação, fase 3) → Dica →
+  Bônus → Álbum.
