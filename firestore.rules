@@ -426,6 +426,220 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ===== Meu Checklist (MVP: tarefas por turno) + XP + capivara =====
+    // Modelos de tarefa: só o RH cria/edita. O colaborador ativo lê só modelos ativos
+    // (a consulta precisa filtrar active == true). Nunca apaga modelo com histórico (o app arquiva).
+    function validChecklistTemplate() {
+      let d = request.resource.data;
+      return d.title is string && d.title.size() >= 3 && d.title.size() <= 100
+        && d.description is string && d.description.size() <= 400
+        && d.type in ['shift', 'daily', 'continuous']
+        && ((d.type == 'shift' && d.moment in ['inicio', 'durante', 'fim']) || (d.type != 'shift' && d.moment == ''))
+        && d.roles is list && d.roles.size() >= 1 && d.roles.size() <= 10
+        && d.order is int && d.order >= 0 && d.order <= 999
+        && d.xpPoints is int && d.xpPoints >= 0 && d.xpPoints <= 50
+        && d.collectsMissing is bool && d.required is bool && d.active is bool;
+    }
+    match /checklist_templates/{templateId} {
+      allow get, list: if isAdmin() || (isActiveEmployee() && resource.data.active == true);
+      allow create, update: if isAdmin() && validChecklistTemplate();
+      allow delete: if isAdmin();
+    }
+
+    function checklistEmployeeRoles() {
+      return get(/databases/$(database)/documents/employees/$(employeeIdForAuth())).data.get('roles', []);
+    }
+    function xpEventPath(eventId) {
+      return /databases/$(database)/documents/gamificationEvents/$(eventId);
+    }
+    function xpProfilePath(employeeId) {
+      return /databases/$(database)/documents/gamificationProfiles/$(employeeId);
+    }
+    function checklistItemPath(itemId) {
+      return /databases/$(database)/documents/checklist_items/$(itemId);
+    }
+
+    // Tarefa do turno (instância). Id estável = tarefa + colaborador + turno, então recarregar,
+    // abrir de novo ou entrar por outro aparelho nunca duplica (criar de novo vira "update" e é negado).
+    // O colaborador só cria as próprias, copiando o modelo ativo da sua função, sempre "pending".
+    // A cópia (texto, ordem, XP) fica na tarefa: editar o modelo depois não muda o histórico.
+    function validGeneratedChecklistItem(itemId) {
+      let d = request.resource.data;
+      let emp = employeeIdForAuth();
+      let t = get(/databases/$(database)/documents/checklist_templates/$(d.templateId)).data;
+      return isActiveEmployee()
+        && d.keys().hasOnly(['templateId','employeeId','type','title','description','moment','roles','order','xpPoints','collectsMissing','required','workDay','turnSource','turnId','status','createdAt','createdBy','updatedAt'])
+        && d.keys().hasAll(['templateId','employeeId','type','title','description','moment','roles','order','xpPoints','collectsMissing','required','workDay','turnSource','turnId','status','createdAt','createdBy','updatedAt'])
+        && d.employeeId == emp
+        && d.templateId is string
+        && t.active == true
+        && t.get('archived', false) != true
+        && d.type == 'shift' && t.type == 'shift'
+        && d.title == t.title && d.description == t.description && d.moment == t.moment
+        && d.roles == t.roles && d.order == t.order && d.xpPoints == t.xpPoints
+        && d.collectsMissing == t.collectsMissing && d.required == t.required
+        && (t.roles.hasAny(['todos']) || checklistEmployeeRoles().hasAny(t.roles))
+        && d.status == 'pending'
+        && d.createdAt == request.time && d.updatedAt == request.time
+        && d.createdBy == request.auth.uid
+        && d.workDay is string && d.workDay.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.turnId is string
+        && ((d.turnSource == 'shift'
+              && itemId == 't_' + d.templateId + '_' + emp + '_s' + d.turnId
+              && get(/databases/$(database)/documents/shifts/$(d.turnId)).data.uid == emp
+              && get(/databases/$(database)/documents/shifts/$(d.turnId)).data.date == d.workDay)
+          || (d.turnSource == 'entry'
+              && itemId == 't_' + d.templateId + '_' + emp + '_e' + d.turnId
+              && get(/databases/$(database)/documents/time_entries/$(d.turnId)).data.employeeId == emp));
+    }
+    // Colaborador conclui (pending → done), com horário do servidor. Se a tarefa vale XP, o evento
+    // de XP com id fixo precisa ser criado na MESMA transação (e o evento só existe uma vez).
+    function employeeCompletesChecklistItem(itemId) {
+      let d = request.resource.data;
+      let r = resource.data;
+      let emp = employeeIdForAuth();
+      return isActiveEmployee()
+        && r.employeeId == emp
+        && r.status == 'pending'
+        && d.status == 'done'
+        && d.doneAt == request.time && d.updatedAt == request.time
+        && d.doneBy == request.auth.uid
+        && d.deviceDoneAt is timestamp
+        && d.diff(r).affectedKeys().hasOnly(['status','doneAt','doneBy','deviceDoneAt','xpAwarded','updatedAt'])
+        && ((r.get('xpAwarded', null) == null
+              && d.xpAwarded == r.xpPoints
+              && (r.xpPoints == 0 || existsAfter(xpEventPath(emp + '_task_completed_checklist_' + itemId))))
+            // Tarefa reaberta pelo RH: o XP já foi contado na 1ª vez, não soma de novo.
+            || (r.get('xpAwarded', null) != null && d.xpAwarded == r.xpAwarded));
+    }
+    // Correção do RH (reabrir / marcar como não feita): sempre com motivo e registro novo no histórico.
+    function adminCorrectsChecklistItem() {
+      let d = request.resource.data;
+      let r = resource.data;
+      return isAdmin()
+        && d.employeeId == r.employeeId
+        && d.templateId == r.templateId
+        && d.xpPoints == r.xpPoints
+        && d.get('xpAwarded', null) == r.get('xpAwarded', null)
+        && d.status in ['pending', 'done', 'cancelled']
+        && d.updatedAt == request.time
+        && d.correctedBy == request.auth.uid
+        && d.correctionReason is string && d.correctionReason.size() >= 5 && d.correctionReason.size() <= 200
+        && d.corrections is list
+        && d.corrections.size() == r.get('corrections', []).size() + 1;
+    }
+    match /checklist_items/{itemId} {
+      allow get, list: if isAdmin() || (isActiveEmployee() && resource.data.employeeId == employeeIdForAuth());
+      allow create: if (isAdmin()
+          && request.resource.data.employeeId is string
+          && request.resource.data.status == 'pending'
+          && request.resource.data.xpPoints is int && request.resource.data.xpPoints >= 0 && request.resource.data.xpPoints <= 50)
+        || validGeneratedChecklistItem(itemId);
+      // RH pode reabrir/cancelar com motivo registrado, mas não mexe na pontuação gravada nem no dono.
+      allow update: if adminCorrectsChecklistItem() || employeeCompletesChecklistItem(itemId);
+      allow delete: if false;
+    }
+
+    // Eventos de XP: imutáveis (ninguém edita nem apaga). Id = chave de idempotência.
+    // Colaborador: só "task_completed" da própria tarefa, com os pontos gravados nela, no mesmo
+    // lote em que a tarefa passa de pendente para feita e o saldo é somado.
+    // RH: correções ("task_adjustment") sempre com justificativa e quem validou.
+    match /gamificationEvents/{eventId} {
+      allow get, list: if isAdmin() || (isActiveEmployee() && resource.data.employeeId == employeeIdForAuth());
+      allow create: if (isActiveEmployee()
+          && request.resource.data.keys().hasOnly(['employeeId','eventType','sourceType','sourceId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
+          && request.resource.data.employeeId == employeeIdForAuth()
+          && request.resource.data.eventType == 'task_completed'
+          && request.resource.data.sourceType == 'checklist'
+          && request.resource.data.sourceId is string
+          && eventId == employeeIdForAuth() + '_task_completed_checklist_' + request.resource.data.sourceId
+          && request.resource.data.idempotencyKey == eventId
+          && request.resource.data.status == 'active'
+          && request.resource.data.validatedBy == null
+          && request.resource.data.reason is string && request.resource.data.reason.size() <= 100
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.createdBy == request.auth.uid
+          && get(checklistItemPath(request.resource.data.sourceId)).data.employeeId == employeeIdForAuth()
+          && get(checklistItemPath(request.resource.data.sourceId)).data.status == 'pending'
+          && getAfter(checklistItemPath(request.resource.data.sourceId)).data.status == 'done'
+          && request.resource.data.points == get(checklistItemPath(request.resource.data.sourceId)).data.xpPoints
+          && request.resource.data.points > 0
+          && getAfter(xpProfilePath(employeeIdForAuth())).data.lastEventId == eventId)
+        || (isAdmin()
+          && request.resource.data.eventType == 'task_adjustment'
+          && request.resource.data.sourceType == 'admin'
+          && request.resource.data.idempotencyKey == eventId
+          && request.resource.data.employeeId is string
+          && request.resource.data.points is int
+          && request.resource.data.points != 0
+          && request.resource.data.points >= -500 && request.resource.data.points <= 500
+          && request.resource.data.reason is string && request.resource.data.reason.size() >= 5
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.validatedBy == request.auth.uid
+          && request.resource.data.status == 'active'
+          && getAfter(xpProfilePath(request.resource.data.employeeId)).data.lastEventId == eventId);
+      allow update, delete: if false;
+    }
+
+    // Saldo de XP (resumo). Só muda somando um evento NOVO criado no mesmo lote:
+    // totalXp = anterior + pontos do evento. Ninguém escreve um número qualquer.
+    function validXpProfileWrite(employeeId, previous) {
+      let d = request.resource.data;
+      let ev = d.lastEventId;
+      return d.keys().hasOnly(['employeeId','totalXp','lastEventId','updatedAt'])
+        && d.employeeId == employeeId
+        && ev is string
+        && d.updatedAt == request.time
+        && !exists(xpEventPath(ev))
+        && existsAfter(xpEventPath(ev))
+        && getAfter(xpEventPath(ev)).data.employeeId == employeeId
+        && d.totalXp == previous + getAfter(xpEventPath(ev)).data.points
+        && d.totalXp >= 0;
+    }
+    match /gamificationProfiles/{employeeId} {
+      allow get: if isAdmin() || (isActiveEmployee() && employeeId == employeeIdForAuth());
+      allow list: if isAdmin();
+      allow create: if (isAdmin() || (isActiveEmployee() && employeeId == employeeIdForAuth()))
+        && validXpProfileWrite(employeeId, 0);
+      allow update: if (isAdmin() || (isActiveEmployee() && employeeId == employeeIdForAuth()))
+        && validXpProfileWrite(employeeId, resource.data.totalXp);
+      allow delete: if false;
+    }
+
+    // Evolução da capivara: um registro por nível alcançado ({employeeId}_{nível}), criado uma vez
+    // só quando o saldo já chega ao nível. Serve para comemorar uma única vez em qualquer aparelho.
+    match /gamificationLevelUps/{levelUpId} {
+      allow get, list: if isAdmin() || (isActiveEmployee() && resource.data.employeeId == employeeIdForAuth());
+      allow create: if isActiveEmployee()
+        && request.resource.data.keys().hasOnly(['employeeId','level','totalXp','createdAt'])
+        && request.resource.data.employeeId == employeeIdForAuth()
+        && request.resource.data.level in [2, 3, 4]
+        && levelUpId == employeeIdForAuth() + '_' + string(request.resource.data.level)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.totalXp == get(xpProfilePath(employeeIdForAuth())).data.totalXp
+        && request.resource.data.totalXp >= {'2': 100, '3': 250, '4': 500}[string(request.resource.data.level)];
+      allow update, delete: if false;
+    }
+
+    // Itens faltantes da cozinha: o colaborador registra (nome, dia, turno); o RH marca
+    // "Ciente" ou "Providenciado". Ninguém apaga (histórico). Não é controle de estoque.
+    match /missing_items/{missingId} {
+      allow get, list: if isAdmin() || (isActiveEmployee() && resource.data.employeeId == employeeIdForAuth());
+      allow create: if isActiveEmployee()
+        && request.resource.data.keys().hasOnly(['employeeId','employeeName','name','workDay','turnSource','turnId','itemId','status','createdAt','createdBy'])
+        && request.resource.data.employeeId == employeeIdForAuth()
+        && request.resource.data.employeeName is string && request.resource.data.employeeName.size() <= 100
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 80
+        && request.resource.data.workDay is string && request.resource.data.workDay.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isAdmin()
+        && request.resource.data.status in ['open', 'aware', 'provided']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','statusAt','statusBy','log','updatedAt']);
+      allow delete: if false;
+    }
+
     // Competências fechadas são snapshots históricos: o cliente administrativo
     // pode criar uma vez, mas não alterar nem apagar um fechamento existente.
     match /payroll_closures/{monthId} {
@@ -441,8 +655,15 @@ service cloud.firestore {
     match /{collectionId}/{document=**} {
       // Keep the catch-all from overriding the immutable closure rule above.
       // `document` is a path, not a string, so the collection name is compared directly.
+      // Checklist, XP e itens faltantes têm regra própria (sem apagar histórico nem editar XP).
       allow read, write: if isAdmin()
-        && collectionId != 'payroll_closures';
+        && collectionId != 'payroll_closures'
+        && collectionId != 'checklist_templates'
+        && collectionId != 'checklist_items'
+        && collectionId != 'gamificationEvents'
+        && collectionId != 'gamificationProfiles'
+        && collectionId != 'gamificationLevelUps'
+        && collectionId != 'missing_items';
     }
   }
 }
