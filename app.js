@@ -1,6 +1,7 @@
 import { auth, db } from "./firebase.js";
 import { renderReservationsPage } from "./reservations.js?v=20261210-nomes1";
-import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey } from "./payroll.mjs";
+import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey } from "./payroll.mjs?v=20261211-feriado1";
+import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage } from "./whatsapp.mjs?v=20261211-mes1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate } from "./escala-mes.mjs?v=20261211-mes1";
@@ -307,6 +308,18 @@ function employeeMonthMinutes(entries,month=currentMonthKey()){
 }
 // Valores em R$ do colaborador ficam ocultos (R$ ••••) até ele tocar para ver,
 // e voltam a se esconder sozinhos depois de 30 s. Evita print com valores à mostra.
+// Feriados (lista de Limeira/SP + ajustes do RH em app_settings/holidays), lidos uma vez por sessão.
+// Se a leitura falhar, vale a lista padrão (domingos e feriados fixos continuam certos).
+let holidaySettingsPromise=null;
+function loadHolidaySettings(force=false){
+ if(force||!holidaySettingsPromise){
+  const promise=getDoc(doc(db,"app_settings","holidays")).then(snap=>normalizeHolidaySettings(snap.exists()?snap.data():null)).catch(error=>{console.warn("RH Città - feriados: usando a lista padrão.",error);if(holidaySettingsPromise===promise)holidaySettingsPromise=null;return normalizeHolidaySettings(null);});
+  holidaySettingsPromise=promise;
+ }
+ return holidaySettingsPromise;
+}
+async function specialDayResolver(){return makeSpecialDayResolver(await loadHolidaySettings());}
+function specialRateTag(day){return day.dayType&&day.specialRate?" ("+specialDayLabel(day.dayType)+")":"";}
 function empMoney(value){return `<span class="emp-money" data-emp-money>${money(value)}</span>`;}
 let empMoneyTimer=null;
 function setEmployeeMoneyVisible(visible){
@@ -322,7 +335,7 @@ function bindEmployeeMoneyToggle(){
 function employeeEarningsDayRow(day){
  const shown=day.paid&&day.paidSnapshot?day.paidSnapshot:day;
  const parts=[];
- if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+empMoney(shown.hourlyRate):""));
+ if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+empMoney(shown.hourlyRate)+specialRateTag(shown):""));
  if(shown.serviceAmount>0)parts.push("Taxa de serviço "+empMoney(shown.serviceAmount));
  let note="";
  if(day.problems.includes("open-shift"))note="Saída em aberto";
@@ -350,7 +363,7 @@ async function loadEmployeeEarnings(profile,employeeId){
    nightsByDate.get(s.date).participants.push({uid:employeeId,name:profile.fullName,amount:Number(s.amount)||0});
   });
   const shifts=entriesResult.value.map(e=>({employeeId,name:profile.fullName,day:clockEntryDayKey(e.entryAt),minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null}));
-  const person=buildPayDays({shifts,payments,nights:[...nightsByDate.values()],employees:[{id:employeeId,...profile}]})[0];
+  const person=buildPayDays({shifts,payments,nights:[...nightsByDate.values()],employees:[{id:employeeId,...profile}],specialDay:await specialDayResolver()})[0];
   const days=person?person.days:[];
   const due=days.filter(d=>!d.paid).sort((a,b)=>b.date.localeCompare(a.date));
   const paidMonth=days.filter(d=>d.paid&&d.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date));
@@ -1088,7 +1101,7 @@ async function loadPainel(){
   ]);
   const shifts=clockSnap.docs.map(d=>d.data()).filter(e=>e.entryAt&&(e.employeeId||e.uid)).map(e=>({employeeId:e.employeeId||e.uid,name:e.employeeName,day:clockEntryDayKey(e.entryAt),minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null})).filter(s=>s.day>=from&&s.day<=to);
   const nights=nightSnap.docs.map(d=>d.data());
-  const people=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights,employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()}))});
+  const people=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights,employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()})),specialDay:await specialDayResolver()});
   painelState={from,to,month,goal:goalSnap.exists()?goalSnap.data():null,...buildDashboard({people,nights})};
   renderPainel();
  }catch(error){console.error("Erro no dashboard:",error);body.innerHTML='<p class="form-error">Não foi possível montar o dashboard. Verifique a conexão e tente novamente.</p>';}
@@ -2483,7 +2496,7 @@ function legacyPayrollMarkup(){
  <div class="service-preview" id="servicePreview"><p class="muted">Informe o valor e confirme os registros de trabalho desta data para visualizar o rateio.</p></div>
  <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit" disabled>Salvar fechamento da noite</button></form></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">REGISTROS ANTERIORES</div><h2>Histórico de taxa de serviço</h2></div><button class="btn btn-dark" id="reloadServiceHistory" type="button">Atualizar</button></div><div id="serviceHistory"><p class="muted">Carregando histórico...</p></div></div>
- <div class="panel"><div class="eyebrow">VALOR DA HORA</div><h2>Configurar remuneração por freelancer</h2><p class="muted">Cada valor tem uma data de início. Lançamentos novos usam a tarifa vigente no dia trabalhado; valores já lançados ou aprovados permanecem como snapshot.</p><div id="payrollRates"><p class="muted">Carregando equipe...</p></div></div>
+ <div class="panel"><div class="eyebrow">VALOR DA HORA</div><h2>Configurar remuneração por freelancer</h2><p class="muted">Cada valor tem uma data de início. Lançamentos novos usam a tarifa vigente no dia trabalhado; valores já lançados ou aprovados permanecem como snapshot.</p><div id="payrollRates"><p class="muted">Carregando equipe...</p></div><div class="holiday-box" id="holidayBox"><div class="eyebrow">DOMINGOS E FERIADOS</div><h3>Feriados de Limeira/SP</h3><p class="muted">Todo domingo e nestas datas vale o valor de <b>domingo/feriado</b> de cada pessoa (quem não tiver recebe o normal). O dia conta pela noite em que o turno começou. Dias já pagos não mudam.</p><div class="holiday-year"><button class="btn btn-outline" type="button" data-holiday-year="-1" aria-label="Ano anterior">‹</button><b id="holidayYear"></b><button class="btn btn-outline" type="button" data-holiday-year="1" aria-label="Próximo ano">›</button></div><ul class="holiday-list" id="holidayList"><li class="muted">Carregando...</li></ul><form class="holiday-add" id="holidayAddForm"><label>Data<input id="holidayDate" type="date" required></label><label>Nome<input id="holidayName" type="text" maxlength="60" placeholder="Ex.: Carnaval"></label><button class="btn btn-dark" type="submit">Adicionar feriado</button></form><p class="form-error" id="holidayMessage" role="status"></p></div></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO DO DIA</div><h2>Ponto do dia</h2></div><div><button class="btn btn-outline" id="enableClockNotifications" type="button">Ativar aviso no navegador</button> <button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button> <button class="btn btn-dark" id="addForgottenShift" type="button">Adicionar turno esquecido</button></div></div><p class="muted">Confira a entrada, a saída e as horas de cada pessoa no dia. Se algo estiver errado ou faltando, corrija aqui mesmo.</p><div class="clock-day-toolbar"><label>Dia<input id="clockDayFilter" type="date"></label><span id="clockDayStats" class="clock-day-stats">Carregando marcações...</span><small id="clockNotificationStatus" class="muted">Avisos nesta tela já estão ativos.</small></div><div id="clockAdminNotice" class="clock-admin-notice" role="status" aria-live="assertive" hidden></div><form id="manualClockEntryForm" class="clock-adjust-form" hidden><div class="eyebrow">TURNO ESQUECIDO</div><h3>Adicionar turno esquecido</h3><p class="muted">Use quando a pessoa trabalhou e não marcou o ponto no celular. Deixe a saída em branco se ela ainda está trabalhando.</p><div class="clock-adjust-fields"><label>Colaborador<select id="forgotEntryEmployee" required><option value="">Carregando colaboradores...</option></select></label><label>Data do turno<input id="forgotEntryDate" type="date" required></label><label>Hora de entrada<input id="forgotEntryTime" type="time" required></label><label>Data da saída<input id="forgotExitDate" type="date"></label><label>Hora de saída<input id="forgotExitTime" type="time"></label></div><div class="hours-exit-shortcuts"><span class="muted">Saída em:</span> <button class="btn btn-outline" id="forgotExitSameDay" type="button" aria-pressed="false">Mesmo dia</button> <button class="btn btn-outline" id="forgotExitNextDay" type="button" aria-pressed="false">Dia seguinte</button></div><label>Motivo (opcional)<input id="forgotEntryReason" maxlength="300" placeholder="Ex.: esqueceu de registrar no celular"></label><p class="form-error" id="manualClockEntryError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveForgottenEntry" type="submit">Salvar turno</button><button class="btn btn-outline" id="cancelForgottenEntry" type="button">Cancelar</button></div></form><form id="adjustClockEntryForm" class="clock-adjust-form" hidden><div class="eyebrow">CORRIGIR MARCAÇÃO</div><h3>Ajustar horário de entrada</h3><input id="adjustClockEntryId" type="hidden"><div class="clock-adjust-fields"><label>Data<input id="adjustClockDate" type="date" required></label><label>Hora real de entrada<input id="adjustClockTime" type="time" required></label></div><label>Motivo (opcional)<input id="adjustClockReason" maxlength="300" placeholder="Informe o motivo, se desejar"></label><p class="form-error" id="adjustClockEntryError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClock" type="submit">Salvar ajuste</button><button class="btn btn-outline" id="cancelAdjustedClock" type="button">Cancelar</button></div></form><form id="adjustClockExitForm" class="clock-adjust-form" hidden><div class="eyebrow">REGISTRAR OU CORRIGIR SAÍDA</div><h3 id="adjustClockExitHeading">Registrar saída esquecida</h3><input id="adjustClockExitId" type="hidden"><div class="clock-adjust-fields"><label>Data da saída<input id="adjustClockExitDate" type="date" required></label><label>Horário real da saída<input id="adjustClockExitTime" type="time" required></label></div><label>Motivo do ajuste<input id="adjustClockExitReason" maxlength="300" placeholder="Ex.: esqueceu de marcar ao terminar o turno" required></label><p class="form-error" id="adjustClockExitError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClockExit" type="submit">Salvar saída real</button><button class="btn btn-outline" id="cancelAdjustedClockExit" type="button">Cancelar</button></div></form><div id="timeClockAdminList"><p class="muted">Carregando marcações...</p></div></div>
  `;
 }
@@ -2525,7 +2538,7 @@ async function loadPayScreen(){
    getDocs(collection(db,"employees"))
   ]);
   const shifts=clockSnap.docs.map(d=>d.data()).filter(e=>e.entryAt&&(e.employeeId||e.uid)).map(e=>({employeeId:e.employeeId||e.uid,name:e.employeeName,day:clockEntryDayKey(e.entryAt),minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null}));
-  payScreenRows=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights:nightSnap.docs.map(d=>d.data()),employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()}))});
+  payScreenRows=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights:nightSnap.docs.map(d=>d.data()),employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()})),specialDay:await specialDayResolver()});
   await loadGoalBonus(to.slice(0,7),from.slice(0,7)===to.slice(0,7)&&from.endsWith("-01")?clockSnap:null);
   renderPayScreen();
  }catch(error){console.error("Erro na tela de pagamento:",error);list.innerHTML='<p class="form-error">Não foi possível calcular os pagamentos. Verifique a conexão e tente novamente.</p>';}
@@ -2534,11 +2547,12 @@ function payDayLine(day){
  const hours=day.hours.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
  const shown=day.paid&&day.paidSnapshot?day.paidSnapshot:day;
  const parts=[];
- if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+money(shown.hourlyRate)+"/h":""));
+ if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+money(shown.hourlyRate)+"/h"+specialRateTag(shown):""));
  if(shown.serviceAmount>0)parts.push("taxa "+money(shown.serviceAmount));
  const notes=[];
  if(day.problems.includes("open-shift"))notes.push("Turno em aberto: registre a saída no Ponto.");
  if(day.problems.includes("missing-rate"))notes.push("Sem valor-hora nesta data: cadastre em Valor da hora.");
+ if(!day.paid&&day.dayType&&!day.specialRate&&day.minutes>0&&day.hourlyRate)notes.push((day.dayType==="holiday"?"Feriado":"Domingo")+": sem valor de domingo/feriado cadastrado, usou o normal.");
  if(!day.paid&&day.serviceMissing&&!day.problems.length)notes.push("Taxa deste dia ainda não lançada.");
  if(day.changedAfterPayment)notes.push("Valor atual "+money(day.totalAmount)+" mudou depois do pagamento (diferença "+money(day.totalAmount-day.paidSnapshot.totalAmount)+").");
  const action=day.paid
@@ -2618,7 +2632,7 @@ function payNoTaxWarning(days){
 function findPayDay(key){for(const p of payScreenRows){const d=p.days.find(x=>x.key===key);if(d)return d;}return null;}
 function payDayDoc(day,paid){
  return paid
-  ?{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"paid",paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,minutes:day.minutes,hours:day.hours,hourlyRate:day.hourlyRate,hourAmount:day.hourAmount,serviceAmount:day.serviceAmount,totalAmount:day.totalAmount,updatedAt:serverTimestamp()}
+  ?{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"paid",paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,minutes:day.minutes,hours:day.hours,hourlyRate:day.hourlyRate,dayType:day.dayType||null,specialRate:!!day.specialRate,hourAmount:day.hourAmount,serviceAmount:day.serviceAmount,totalAmount:day.totalAmount,updatedAt:serverTimestamp()}
   :{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"pending",paidAt:null,paidBy:null,undoneBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
 }
 function payBonusDoc(month,row,paid){
@@ -2857,21 +2871,55 @@ async function loadServiceHistory(){
  target.innerHTML=rows.length?rows.map(n=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(n.date)}</b><small>Taxa ${money(serviceNightCollected(n))} • ${serviceNightPercent(n).toLocaleString("pt-BR")}% para ${n.participantCount||n.participants?.length||0} ${(n.participantCount||n.participants?.length||0)===1?"pessoa":"pessoas"}${n.history?.length?` • corrigida ${n.history.length}x`:""}</small></div><strong>${money(n.totalAmount)}</strong></div><div class="service-shares">${(n.participants||[]).map(p=>`<div><span>${escapeHtml(p.name)}</span><b>${money(p.amount)}</b></div>`).join("")}</div>${n.history?.length?`<details class="service-history-old"><summary>Versões anteriores</summary>${n.history.slice().reverse().map(h=>`<p class="muted">Até ${escapeHtml(new Date(h.changedAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}))}: taxa ${money(serviceNightCollected(h))}, ${serviceNightPercent(h).toLocaleString("pt-BR")}% = ${money(h.totalAmount)} para ${h.participantCount||0} pessoas (${escapeHtml((h.participants||[]).map(p=>p.name).join(", "))})</p>`).join("")}</details>`:""}</article>`).join(""):'<p class="muted">Nenhum fechamento registrado ainda.</p>';
  }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar o histórico.</p>';}
 }
+let holidayYear=Number(todayKey().slice(0,4));
+async function renderHolidayBox(){
+ const list=document.getElementById("holidayList"),label=document.getElementById("holidayYear");if(!list)return;
+ if(label)label.textContent=String(holidayYear);
+ const settings=await loadHolidaySettings();
+ list.innerHTML=holidaysForYear(holidayYear,settings).map(h=>`<li class="holiday-item ${h.removed?"is-removed":""}"><span><b>${dateLabel(h.date)}</b> ${escapeHtml(h.name)}${h.custom?' <small class="muted">(adicionado)</small>':""}${h.removed?' <small class="muted">(não conta)</small>':""}</span><button class="text-button" type="button" data-holiday-toggle="${escapeHtml(h.date)}">${h.removed?"Voltar a contar":"Tirar"}</button></li>`).join("")||'<li class="muted">Nenhum feriado.</li>';
+}
+async function saveHolidaySettings(next,message){
+ const msg=document.getElementById("holidayMessage");
+ try{await setDoc(doc(db,"app_settings","holidays"),{...normalizeHolidaySettings(next),updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});await loadHolidaySettings(true);await renderHolidayBox();if(msg){msg.textContent=message;msg.className="form-error is-success";}}
+ catch(error){console.error(error);if(msg){msg.textContent="Não foi possível salvar os feriados. Verifique a conexão.";msg.className="form-error";}}
+}
+function bindHolidayBox(){
+ const box=document.getElementById("holidayBox");if(!box||box.dataset.bound)return;box.dataset.bound="1";
+ box.querySelectorAll("[data-holiday-year]").forEach(b=>b.addEventListener("click",()=>{holidayYear+=Number(b.dataset.holidayYear);renderHolidayBox();}));
+ document.getElementById("holidayList").addEventListener("click",async event=>{
+  const btn=event.target.closest("[data-holiday-toggle]");if(!btn)return;btn.disabled=true;
+  const date=btn.dataset.holidayToggle,current=await loadHolidaySettings(),custom=current.added.some(h=>h.date===date);
+  const next=custom?{added:current.added.filter(h=>h.date!==date),removed:current.removed}
+   :current.removed.includes(date)?{added:current.added,removed:current.removed.filter(d=>d!==date)}
+   :{added:current.added,removed:current.removed.concat([date])};
+  await saveHolidaySettings(next,"Feriados atualizados.");
+ });
+ document.getElementById("holidayAddForm").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const date=document.getElementById("holidayDate").value,name=document.getElementById("holidayName").value.trim()||"Feriado";
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
+  const current=await loadHolidaySettings();
+  await saveHolidaySettings({added:current.added.filter(h=>h.date!==date).concat([{date,name}]),removed:current.removed.filter(d=>d!==date)},"Feriado adicionado: "+dateLabel(date)+".");
+  holidayYear=Number(date.slice(0,4));await renderHolidayBox();event.target.reset();
+ });
+ renderHolidayBox();
+}
 async function loadPayrollRates(){
  const target=document.getElementById("payrollRates"),select=document.getElementById("hoursWorker");if(!target&&!select)return;
  try{
   const snap=await getDocs(collection(db,"employees"));
   serviceTeam=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(p=>p.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
-  if(target){target.innerHTML=serviceTeam.length?serviceTeam.map(p=>{const history=Array.isArray(p.hourlyRateHistory)?p.hourlyRateHistory:[],latest=[...history].sort((a,b)=>b.effectiveFrom.localeCompare(a.effectiveFrom))[0];return `<div class="payroll-rate-row"><b>${escapeHtml(p.fullName||"Freelancer")}</b><label>Valor por hora (R$)<input class="payroll-rate-input" type="number" min="0" step="0.01" data-uid="${escapeHtml(p.uid)}" value="${Number(p.hourlyRate)||""}" placeholder="Definir valor"></label><label>Válido a partir de<input class="payroll-rate-date" type="date" data-uid="${escapeHtml(p.uid)}" value="${escapeHtml(latest?.effectiveFrom||p.hourlyRateEffectiveFrom||"")}" required></label><button class="btn btn-dark save-rate-btn" type="button" data-uid="${escapeHtml(p.uid)}">Salvar</button><small class="muted">Histórico: ${history.length?history.sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom)).map(x=>`${dateLabel(x.effectiveFrom)} ${money(x.hourlyRate)}`).join(" • "):"sem datas anteriores registradas"}</small></div>`;}).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';target.querySelectorAll(".save-rate-btn").forEach(btn=>btn.addEventListener("click",()=>saveHourlyRate(btn.dataset.uid,btn)));}
+  if(target){target.innerHTML=serviceTeam.length?serviceTeam.map(p=>{const history=Array.isArray(p.hourlyRateHistory)?p.hourlyRateHistory:[],latest=[...history].sort((a,b)=>b.effectiveFrom.localeCompare(a.effectiveFrom))[0];return `<div class="payroll-rate-row"><b>${escapeHtml(p.fullName||"Freelancer")}</b><label>Valor por hora (R$)<input class="payroll-rate-input" type="number" min="0" step="0.01" data-uid="${escapeHtml(p.uid)}" value="${Number(p.hourlyRate)||""}" placeholder="Definir valor"></label><label>Domingo/feriado (R$)<input class="payroll-special-input" type="number" min="0" step="0.01" data-uid="${escapeHtml(p.uid)}" value="${Number(latest?latest.specialRate:p.specialHourlyRate)||""}" placeholder="Igual ao normal"></label><label>Válido a partir de<input class="payroll-rate-date" type="date" data-uid="${escapeHtml(p.uid)}" value="${escapeHtml(latest?.effectiveFrom||p.hourlyRateEffectiveFrom||"")}" required></label><button class="btn btn-dark save-rate-btn" type="button" data-uid="${escapeHtml(p.uid)}">Salvar</button><small class="muted">Histórico: ${history.length?history.sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom)).map(x=>`${dateLabel(x.effectiveFrom)} ${money(x.hourlyRate)}${Number(x.specialRate)>0?" (dom/fer "+money(x.specialRate)+")":""}`).join(" • "):"sem datas anteriores registradas"}</small></div>`;}).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';target.querySelectorAll(".save-rate-btn").forEach(btn=>btn.addEventListener("click",()=>saveHourlyRate(btn.dataset.uid,btn)));}
   if(select)select.innerHTML='<option value="">Selecione</option>'+serviceTeam.map(p=>`<option value="${escapeHtml(p.uid)}">${escapeHtml(p.fullName||"Freelancer")}</option>`).join("");
  }catch(error){console.error(error);if(target)target.innerHTML='<p class="form-error">Não foi possível carregar os valores por hora.</p>';}
 }
 async function saveHourlyRate(uid,button){
- const input=[...document.querySelectorAll(".payroll-rate-input")].find(el=>el.dataset.uid===uid),dateInput=[...document.querySelectorAll(".payroll-rate-date")].find(el=>el.dataset.uid===uid),rate=Number(input?.value),effectiveFrom=dateInput?.value;
+ const input=[...document.querySelectorAll(".payroll-rate-input")].find(el=>el.dataset.uid===uid),dateInput=[...document.querySelectorAll(".payroll-rate-date")].find(el=>el.dataset.uid===uid),rate=Number(input?.value),effectiveFrom=dateInput?.value,specialInput=[...document.querySelectorAll(".payroll-special-input")].find(el=>el.dataset.uid===uid),specialText=String(specialInput?.value||"").trim(),special=specialText?Number(specialText):0;
  if(!input||!Number.isFinite(rate)||rate<=0){alert("Informe um valor por hora maior que zero.");return;}
  if(!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom||"")){alert("Informe a data em que este valor-hora começa a valer.");return;}
+ if(specialText&&(!Number.isFinite(special)||special<=0)){alert("O valor de domingo/feriado precisa ser maior que zero (ou deixe em branco para usar o normal).");return;}
  button.disabled=true;button.textContent="Salvando...";
- try{const person=serviceTeam.find(p=>p.uid===uid),history=Array.isArray(person?.hourlyRateHistory)?[...person.hourlyRateHistory]:[];if(person?.hourlyRateEffectiveFrom&&Number(person.hourlyRate)>0&&!history.some(item=>item.effectiveFrom===person.hourlyRateEffectiveFrom))history.push({effectiveFrom:person.hourlyRateEffectiveFrom,hourlyRate:Number(person.hourlyRate)});const next=history.filter(item=>item.effectiveFrom!==effectiveFrom).concat([{effectiveFrom,hourlyRate:Number(rate.toFixed(2))}]).sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom));await updateDoc(doc(db,"employees",uid),{hourlyRate:Number(rate.toFixed(2)),hourlyRateEffectiveFrom:effectiveFrom,hourlyRateHistory:next,updatedAt:serverTimestamp()});if(person){person.hourlyRate=Number(rate.toFixed(2));person.hourlyRateEffectiveFrom=effectiveFrom;person.hourlyRateHistory=next;}await loadPayrollRates();button.textContent="Salvo";}
+ try{const person=serviceTeam.find(p=>p.uid===uid),history=Array.isArray(person?.hourlyRateHistory)?[...person.hourlyRateHistory]:[];if(person?.hourlyRateEffectiveFrom&&Number(person.hourlyRate)>0&&!history.some(item=>item.effectiveFrom===person.hourlyRateEffectiveFrom))history.push({effectiveFrom:person.hourlyRateEffectiveFrom,hourlyRate:Number(person.hourlyRate),...(Number(person.specialHourlyRate)>0?{specialRate:Number(person.specialHourlyRate)}:{})});const specialRate=special>0?Number(special.toFixed(2)):null,entry={effectiveFrom,hourlyRate:Number(rate.toFixed(2)),...(specialRate?{specialRate}:{})};const next=history.filter(item=>item.effectiveFrom!==effectiveFrom).concat([entry]).sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom));await updateDoc(doc(db,"employees",uid),{hourlyRate:entry.hourlyRate,specialHourlyRate:specialRate||deleteField(),hourlyRateEffectiveFrom:effectiveFrom,hourlyRateHistory:next,updatedAt:serverTimestamp()});if(person){person.hourlyRate=entry.hourlyRate;if(specialRate)person.specialHourlyRate=specialRate;else delete person.specialHourlyRate;person.hourlyRateEffectiveFrom=effectiveFrom;person.hourlyRateHistory=next;}await loadPayrollRates();button.textContent="Salvo";}
  catch(error){console.error(error);alert("Não foi possível salvar o valor. Confira as regras do Firestore.");button.textContent="Tentar novamente";}
  finally{button.disabled=false;}
 }
@@ -2906,7 +2954,7 @@ function bindTimeClockPage(){
 function bindPaymentsPage(){
  bindPayScreen();bindServiceForm();
  document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
- loadServiceHistory();loadPayrollRates();
+ loadServiceHistory();loadPayrollRates();bindHolidayBox();
 }
 function bindServiceForm(){
  document.getElementById("serviceDate").value=workDayKeyAt();

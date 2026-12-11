@@ -82,3 +82,32 @@ test("rejects manual shifts whose exit is not after the entry", () => {
   assert.equal(calculateShiftHours("2026-12-09", "18:00", "2026-12-11", "01:00"), 0);
   assert.equal(calculateShiftHours("2026-12-09", "", "2026-12-09", "20:00"), 0);
 });
+
+test("valor-hora de domingo/feriado com volta ao normal", async () => {
+  const { getPayRateForDate, buildPayDays } = await import("./payroll.mjs");
+  const emp = { id: "a", fullName: "Ana", hourlyRateHistory: [
+    { effectiveFrom: "2026-01-01", hourlyRate: 15 },
+    { effectiveFrom: "2026-12-01", hourlyRate: 16, specialRate: 22 },
+  ] };
+  assert.deepEqual(getPayRateForDate(emp, "2026-12-13", true), { rate: 22, special: true });
+  assert.deepEqual(getPayRateForDate(emp, "2026-12-12", false), { rate: 16, special: false });
+  // Antes de dezembro não havia valor especial: usa o normal.
+  assert.deepEqual(getPayRateForDate(emp, "2026-11-01", true), { rate: 15, special: false });
+  // Cadastro antigo sem histórico, com campo solto.
+  assert.deepEqual(getPayRateForDate({ hourlyRate: 10, specialHourlyRate: 14, hourlyRateEffectiveFrom: "2026-01-01" }, "2026-03-01", true), { rate: 14, special: true });
+
+  const specialDay = (d) => (d === "2026-12-13" ? "sunday" : null);
+  const [ana] = buildPayDays({
+    employees: [emp], specialDay,
+    shifts: [{ employeeId: "a", day: "2026-12-12", minutes: 300 }, { employeeId: "a", day: "2026-12-13", minutes: 300 }, { employeeId: "a", day: "2026-12-06", minutes: 60 }],
+    payments: [{ date: "2026-12-06", employeeId: "a", status: "paid", minutes: 60, hours: 1, hourlyRate: 16, hourAmount: 16, serviceAmount: 0, totalAmount: 16 }],
+  });
+  const byDate = Object.fromEntries(ana.days.map((d) => [d.date, d]));
+  assert.equal(byDate["2026-12-12"].hourAmount, 80);
+  assert.equal(byDate["2026-12-13"].hourAmount, 110);
+  assert.equal(byDate["2026-12-13"].dayType, "sunday");
+  assert.equal(byDate["2026-12-13"].specialRate, true);
+  // Dia já pago mantém o valor gravado.
+  assert.equal(byDate["2026-12-06"].paidSnapshot.totalAmount, 16);
+  assert.equal(ana.dueTotal, 190);
+});
