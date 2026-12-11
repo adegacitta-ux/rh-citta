@@ -155,16 +155,16 @@ function renderPending(user,profile){
 const EMPLOYEE_TAB_KEY="rhCittaEmployeeTab";
 const EMPLOYEE_TABS=[
  {id:"ponto",label:"Ponto",icon:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'},
- {id:"checklist",label:"Checklist",icon:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>'},
+ {id:"checklist",label:"Checklist",afterSixMonths:true,icon:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>'},
  {id:"ganhos",label:"Ganhos",icon:'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 15h2"/>'},
  {id:"agenda",label:"Agenda",icon:'<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/>'},
- {id:"desenvolvimento",label:"Meu Desenvolvimento",more:true,icon:'<path d="M4 19h16"/><path d="M7 15l3-4 3 2 4-6"/><path d="M15 7h2v2"/>'},
+ {id:"desenvolvimento",label:"Meu Desenvolvimento",more:true,afterSixMonths:true,icon:'<path d="M4 19h16"/><path d="M7 15l3-4 3 2 4-6"/><path d="M15 7h2v2"/>'},
  {id:"academia",label:"Academia Città",more:true,afterSixMonths:true,icon:'<path d="M3 9l9-4 9 4-9 4z"/><path d="M7 11v4c0 1.5 2.5 3 5 3s5-1.5 5-3v-4"/>'},
  {id:"meta",label:"Meta",more:true,afterSixMonths:true,icon:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>'},
- {id:"mensagem",label:"Mensagem",more:true,icon:'<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/>'}
+ {id:"mensagem",label:"Mensagem",more:true,afterSixMonths:true,icon:'<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/>'}
 ];
 let employeeNowTimer=null;
-// Quem ainda não tem 6 meses (nem liberação manual) não vê Meta nem Academia (Ronan, 11/12).
+// Quem ainda não tem 6 meses (nem liberação manual) vê só Ponto, Ganhos e Agenda (Ronan, 11/12).
 let employeeTabsOpen=EMPLOYEE_TABS;
 function employeeTabIcon(paths){return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths+'</svg>';}
 function employeeHelp(title,lines){
@@ -310,7 +310,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       </div>
       <nav class="emp-tabbar" role="tablist" aria-label="Menu">
         ${employeeTabsOpen.filter(t=>!t.more).map(t=>`<button type="button" role="tab" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span>${t.id==="agenda"?'<i class="emp-badge" id="employeeAgendaBadge" hidden></i>':t.id==="checklist"?'<i class="emp-badge" id="employeeChecklistBadge" hidden></i>':""}</button>`).join("")}
-        <button type="button" data-emp-more aria-haspopup="menu" aria-expanded="false" aria-controls="employeeMoreSheet">${employeeTabIcon('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>')}<span>Mais</span></button>
+        ${employeeTabsOpen.some(t=>t.more)?`<button type="button" data-emp-more aria-haspopup="menu" aria-expanded="false" aria-controls="employeeMoreSheet">${employeeTabIcon('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>')}<span>Mais</span></button>`:""}
       </nav>
     </main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
@@ -318,13 +318,13 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   EMPLOYEE_TABS.filter(t=>!employeeTabsOpen.includes(t)).forEach(t=>document.querySelector(`[data-emp-view="${t.id}"]`)?.remove());
   document.querySelector(".emp-tabbar").addEventListener("click",event=>{if(event.target.closest("[data-emp-more]")){toggleEmployeeMore();return;}const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
   document.getElementById("employeeMoreSheet").addEventListener("click",event=>{const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
-  document.getElementById("employeeChecklist").addEventListener("click",event=>{if(event.target.closest("[data-go-dev]"))showEmployeeTab("desenvolvimento");});
+  document.getElementById("employeeChecklist")?.addEventListener("click",event=>{if(event.target.closest("[data-go-dev]"))showEmployeeTab("desenvolvimento");});
   document.querySelector(".emp-app").addEventListener("click",event=>{if(!event.target.closest("#employeeMoreSheet,[data-emp-more]"))closeEmployeeMore();});
   let savedTab="ponto";try{savedTab=sessionStorage.getItem(EMPLOYEE_TAB_KEY)||"ponto";}catch(e){}
   showEmployeeTab(savedTab);
   if(employeeNowTimer)clearInterval(employeeNowTimer);
   tickEmployeeNow();employeeNowTimer=setInterval(tickEmployeeNow,15000);
-  document.getElementById("employeeFeedbackForm").addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type="submit"]'),error=document.getElementById("employeeFeedbackError"),message=document.getElementById("employeeFeedbackMessage").value.trim(),subject=document.getElementById("employeeFeedbackSubject").value.trim(),type=form.querySelector('input[name="employeeFeedbackType"]:checked')?.value||"suggestion";if(message.length<5){error.textContent="Escreva uma mensagem com pelo menos 5 caracteres.";return;}button.disabled=true;try{await setDoc(doc(collection(db,"employee_feedback")),{type,subject,message,status:"open",createdAt:serverTimestamp()});form.reset();error.textContent="Enviado ao RH. Obrigado!";}catch(e){console.error(e);error.textContent="Não foi possível enviar. Tente novamente.";}finally{button.disabled=false;}});
+  document.getElementById("employeeFeedbackForm")?.addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type="submit"]'),error=document.getElementById("employeeFeedbackError"),message=document.getElementById("employeeFeedbackMessage").value.trim(),subject=document.getElementById("employeeFeedbackSubject").value.trim(),type=form.querySelector('input[name="employeeFeedbackType"]:checked')?.value||"suggestion";if(message.length<5){error.textContent="Escreva uma mensagem com pelo menos 5 caracteres.";return;}button.disabled=true;try{await setDoc(doc(collection(db,"employee_feedback")),{type,subject,message,status:"open",createdAt:serverTimestamp()});form.reset();error.textContent="Enviado ao RH. Obrigado!";}catch(e){console.error(e);error.textContent="Não foi possível enviar. Tente novamente.";}finally{button.disabled=false;}});
   employeeEntriesCache=null;
   loadInitialClock(employeeId);
   loadEmployeeEarnings(profile,employeeId);
@@ -336,7 +336,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
     bindMetaSwitch();
   }
   loadEmployeeAgenda(user,employeeId);
-  mountEmployeeChecklist({employeeId,profile});
+  if(goalsOpen)mountEmployeeChecklist({employeeId,profile});
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{
     const button=event.target.closest("[data-remove-my-availability]");
