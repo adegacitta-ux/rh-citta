@@ -723,3 +723,8 @@ body{background:var(--paper);color:var(--ink)}
 @media(max-width:900px){.painel-tiles{grid-template-columns:1fr 1fr}}
 @media(max-width:700px){.painel-hero>b{font-size:26px}.painel-tile b{font-size:17px}.painel-col small{font-size:8px}}
 #painelBody>.panel{margin-bottom:14px}
+.whatsapp-day-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.whatsapp-day-actions .whatsapp-btn{margin-top:0}
+.whatsapp-all{background:#25d366;border:1px solid #1fb457;color:#fff;cursor:pointer}
+.whatsapp-all:hover{background:#1fb457}
+.shift-notify-box .whatsapp-all{align-self:flex-start;margin-top:0}

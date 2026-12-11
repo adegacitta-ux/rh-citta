@@ -41,3 +41,20 @@ export function shiftWhatsAppLink(phone, message) {
   if (!number) return "";
   return "https://wa.me/" + number + "?text=" + encodeURIComponent(message);
 }
+
+// Uma mensagem só com todos os escalados do dia, para mandar no grupo da equipe.
+export function buildDayGroupWhatsAppMessage({ date, people = [], appUrl } = {}) {
+  const lines = ["📣 Escala do Città — " + shiftDateText(date), ""];
+  for (const p of people) {
+    const time = p.start && p.end ? p.start + " às " + p.end + (p.end < p.start ? " (dia seguinte)" : "") : "horário a combinar";
+    lines.push("• " + String(p.name || "Freelancer").trim() + " — " + time + (p.role ? " — " + String(p.role).trim() : ""));
+  }
+  lines.push("");
+  lines.push("Confirmem no app tocando em Vou ou Não vou" + (appUrl ? ": " + appUrl : "."));
+  return lines.join("\n");
+}
+
+// Sem número: o WhatsApp abre para escolher a conversa ou o grupo.
+export function groupWhatsAppLink(message) {
+  return "https://wa.me/?text=" + encodeURIComponent(message);
+}
