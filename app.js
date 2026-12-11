@@ -2063,7 +2063,7 @@ function whatsappDayActions(date,dayShifts,employeesById){
  if(!active.length||date==="sem-data"||date<todayKey())return "";
  const people=active.slice().sort((a,b)=>(a.start||"").localeCompare(b.start||"")).map(s=>({name:employeesById.get(s.uid)?.fullName||"Freelancer",start:s.start,end:s.end,role:s.role}));
  const groupLink=groupWhatsAppLink(buildDayGroupWhatsAppMessage({date,people,appUrl:location.origin+location.pathname}));
- return `<div class="whatsapp-day-actions"><a class="btn btn-outline btn-small whatsapp-btn" href="${escapeHtml(groupLink)}" target="_blank" rel="noopener">📣 Mandar no grupo</a></div>`;
+ return `<div class="whatsapp-day-actions"><button type="button" class="btn btn-small whatsapp-btn whatsapp-all" data-whatsapp-queue>Avisar todos</button><a class="btn btn-outline btn-small whatsapp-btn" href="${escapeHtml(groupLink)}" target="_blank" rel="noopener">📣 Mandar no grupo</a></div>`;
 }
 // Aviso do mês: uma mensagem por pessoa com todos os dias dela no mês (em vez de um aviso por dia).
 let noticeMonthKey="";
@@ -2087,7 +2087,7 @@ function renderMonthNotice(){
  for(const p of people)for(const sh of p.shifts){if(!byDate.has(sh.date))byDate.set(sh.date,[]);byDate.get(sh.date).push({name:p.employee?.fullName||"Freelancer"});}
  const groupLink=groupWhatsAppLink(buildMonthGroupWhatsAppMessage({monthLabel:label,days:[...byDate].map(([date,list])=>({date,people:list})),appUrl}));
  const chips=months.length>1?`<div class="month-notice-chips">${months.map(m=>`<button type="button" class="employee-choice${m===noticeMonthKey?" selected":""}" data-notice-month="${m}" aria-pressed="${m===noticeMonthKey}">${escapeHtml(noticeMonthLabel(m))}</button>`).join("")}</div>`:"";
- target.innerHTML=`<div class="shift-notify-box month-notice" data-whatsapp-group><b>📅 Aviso do mês • ${escapeHtml(label)}</b><small class="muted">Uma mensagem por pessoa com todos os dias dela no mês. Se a escala mudar, o botão volta para "Avisar".</small>${chips}${people.length>1?'<button type="button" class="btn btn-small whatsapp-btn whatsapp-all" data-whatsapp-queue>Avisar todos</button>':""}${rows}<a class="btn btn-outline btn-small whatsapp-btn" href="${escapeHtml(groupLink)}" target="_blank" rel="noopener">📣 Mandar escala do mês no grupo</a></div>`;
+ target.innerHTML=`<div class="shift-notify-box month-notice" data-whatsapp-group><b>📅 Aviso do mês • ${escapeHtml(label)}</b><small class="muted">Uma mensagem por pessoa com todos os dias dela no mês. Se a escala mudar, o botão volta para "Avisar". Para avisar só um dia, use os botões de cada dia abaixo.</small>${chips}${people.length>1?'<button type="button" class="btn btn-small whatsapp-btn whatsapp-all" data-whatsapp-queue>Avisar todos</button>':""}${rows}<a class="btn btn-outline btn-small whatsapp-btn" href="${escapeHtml(groupLink)}" target="_blank" rel="noopener">📣 Mandar escala do mês no grupo</a></div>`;
  refreshWhatsappQueues();
 }
 function handleMonthNoticeClick(event){
@@ -2160,7 +2160,7 @@ async function loadActiveAgenda(){
      const response=s.responseStatus||"pending";
      const responseLabel=response==="confirmed"?"Confirmado":response==="declined"?"Recusado":"Pendente";
      const responseClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
-     return `<article class="agenda-row" data-whatsapp-name="${escapeHtml(names[s.uid]||"")}"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span>${s.status!=="cancelled"&&(s.date||"")>=todayKey()?`<span class="shift-row-actions"><button type="button" class="text-button" data-edit-shift="${escapeHtml(s.id)}">Editar</button><button type="button" class="text-button shift-cancel" data-cancel-shift="${escapeHtml(s.id)}">Cancelar</button></span>`:""}</div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
+     return `<article class="agenda-row" data-whatsapp-name="${escapeHtml(names[s.uid]||"")}"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span>${response==="pending"||response==="confirmed"?shiftWhatsAppButton(s,employeesById.get(s.uid)):""}${s.status!=="cancelled"&&(s.date||"")>=todayKey()?`<span class="shift-row-actions"><button type="button" class="text-button" data-edit-shift="${escapeHtml(s.id)}">Editar</button><button type="button" class="text-button shift-cancel" data-cancel-shift="${escapeHtml(s.id)}">Cancelar</button></span>`:""}</div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
     }).join("")}</div>
    </section>`).join("");
   const pastDays=new Set(pastShifts.map(s=>s.date)).size;
