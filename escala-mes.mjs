@@ -1,0 +1,65 @@
+// Freelancer fixo: escolher vários dias de um mês (ex.: todas as quintas de dezembro)
+// e criar uma escala para cada dia de uma vez. Funções puras, testadas em escala-mes.test.mjs.
+
+const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+export const WEEKDAY_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+function pad(n) { return String(n).padStart(2, "0"); }
+
+export function weekdayOf(dateKey) {
+  const [y, m, d] = String(dateKey).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay();
+}
+
+// Mês atual e os próximos: [{key:"2026-12", label:"Dezembro"}, {key:"2027-01", label:"Janeiro 2027"}, ...]
+export function monthOptions(todayKey, count = 3) {
+  const [y, m] = String(todayKey).split("-").map(Number);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const year = y + Math.floor((m - 1 + i) / 12), month = ((m - 1 + i) % 12) + 1;
+    out.push({ key: year + "-" + pad(month), label: MONTHS[month - 1] + (year !== y ? " " + year : "") });
+  }
+  return out;
+}
+
+export function monthDays(monthKey) {
+  const [y, m] = String(monthKey).split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return Array.from({ length: last }, (_, i) => y + "-" + pad(m) + "-" + pad(i + 1));
+}
+
+// Dias do mês que caem nos dias da semana escolhidos, a partir de hoje (dias passados ficam de fora).
+export function datesForWeekdays(monthKey, weekdays, fromKey = "") {
+  const set = new Set(weekdays);
+  return monthDays(monthKey).filter(d => d >= fromKey && set.has(weekdayOf(d)));
+}
+
+// O atalho do dia da semana aparece marcado quando todos os dias futuros daquele dia estão escolhidos.
+export function fullWeekdays(monthKey, dates, fromKey = "") {
+  const chosen = new Set(dates);
+  const out = [];
+  for (let w = 0; w < 7; w++) {
+    const all = datesForWeekdays(monthKey, [w], fromKey);
+    if (all.length && all.every(d => chosen.has(d))) out.push(w);
+  }
+  return out;
+}
+
+// Monta o que será criado. busy/off: (date) => Set de ids já escalados / que avisaram que não podem.
+export function planMonthShifts({ employeeIds = [], dates = [], busy = () => new Set(), off = () => new Set() } = {}) {
+  const create = [], skipped = [];
+  const sorted = [...new Set(dates)].sort();
+  for (const uid of employeeIds) {
+    for (const date of sorted) {
+      if (off(date).has(uid)) skipped.push({ uid, date, reason: "não pode" });
+      else if (busy(date).has(uid)) skipped.push({ uid, date, reason: "já escalado" });
+      else create.push({ uid, date });
+    }
+  }
+  return { create, skipped };
+}
+
+export function shortDate(dateKey) {
+  const [, m, d] = String(dateKey).split("-");
+  return d + "/" + m;
+}

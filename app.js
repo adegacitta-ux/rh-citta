@@ -2,7 +2,8 @@ import { auth, db } from "./firebase.js";
 import { renderReservationsPage } from "./reservations.js?v=20261210-nomes1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey } from "./payroll.mjs";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
-import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink } from "./whatsapp.mjs?v=20261211-whats2";
+import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage } from "./whatsapp.mjs?v=20261211-mes1";
+import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate } from "./escala-mes.mjs?v=20261211-mes1";
 import { buildDashboard } from "./dashboard.mjs?v=20261210-painel2";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -1355,7 +1356,9 @@ function activeAgendaTemplate(){
  <div class="panel calendar-sync-panel"><div><div class="eyebrow">GOOGLE CALENDAR</div><h2>Sincronização da agenda</h2><p class="muted">Conecte a conta [EMAIL REMOVIDO] para sincronizar as escalas com a agenda RH Città — Freelancers.</p></div><div class="calendar-sync-actions"><button class="btn btn-dark" id="connectGoogleCalendar" type="button">Conectar Google Calendar</button><button class="btn btn-outline" id="syncGoogleCalendar" type="button">Sincronizar agora</button></div><p class="calendar-sync-status" id="calendarSyncStatus" role="status">Ainda não conectado nesta sessão.</p></div>
  <div class="panel agenda-editor"><div class="eyebrow">NOVA ESCALA</div><h2>Adicionar freelancer à agenda</h2>
  <form id="shiftForm" class="goal-form"><div class="goal-fields">
- <label>Data<input id="shiftDate" type="date" required><button type="button" class="text-button shift-repeat" id="repeatLastWeek">↻ Repetir a escala de 7 dias antes</button></label>
+ <div class="shift-mode" role="group" aria-label="Como escalar"><button type="button" class="shift-mode-btn selected" data-shift-mode="day" aria-pressed="true">Um dia</button><button type="button" class="shift-mode-btn" data-shift-mode="month" aria-pressed="false">📅 Fixo no mês</button></div>
+ <label id="shiftDateField">Data<input id="shiftDate" type="date" required><button type="button" class="text-button shift-repeat" id="repeatLastWeek">↻ Repetir a escala de 7 dias antes</button></label>
+ <div id="shiftMonthField" class="shift-month-field" hidden><span class="field-label">Mês</span><div id="shiftMonthChips" class="shift-chip-row"></div><span class="field-label">Toque no dia da semana (ou nos dias do calendário)</span><div id="shiftWeekdayChips" class="shift-chip-row shift-weekdays"></div><div id="shiftMonthCalendar" class="shift-month-cal"></div><small id="shiftMonthCount" class="shift-selection-count" aria-live="polite"></small></div>
  <div class="shift-employee-field"><span class="field-label">Escolha um ou mais freelancers</span><input type="hidden" id="shiftEmployee" name="shiftEmployee"><div class="shift-selection-actions"><button type="button" class="text-button" id="selectAllShiftEmployees">Selecionar todos</button><button type="button" class="text-button" id="clearShiftEmployees">Limpar seleção</button><span id="shiftSelectionCount" class="shift-selection-count" aria-live="polite">Carregando equipe...</span></div><div id="shiftEmployeeButtons" class="employee-choice-buttons"><p class="muted">Carregando equipe...</p></div></div>
  <label>Horário de início (opcional)<input id="shiftStart" type="time"></label>
  <label>Horário de término (opcional)<input id="shiftEnd" type="time"><small class="muted">Se for menor que o início, conta como dia seguinte.</small></label>
@@ -1702,6 +1705,7 @@ async function loadActiveAgenda(){
 }
 async function saveShift(event){
  event.preventDefault();const form=event.currentTarget,button=document.getElementById("saveShiftBtn"),err=document.getElementById("shiftError");
+ if(shiftMode==="month"&&!editingShiftId){await saveShiftMonth(form);return;}
  const employeeIds=[...selectedShiftEmployees],date=form.shiftDate.value,start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
  if(!employeeIds.length||!date||((start&&!end)||(!start&&end))||(start&&end&&end===start)){err.textContent="Selecione pelo menos um freelancer e informe a data. Os dois horários são opcionais, mas, se preencher um, informe também o outro. Término igual ao início não é aceito; se o turno passa da meia-noite, informe o término do dia seguinte (ex.: 18:00 às 02:00).";return;}
  const off=shiftDateUnavailable(date),offNames=employeeIds.filter(id=>off.has(id)).map(id=>agendaEmployeesById.get(id)?.fullName||"Freelancer");
@@ -1729,7 +1733,7 @@ async function saveShift(event){
 }
 function startShiftEdit(id){
  const s=agendaShiftRows.find(x=>x.id===id);if(!s)return;
- editingShiftId=id;
+ setShiftMode("day");editingShiftId=id;
  document.getElementById("shiftDate").value=s.date||"";document.getElementById("shiftStart").value=s.start||"";document.getElementById("shiftEnd").value=s.end||"";document.getElementById("shiftRole").value=s.role||"";
  selectedShiftEmployees.clear();selectedShiftEmployees.add(s.uid);updateShiftSelectionUI();
  document.getElementById("saveShiftBtn").textContent="Salvar alteração";document.getElementById("cancelShiftEdit").hidden=false;
@@ -1738,7 +1742,7 @@ function startShiftEdit(id){
 }
 function stopShiftEdit(){
  editingShiftId=null;document.getElementById("shiftForm")?.reset();selectedShiftEmployees.clear();updateShiftSelectionUI();
- const b=document.getElementById("saveShiftBtn");if(b)b.textContent="Adicionar à agenda";const c=document.getElementById("cancelShiftEdit");if(c)c.hidden=true;
+ const b=document.getElementById("saveShiftBtn");if(b)b.textContent=shiftMode==="month"?"Agendar os dias escolhidos":"Adicionar à agenda";const c=document.getElementById("cancelShiftEdit");if(c)c.hidden=true;
 }
 async function saveShiftEdit(employeeIds,date,start,end,role){
  const err=document.getElementById("shiftError"),button=document.getElementById("saveShiftBtn"),s=agendaShiftRows.find(x=>x.id===editingShiftId);
@@ -1791,6 +1795,90 @@ async function repeatLastWeekShifts(){
   err.textContent=created.length+" escala(s) copiada(s) para "+dateLabel(date)+"."+(skipped.length?" Fora: "+skipped.join(", ")+".":"");
   await loadActiveAgenda();if(googleCalendarToken)await runGoogleCalendarSync();
  }catch(error){console.error(error);err.textContent="Não foi possível repetir a escala.";}
+}
+// Freelancer fixo: escolher vários dias de um mês (atalho por dia da semana ou toque no calendário)
+// e criar uma escala para cada dia, com os mesmos horários e função.
+let shiftMode="day",shiftMonthKey="",shiftMonthDates=new Set();
+function setShiftMode(mode){
+ shiftMode=mode==="month"?"month":"day";
+ document.querySelectorAll("[data-shift-mode]").forEach(b=>{const on=b.dataset.shiftMode===shiftMode;b.classList.toggle("selected",on);b.setAttribute("aria-pressed",String(on));});
+ const dateField=document.getElementById("shiftDateField"),monthField=document.getElementById("shiftMonthField"),dateInput=document.getElementById("shiftDate");
+ if(dateField)dateField.hidden=shiftMode==="month";if(monthField)monthField.hidden=shiftMode!=="month";if(dateInput)dateInput.required=shiftMode!=="month";
+ if(shiftMode==="month"&&!shiftMonthKey)shiftMonthKey=todayKey().slice(0,7);
+ const save=document.getElementById("saveShiftBtn");if(save&&!editingShiftId)save.textContent=shiftMode==="month"?"Agendar os dias escolhidos":"Adicionar à agenda";
+ renderShiftMonthPicker();updateShiftSelectionUI();
+}
+function renderShiftMonthPicker(){
+ const months=document.getElementById("shiftMonthChips"),weeks=document.getElementById("shiftWeekdayChips"),cal=document.getElementById("shiftMonthCalendar"),count=document.getElementById("shiftMonthCount");
+ if(!months||!weeks||!cal)return;
+ const today=todayKey();
+ months.innerHTML=monthOptions(today,3).map(m=>`<button type="button" class="employee-choice${m.key===shiftMonthKey?" selected":""}" data-shift-month="${m.key}" aria-pressed="${m.key===shiftMonthKey}">${escapeHtml(m.label)}</button>`).join("");
+ const full=new Set(fullWeekdays(shiftMonthKey,[...shiftMonthDates],today));
+ weeks.innerHTML=WEEKDAY_SHORT.map((label,w)=>`<button type="button" class="employee-choice${full.has(w)?" selected":""}" data-shift-weekday="${w}" aria-pressed="${full.has(w)}">${label}</button>`).join("");
+ const days=monthDays(shiftMonthKey),lead=weekdayOf(days[0]);
+ cal.innerHTML=WEEKDAY_SHORT.map(l=>`<span class="cal-head">${l[0]}</span>`).join("")+"<span></span>".repeat(lead)+days.map(d=>{const past=d<today,on=shiftMonthDates.has(d);return `<button type="button" class="cal-day${on?" selected":""}" data-shift-day="${d}" ${past?"disabled":""} aria-pressed="${on}">${Number(d.slice(8))}</button>`;}).join("");
+ const chosen=[...shiftMonthDates].sort();
+ if(count)count.textContent=chosen.length?chosen.length+" dia(s): "+chosen.map(shortDate).join(", "):"Nenhum dia escolhido";
+}
+function handleShiftMonthClick(event){
+ const month=event.target.closest("[data-shift-month]"),week=event.target.closest("[data-shift-weekday]"),day=event.target.closest("[data-shift-day]");
+ const today=todayKey();
+ if(month){if(month.dataset.shiftMonth!==shiftMonthKey){shiftMonthKey=month.dataset.shiftMonth;shiftMonthDates=new Set();}}
+ else if(week){
+  const w=Number(week.dataset.shiftWeekday),dates=datesForWeekdays(shiftMonthKey,[w],today);
+  const allOn=dates.length&&dates.every(d=>shiftMonthDates.has(d));
+  dates.forEach(d=>allOn?shiftMonthDates.delete(d):shiftMonthDates.add(d));
+ }else if(day&&!day.disabled){const d=day.dataset.shiftDay;if(shiftMonthDates.has(d))shiftMonthDates.delete(d);else shiftMonthDates.add(d);}
+ else return;
+ document.getElementById("shiftError").textContent="";
+ renderShiftMonthPicker();
+}
+async function saveShiftMonth(form){
+ const err=document.getElementById("shiftError"),button=document.getElementById("saveShiftBtn");
+ const employeeIds=[...selectedShiftEmployees],start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
+ const dates=[...shiftMonthDates].filter(d=>d>=todayKey()).sort();
+ if(!employeeIds.length||!dates.length){err.textContent="Escolha o freelancer e pelo menos um dia (toque no dia da semana ou nos dias do calendário).";return;}
+ if((start&&!end)||(!start&&end)||(start&&end&&end===start)){err.textContent="Os dois horários são opcionais, mas, se preencher um, informe também o outro. Se o turno passa da meia-noite, informe o término do dia seguinte (ex.: 18:00 às 02:00).";return;}
+ const nameOf=id=>agendaEmployeesById.get(id)?.fullName||"Freelancer";
+ const plan=planMonthShifts({employeeIds,dates,busy:shiftDateScheduled,off:shiftDateUnavailable});
+ const skippedText=plan.skipped.map(x=>nameOf(x.uid).split(" ")[0]+" "+shortDate(x.date)+" ("+x.reason+")").join(", ");
+ if(!plan.create.length){err.textContent="Nada para agendar: "+skippedText+".";return;}
+ const summary=employeeIds.map(uid=>{const ds=plan.create.filter(x=>x.uid===uid).map(x=>shortDate(x.date));return ds.length?"• "+nameOf(uid)+": "+ds.join(", "):"";}).filter(Boolean).join("\n");
+ if(!confirm("Agendar "+plan.create.length+" escala(s)"+(start&&end?" das "+start+" às "+end:"")+"?\n\n"+summary+(skippedText?"\n\nFica de fora: "+skippedText:"")))return;
+ button.disabled=true;button.textContent="Salvando...";
+ try{
+  const employees=await Promise.all(employeeIds.map(uid=>getDoc(doc(db,"employees",uid))));
+  if(employees.some(e=>!e.exists()||e.data().status!=="active"))throw new Error("Um ou mais colaboradores não estão ativos. Atualize a agenda e selecione novamente.");
+  const byId=new Map(employees.map(e=>[e.id,{id:e.id,...e.data()}])),createdByPerson=[];
+  // Um lote por pessoa: cada lote fica pequeno (no máximo 31 dias) e dentro dos limites das regras.
+  for(const uid of employeeIds){
+   const mine=plan.create.filter(x=>x.uid===uid);if(!mine.length)continue;
+   const batch=writeBatch(db),ids=[];
+   mine.forEach(({date})=>{const ref=doc(collection(db,"shifts"));ids.push(ref.id);batch.set(ref,{uid,date,start,end,role,status:"scheduled",responseStatus:"pending",responseAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});});
+   await batch.commit();
+   createdByPerson.push({employee:byId.get(uid),dates:mine.map(x=>x.date),ids});
+  }
+  renderShiftMonthNotify(createdByPerson,{start,end,role});
+  form.reset();selectedShiftEmployees.clear();shiftMonthDates=new Set();renderShiftMonthPicker();
+  err.textContent=plan.create.length+" escala(s) agendada(s) como pendentes."+(skippedText?" Fora: "+skippedText+".":"")+(googleCalendarToken?" A sincronização com o Google Agenda será atualizada agora.":"");
+  await loadActiveAgenda();
+  if(googleCalendarToken)await runGoogleCalendarSync();
+ }catch(error){console.error(error);err.textContent=error.message||"Não foi possível salvar as escalas. Confira as regras do Firestore.";}
+ finally{button.disabled=false;button.textContent=shiftMode==="month"?"Agendar os dias escolhidos":"Adicionar à agenda";}
+}
+// Uma mensagem por pessoa com todos os dias do mês.
+function renderShiftMonthNotify(people,{start,end,role}){
+ const target=document.getElementById("shiftNotify");if(!target)return;
+ if(!people.length){target.innerHTML="";return;}
+ const appUrl=location.origin+location.pathname;
+ const rows=people.map(({employee,dates,ids})=>{
+  const link=shiftWhatsAppLink(employee?.phone,buildMultiShiftWhatsAppMessage({name:employee?.fullName,dates,start,end,role,appUrl}));
+  const key="mes:"+ids[0],sent=whatsappNotifiedIds().has(key);
+  const btn=link?`<a class="btn btn-outline btn-small whatsapp-btn${sent?" is-sent":""}" href="${escapeHtml(link)}" target="_blank" rel="noopener" data-whatsapp-shift="${escapeHtml(key)}">${sent?"✓ Avisado • reenviar":"Avisar no WhatsApp"}</a>`:'<small class="whatsapp-missing">Sem celular válido no cadastro</small>';
+  return `<div class="shift-notify-row" data-whatsapp-name="${escapeHtml(employee?.fullName||"")}"><span>${escapeHtml(employee?.fullName||"Freelancer")} <small class="muted">${dates.length} dia(s)</small></span>${btn}</div>`;
+ }).join("");
+ target.innerHTML=`<div class="shift-notify-box" data-whatsapp-group><b>Avise quem foi escalado</b><small class="muted">Vai uma mensagem só com todos os dias. É só tocar em Enviar e voltar aqui.</small>${people.length>1?'<button type="button" class="btn btn-small whatsapp-btn whatsapp-all" data-whatsapp-queue>Avisar todos</button>':""}${rows}</div>`;
+ refreshWhatsappQueues();
 }
 async function submitUnavailable(event,user,employeeId=user.uid){
  event.preventDefault();const form=event.currentTarget,err=document.getElementById("unavailableError"),date=form.unavailableDate.value,reason=form.unavailableReason.value.trim();
@@ -2849,7 +2937,7 @@ function navigate(view){
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   document.getElementById("goalRealizedManual").addEventListener("change",refreshGoalRealizedAuto);
   loadGoalForMonth();loadGoalHistory();
- }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("shiftList").addEventListener("click",event=>{handleWhatsappClick(event);const e=event.target.closest("[data-edit-shift]");if(e)startShiftEdit(e.dataset.editShift);const c=event.target.closest("[data-cancel-shift]");if(c)cancelShift(c.dataset.cancelShift);});document.getElementById("shiftDate").addEventListener("change",updateShiftSelectionUI);document.getElementById("repeatLastWeek").addEventListener("click",repeatLastWeekShifts);document.getElementById("cancelShiftEdit").addEventListener("click",()=>{stopShiftEdit();document.getElementById("shiftError").textContent="";});document.getElementById("shiftNotify").addEventListener("click",handleWhatsappClick);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
+ }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("shiftList").addEventListener("click",event=>{handleWhatsappClick(event);const e=event.target.closest("[data-edit-shift]");if(e)startShiftEdit(e.dataset.editShift);const c=event.target.closest("[data-cancel-shift]");if(c)cancelShift(c.dataset.cancelShift);});document.getElementById("shiftDate").addEventListener("change",updateShiftSelectionUI);document.getElementById("repeatLastWeek").addEventListener("click",repeatLastWeekShifts);shiftMode="day";shiftMonthKey="";shiftMonthDates=new Set();document.querySelectorAll("[data-shift-mode]").forEach(b=>b.addEventListener("click",()=>{if(editingShiftId)stopShiftEdit();setShiftMode(b.dataset.shiftMode);}));document.getElementById("shiftMonthField").addEventListener("click",handleShiftMonthClick);document.getElementById("cancelShiftEdit").addEventListener("click",()=>{stopShiftEdit();document.getElementById("shiftError").textContent="";});document.getElementById("shiftNotify").addEventListener("click",handleWhatsappClick);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
  }else if(view==="reservations"){renderReservationsPage(content);
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();

@@ -46,3 +46,12 @@ test("group message lists everyone of the day", () => {
   assert.match(text, /https:\/\/x\.test\//);
   assert.equal(groupWhatsAppLink("a b"), "https://wa.me/?text=a%20b");
 });
+
+test("builds one message with all the month's dates", async () => {
+  const { buildMultiShiftWhatsAppMessage } = await import("./whatsapp.mjs");
+  const text = buildMultiShiftWhatsAppMessage({ name: "Júlia Lima", dates: ["2026-12-24", "2026-12-17"], start: "18:00", end: "02:00", role: "bar" });
+  assert.match(text, /^Oi, Júlia! Você foi escalado\(a\) para trabalhar no Città nestes dias:/);
+  assert.ok(text.indexOf("quinta, 17/12") < text.indexOf("quinta, 24/12"));
+  assert.match(text, /18:00 às 02:00 \(termina no dia seguinte\)/);
+  assert.match(text, /Confirme cada dia no app/);
+});
