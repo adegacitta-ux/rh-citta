@@ -55,3 +55,37 @@ test("builds one message with all the month's dates", async () => {
   assert.match(text, /18:00 às 02:00 \(termina no dia seguinte\)/);
   assert.match(text, /Confirme cada dia no app/);
 });
+
+test("month notice: same time shown once, days in order", async () => {
+  const { buildMonthScheduleWhatsAppMessage } = await import("./whatsapp.mjs");
+  const text = buildMonthScheduleWhatsAppMessage({ name: "Júlia Lima", monthLabel: "Dezembro", shifts: [
+    { date: "2026-12-24", start: "18:00", end: "02:00", role: "bar" },
+    { date: "2026-12-17", start: "18:00", end: "02:00", role: "bar" },
+  ], appUrl: "https://x.test/" });
+  assert.match(text, /^Oi, Júlia! Sua escala no Città em Dezembro:/);
+  assert.ok(text.indexOf("quinta, 17/12") < text.indexOf("quinta, 24/12"));
+  assert.equal(text.match(/🕒/g).length, 1);
+  assert.match(text, /📍 bar/);
+  assert.match(text, /Confirme cada dia no app.*https:\/\/x\.test\//);
+});
+
+test("month notice: different times go on each day", async () => {
+  const { buildMonthScheduleWhatsAppMessage } = await import("./whatsapp.mjs");
+  const text = buildMonthScheduleWhatsAppMessage({ name: "Ana", shifts: [
+    { date: "2026-12-12", start: "18:00", end: "02:00" },
+    { date: "2026-12-13", start: "12:00", end: "18:00" },
+  ] });
+  assert.match(text, /sábado, 12\/12 — 18:00 às 02:00 \(termina no dia seguinte\)/);
+  assert.match(text, /domingo, 13\/12 — 12:00 às 18:00/);
+  assert.doesNotMatch(text, /🕒/);
+});
+
+test("month group message lists first names per day", async () => {
+  const { buildMonthGroupWhatsAppMessage } = await import("./whatsapp.mjs");
+  const text = buildMonthGroupWhatsAppMessage({ monthLabel: "Dezembro", days: [
+    { date: "2026-12-13", people: [{ name: "Ana Paula" }] },
+    { date: "2026-12-12", people: [{ name: "Maria Souza" }, { name: "João" }] },
+  ] });
+  assert.match(text, /^📣 Escala do Città — Dezembro/);
+  assert.match(text, /sábado, 12\/12: Maria, João\n📅 domingo, 13\/12: Ana/);
+});
