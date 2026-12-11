@@ -73,3 +73,42 @@ export function buildMultiShiftWhatsAppMessage({ name, dates = [], start, end, r
   lines.push("Confirme cada dia no app tocando em Vou ou Não vou" + (appUrl ? ": " + appUrl : "."));
   return lines.join("\n");
 }
+
+function timeText(start, end) {
+  return start && end ? start + " às " + end + (end < start ? " (termina no dia seguinte)" : "") : "";
+}
+
+// Aviso do mês: uma mensagem por pessoa com todos os dias dela no mês.
+// Se todos os dias têm o mesmo horário/função, mostra uma vez só no fim.
+export function buildMonthScheduleWhatsAppMessage({ name, monthLabel, shifts = [], appUrl } = {}) {
+  const firstName = String(name || "").trim().split(/\s+/)[0];
+  const sorted = [...shifts].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const sameTime = new Set(sorted.map(s => timeText(s.start, s.end))).size <= 1;
+  const sameRole = new Set(sorted.map(s => String(s.role || "").trim())).size <= 1;
+  const lines = [
+    (firstName ? "Oi, " + firstName + "!" : "Oi!") + " Sua escala no Città" + (monthLabel ? " em " + monthLabel : "") + ":",
+    "",
+  ];
+  for (const s of sorted) {
+    const extra = [];
+    if (!sameTime && timeText(s.start, s.end)) extra.push(timeText(s.start, s.end));
+    if (!sameRole && s.role) extra.push(String(s.role).trim());
+    lines.push("📅 " + shiftDateText(s.date) + (extra.length ? " — " + extra.join(" — ") : ""));
+  }
+  if (sameTime && sorted[0] && timeText(sorted[0].start, sorted[0].end)) { lines.push(""); lines.push("🕒 " + timeText(sorted[0].start, sorted[0].end)); }
+  if (sameRole && sorted[0] && sorted[0].role) lines.push("📍 " + String(sorted[0].role).trim());
+  lines.push("");
+  lines.push("Confirme cada dia no app tocando em Vou ou Não vou" + (appUrl ? ": " + appUrl : "."));
+  return lines.join("\n");
+}
+
+// Escala do mês inteira para o grupo da equipe: dia por dia, quem trabalha.
+export function buildMonthGroupWhatsAppMessage({ monthLabel, days = [], appUrl } = {}) {
+  const lines = ["📣 Escala do Città" + (monthLabel ? " — " + monthLabel : ""), ""];
+  for (const day of [...days].sort((a, b) => String(a.date).localeCompare(String(b.date)))) {
+    lines.push("📅 " + shiftDateText(day.date) + ": " + day.people.map(p => String(p.name || "Freelancer").trim().split(/\s+/)[0]).join(", "));
+  }
+  lines.push("");
+  lines.push("Confirmem cada dia no app tocando em Vou ou Não vou" + (appUrl ? ": " + appUrl : "."));
+  return lines.join("\n");
+}
