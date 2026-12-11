@@ -7,6 +7,7 @@ import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMess
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate } from "./escala-mes.mjs?v=20261211-mes1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-taxa1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin } from "./checklist.js?v=20261211-check1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -23,7 +24,7 @@ import {
   collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, orderBy, limit, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-const viewNames={dashboard:"Hoje",painel:"Dashboard",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
+const viewNames={dashboard:"Hoje",painel:"Dashboard",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",checklists:"Checklists",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
 const shell=document.querySelector(".app-shell");
 let currentAdmin=false;
 let agendaShiftUnsubscribe=null;
@@ -154,10 +155,13 @@ function renderPending(user,profile){
 const EMPLOYEE_TAB_KEY="rhCittaEmployeeTab";
 const EMPLOYEE_TABS=[
  {id:"ponto",label:"Ponto",icon:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'},
+ {id:"checklist",label:"Checklist",icon:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>'},
  {id:"ganhos",label:"Ganhos",icon:'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 15h2"/>'},
  {id:"agenda",label:"Agenda",icon:'<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/>'},
- {id:"meta",label:"Meta",icon:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>'},
- {id:"mensagem",label:"Mensagem",icon:'<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/>'}
+ {id:"desenvolvimento",label:"Meu Desenvolvimento",more:true,icon:'<path d="M4 19h16"/><path d="M7 15l3-4 3 2 4-6"/><path d="M15 7h2v2"/>'},
+ {id:"academia",label:"Academia Città",more:true,icon:'<path d="M3 9l9-4 9 4-9 4z"/><path d="M7 11v4c0 1.5 2.5 3 5 3s5-1.5 5-3v-4"/>'},
+ {id:"meta",label:"Meta",more:true,icon:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>'},
+ {id:"mensagem",label:"Mensagem",more:true,icon:'<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/>'}
 ];
 let employeeNowTimer=null;
 function employeeTabIcon(paths){return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths+'</svg>';}
@@ -167,10 +171,18 @@ function employeeHelp(title,lines){
 function showEmployeeTab(id){
  if(!EMPLOYEE_TABS.some(t=>t.id===id))id="ponto";
  document.querySelectorAll("[data-emp-view]").forEach(v=>{v.hidden=v.dataset.empView!==id;});
+ const inMore=EMPLOYEE_TABS.find(t=>t.id===id)?.more===true;
  document.querySelectorAll("[data-emp-tab]").forEach(b=>{const on=b.dataset.empTab===id;b.classList.toggle("is-active",on);b.setAttribute("aria-selected",on?"true":"false");});
+ document.querySelector("[data-emp-more]")?.classList.toggle("is-active",inMore);
+ closeEmployeeMore();
  try{sessionStorage.setItem(EMPLOYEE_TAB_KEY,id);}catch(e){}
+ if(id==="checklist")refreshEmployeeChecklist();
+ if(id==="desenvolvimento")refreshEmployeeDevelopment();
  window.scrollTo?.(0,0);
 }
+// Abas principais embaixo; as demais ficam no botão "Mais" (cabe em 360 px).
+function closeEmployeeMore(){const sheet=document.getElementById("employeeMoreSheet");if(sheet)sheet.hidden=true;document.querySelector("[data-emp-more]")?.setAttribute("aria-expanded","false");}
+function toggleEmployeeMore(){const sheet=document.getElementById("employeeMoreSheet");if(!sheet)return;sheet.hidden=!sheet.hidden;document.querySelector("[data-emp-more]")?.setAttribute("aria-expanded",sheet.hidden?"false":"true");}
 function tickEmployeeNow(){
  const el=document.getElementById("employeeNow");
  if(!el){if(employeeNowTimer){clearInterval(employeeNowTimer);employeeNowTimer=null;}return;}
@@ -207,6 +219,27 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         <p class="emp-hint">📍 Só registra no Città (até 100 m)</p>
         <div class="emp-card employee-clock-history"><h3>Últimos registros</h3><div id="employeeClockHistory"><p class="muted">Carregando…</p></div></div>
         ${employeeHelp("Como funciona o ponto",["Registre entrada e saída no Città. O horário e a localização GPS são registrados automaticamente.","A marcação só é liberada dentro de 100 m do Città, com precisão do GPS de até 50 m.","Se passar de 02h30 com a saída em aberto, aparece um aviso. Se esqueceu de marcar o horário real, avise o RH para corrigir."])}
+      </section>
+
+      <section class="emp-view" data-emp-view="checklist" hidden>
+        <h2 class="emp-title">Meu Checklist</h2>
+        <div id="employeeChecklist"><p class="muted">Carregando…</p></div>
+      </section>
+
+      <section class="emp-view" data-emp-view="desenvolvimento" hidden>
+        <h2 class="emp-title">Meu Desenvolvimento</h2>
+        <div id="employeeDevelopment"><p class="muted">Carregando…</p></div>
+      </section>
+
+      <section class="emp-view" data-emp-view="academia" hidden>
+        <h2 class="emp-title">Academia Città</h2>
+        <div class="emp-card academy-soon">
+          <div class="academy-icon" aria-hidden="true">🎓</div>
+          <b>Em breve</b>
+          <p>Aqui vão ficar os vídeos, treinamentos, cursos e questionários do Città, para você aprender e ganhar XP.</p>
+          <ul><li>🍺 Como tirar o chopp perfeito</li><li>🍷 Noções de vinhos e serviço</li><li>🍳 Boas práticas na cozinha</li></ul>
+          <small>Ainda não há conteúdos. Quando o primeiro for publicado, ele aparece aqui.</small>
+        </div>
       </section>
 
       <section class="emp-view" data-emp-view="ganhos" hidden>
@@ -268,12 +301,19 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         ${employeeHelp("Sobre o envio anônimo",["Seu nome, e-mail e identificação de colaborador não são gravados junto à mensagem.","Somente a administração do Città pode ler as manifestações."])}
       </section>
 
+      <div class="emp-more-sheet" id="employeeMoreSheet" hidden role="menu" aria-label="Mais opções">
+        ${EMPLOYEE_TABS.filter(t=>t.more).map(t=>`<button type="button" role="menuitem" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span></button>`).join("")}
+      </div>
       <nav class="emp-tabbar" role="tablist" aria-label="Menu">
-        ${EMPLOYEE_TABS.map(t=>`<button type="button" role="tab" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span>${t.id==="agenda"?'<i class="emp-badge" id="employeeAgendaBadge" hidden></i>':""}</button>`).join("")}
+        ${EMPLOYEE_TABS.filter(t=>!t.more).map(t=>`<button type="button" role="tab" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span>${t.id==="agenda"?'<i class="emp-badge" id="employeeAgendaBadge" hidden></i>':t.id==="checklist"?'<i class="emp-badge" id="employeeChecklistBadge" hidden></i>':""}</button>`).join("")}
+        <button type="button" data-emp-more aria-haspopup="menu" aria-expanded="false" aria-controls="employeeMoreSheet">${employeeTabIcon('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>')}<span>Mais</span></button>
       </nav>
     </main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
-  document.querySelector(".emp-tabbar").addEventListener("click",event=>{const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
+  document.querySelector(".emp-tabbar").addEventListener("click",event=>{if(event.target.closest("[data-emp-more]")){toggleEmployeeMore();return;}const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
+  document.getElementById("employeeMoreSheet").addEventListener("click",event=>{const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
+  document.getElementById("employeeChecklist").addEventListener("click",event=>{if(event.target.closest("[data-go-dev]"))showEmployeeTab("desenvolvimento");});
+  document.querySelector(".emp-app").addEventListener("click",event=>{if(!event.target.closest("#employeeMoreSheet,[data-emp-more]"))closeEmployeeMore();});
   let savedTab="ponto";try{savedTab=sessionStorage.getItem(EMPLOYEE_TAB_KEY)||"ponto";}catch(e){}
   showEmployeeTab(savedTab);
   if(employeeNowTimer)clearInterval(employeeNowTimer);
@@ -288,6 +328,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   loadEmployeeParticipation(employeeId);
   bindMetaSwitch();
   loadEmployeeAgenda(user,employeeId);
+  mountEmployeeChecklist({employeeId,profile});
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{
     const button=event.target.closest("[data-remove-my-availability]");
@@ -917,6 +958,7 @@ function renderAdmin(){
         <button class="nav-item active" data-view="dashboard">◫　Hoje</button>
         <button class="nav-item" data-view="painel">▥　Dashboard</button>
         <button class="nav-item" data-view="availability">▦　Escala</button>
+        <button class="nav-item" data-view="checklists">☑　Checklists</button>
         <button class="nav-item" data-view="timeclock">◷　Ponto</button>
         <button class="nav-item" data-view="payments">▤　Pagamentos</button>
         <button class="nav-item" data-view="employees">♙　Equipe</button>
@@ -942,7 +984,7 @@ function renderAdmin(){
 function birthdayLabel(x){if(/^\d{2}\/\d{2}$/.test(x?.birthday||""))return x.birthday;const m=/^\d{4}-(\d{2})-(\d{2})/.exec(x?.birthDate||"");return m?m[2]+"/"+m[1]:"";}
 // Backup sob demanda (só RH): baixa um .json com todas as coleções. Custa uma leitura por
 // documento, então é para usar de vez em quando (ex.: uma vez por mês), não todo dia.
-const BACKUP_COLLECTIONS=["employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","reservations","reservation_day_settings","payroll_entries","payroll_closures","gamificationTips","team_message"];
+const BACKUP_COLLECTIONS=["checklist_templates","checklist_items","gamificationEvents","gamificationProfiles","gamificationLevelUps","missing_items","employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","reservations","reservation_day_settings","payroll_entries","payroll_closures","gamificationTips","team_message"];
 function backupValue(value){if(value===null||value===undefined)return value;if(typeof value.toDate==="function")return value.toDate().toISOString();if(Array.isArray(value))return value.map(backupValue);if(typeof value==="object"){const out={};Object.entries(value).forEach(([k,v])=>out[k]=backupValue(v));return out;}return value;}
 async function buildBackup(){
  const data={exportedAt:new Date().toISOString(),exportedBy:auth.currentUser?.email||auth.currentUser?.uid||"",collections:{}},failed=[];let total=0;
@@ -3376,6 +3418,7 @@ function navigate(view){
   document.getElementById("goalRealizedManual").addEventListener("change",refreshGoalRealizedAuto);
   loadGoalForMonth();loadGoalHistory();bindTipsAdmin();bindTeamMessageAdmin();syncGoalRealizedFromService(currentMonthKey());
  }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("shiftList").addEventListener("click",event=>{handleWhatsappClick(event);const e=event.target.closest("[data-edit-shift]");if(e)startShiftEdit(e.dataset.editShift);const c=event.target.closest("[data-cancel-shift]");if(c)cancelShift(c.dataset.cancelShift);});document.getElementById("shiftDate").addEventListener("change",updateShiftSelectionUI);document.getElementById("repeatLastWeek").addEventListener("click",repeatLastWeekShifts);shiftMode="day";shiftMonthKey="";shiftMonthDates=new Set();document.querySelectorAll("[data-shift-mode]").forEach(b=>b.addEventListener("click",()=>{if(editingShiftId)stopShiftEdit();setShiftMode(b.dataset.shiftMode);}));document.getElementById("shiftMonthField").addEventListener("click",handleShiftMonthClick);document.getElementById("cancelShiftEdit").addEventListener("click",()=>{stopShiftEdit();document.getElementById("shiftError").textContent="";});document.getElementById("shiftNotify").addEventListener("click",handleWhatsappClick);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
+ }else if(view==="checklists"){renderChecklistAdmin(content);
  }else if(view==="reservations"){renderReservationsPage(content);
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();

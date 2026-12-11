@@ -1,0 +1,853 @@
+// Meu Checklist — telas do colaborador e do RH (MVP: tarefas por turno, XP e capivara).
+// A lógica fica em checklist.mjs / xp.mjs (testadas) e a segurança nas regras do Firestore.
+// Não mexe em ponto, escala, pagamento, taxa, bônus ou metas: só LÊ escala/ponto para saber o turno.
+import { auth, db } from "./firebase.js";
+import {
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, serverTimestamp, Timestamp, query, where, limit, arrayUnion, runTransaction, writeBatch
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import {
+  CHECKLIST_MOMENTS, momentLabel, cleanTemplate, templateErrors, rolesLabel, pickTurn, planInstances, currentItems, groupItems,
+  progressOf, shiftComplete, celebrationKeyFor, cheerFor, headerMessage, adminDayRows, historyByDay, historyByRole, lastDays,
+  STARTER_TEMPLATES, isDeclaredDone, MISSING_STATUS, cleanMissingName
+} from "./checklist.mjs?v=20261211-check1";
+import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=20261211-conq3";
+import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, LEVELS } from "./xp.mjs?v=20261211-check1";
+import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261211-check1";
+import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
+
+const ITEMS = "checklist_items";
+const TEMPLATES = "checklist_templates";
+const EVENTS = "gamificationEvents";
+const PROFILES = "gamificationProfiles";
+const LEVELUPS = "gamificationLevelUps";
+const MISSING = "missing_items";
+
+function esc(value = "") {
+  return String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function reducedMotion() { return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches; }
+function dayLabel(key) {
+  if (!key) return "";
+  const s = new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }).format(new Date(key + "T12:00:00")).replace(".", "");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+function toDate(ts) { return ts?.toDate ? ts.toDate() : ts instanceof Date ? ts : null; }
+function hourLabel(ts) {
+  const d = toDate(ts);
+  return d ? new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(d) : "";
+}
+function dateTimeLabel(ts) {
+  const d = toDate(ts);
+  return d ? new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(d) : "";
+}
+function help(title, lines) {
+  return '<details class="emp-help"><summary>ⓘ ' + esc(title) + "</summary>" + lines.map((l) => "<p>" + esc(l) + "</p>").join("") + "</details>";
+}
+function rolesChips(roles) {
+  const list = (Array.isArray(roles) ? roles : []).filter((r) => r !== ALL_ROLES);
+  if (!list.length) return '<span class="ck-role">Sem função cadastrada</span>';
+  return list.map((id) => { const r = GAMIFICATION_ROLES.find((x) => x.id === id); return `<span class="ck-role">${r ? r.emoji + " " + esc(r.label) : esc(id)}</span>`; }).join("");
+}
+const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" /></svg>';
+
+// Bloco "capivara + nível + XP + barra" (também usado fora da aba, ex.: Meta individual).
+function xpCard(totalXp, { compact = false } = {}) {
+  const p = levelProgress(totalXp);
+  return `<div class="ck-mascot${compact ? " is-compact" : ""} ck-mascot-l${p.level}">
+    <div class="ck-mascot-art">${capivaraSVG(p.level, { size: compact ? 84 : 112, title: "Sua capivara: " + p.name })}</div>
+    <div class="ck-mascot-main">
+      <small class="ck-level-tag">NÍVEL ${p.level}</small>
+      <b class="ck-level-name">${esc(p.name)}</b>
+      <span class="ck-xp-total"><b data-ck-xp>${p.xp}</b> XP</span>
+      <div class="ck-xp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.percent}"><i style="width:${p.percent}%"></i></div>
+      <small class="ck-xp-next">${p.next ? `Faltam ${p.toNext} XP para ${esc(p.next.name)}` : "Nível máximo. Lenda!"}</small>
+    </div>
+  </div>`;
+}
+
+// =====================================================================
+// Colaborador
+// =====================================================================
+const me = { employeeId: null, name: "", roles: [], templates: null, templatesAt: 0, items: [], missing: [], turn: null, workDay: "", totalXp: 0, levels: [], loading: false, loadedAt: 0, saving: new Set(), mounted: false };
+
+export function mountEmployeeChecklist({ employeeId, profile }) {
+  Object.assign(me, { employeeId, name: String(profile?.fullName || "").trim(), roles: Array.isArray(profile?.roles) ? profile.roles : [], items: [], missing: [], turn: null, loadedAt: 0, templates: null, saving: new Set(), mounted: true });
+  const root = document.getElementById("employeeChecklist");
+  if (!root) return;
+  root.addEventListener("click", onEmployeeClick);
+  root.addEventListener("submit", onEmployeeSubmit);
+  refreshEmployeeChecklist(true);
+}
+
+// Chamado ao abrir a aba: recarrega no máximo a cada 20 s (economiza leituras).
+export async function refreshEmployeeChecklist(force = false) {
+  if (!me.mounted || me.loading) return;
+  if (!force && Date.now() - me.loadedAt < 20000) { renderEmployee(); return; }
+  me.loading = true;
+  const root = document.getElementById("employeeChecklist");
+  try {
+    await loadEmployeeData();
+    me.loadedAt = Date.now();
+    renderEmployee();
+    recordLevelUps();
+  } catch (error) {
+    console.error("RH Città - checklist:", error);
+    if (root && !me.items.length) root.innerHTML = '<div class="emp-card"><p class="form-error">Não foi possível carregar seu checklist. Confira a internet e <button type="button" class="text-button" data-ck-retry>tente de novo</button>.</p></div>';
+  } finally { me.loading = false; }
+}
+
+async function loadTemplates() {
+  if (me.templates && Date.now() - me.templatesAt < 5 * 60000) return me.templates;
+  const snap = await getDocs(query(collection(db, TEMPLATES), where("active", "==", true)));
+  me.templates = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  me.templatesAt = Date.now();
+  return me.templates;
+}
+
+async function loadXp() {
+  const [prof, ups] = await Promise.all([
+    getDoc(doc(db, PROFILES, me.employeeId)).catch(() => null),
+    getDocs(query(collection(db, LEVELUPS), where("employeeId", "==", me.employeeId))).catch(() => null),
+  ]);
+  me.totalXp = prof?.exists() ? Number(prof.data().totalXp) || 0 : 0;
+  me.levels = ups ? ups.docs.map((d) => Number(d.data().level)) : me.levels;
+}
+
+async function loadEmployeeData() {
+  const now = new Date();
+  const today = workDayKeyAt(now);
+  const yesterday = lastDays(today, 2)[1];
+  const [templates, shiftSnap, entries] = await Promise.all([
+    loadTemplates(),
+    getDocs(query(collection(db, "shifts"), where("uid", "==", me.employeeId), where("date", "in", [today, yesterday]))),
+    getDocs(query(collection(db, "time_entries"), where("employeeId", "==", me.employeeId), where("entryAt", ">=", Timestamp.fromDate(new Date(now.getTime() - 2 * 86400000)))))
+      .then((s) => s.docs.map((d) => { const v = d.data(); return { id: d.id, entryAt: toDate(v.entryAt), exitAt: toDate(v.exitAt) }; }))
+      .catch((e) => { console.warn("RH Città - checklist: ponto indisponível", e); return []; }),
+    loadXp(),
+  ]);
+  const shifts = shiftSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  me.turn = pickTurn({ now, shifts, entries });
+  me.workDay = me.turn?.workDay || today;
+  if (me.turn?.source === "shift") {
+    const s = shifts.find((x) => x.id === me.turn.id);
+    me.turn.label = "Escala " + (s?.start || "") + (s?.end ? "–" + s.end : "");
+  } else if (me.turn) me.turn.label = "Turno do ponto";
+
+  const col = collection(db, ITEMS);
+  const [daySnap, missSnap] = await Promise.all([
+    getDocs(query(col, where("employeeId", "==", me.employeeId), where("workDay", "==", me.workDay))),
+    getDocs(query(collection(db, MISSING), where("employeeId", "==", me.employeeId), where("workDay", "==", me.workDay))).catch(() => null),
+  ]);
+  me.missing = missSnap ? missSnap.docs.map((d) => ({ id: d.id, ...d.data() })) : [];
+  const byId = new Map(daySnap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
+  const plan = planInstances({ templates, roles: me.roles, employeeId: me.employeeId, workDay: me.workDay, turn: me.turn, existingIds: new Set(byId.keys()) });
+  if (plan.length) {
+    const uid = auth.currentUser?.uid;
+    const results = await Promise.allSettled(plan.map((p) => setDoc(doc(db, ITEMS, p.id), { ...p.data, createdAt: serverTimestamp(), createdBy: uid, updatedAt: serverTimestamp() })));
+    results.forEach((r, i) => {
+      if (r.status === "fulfilled") byId.set(plan[i].id, { id: plan[i].id, ...plan[i].data });
+      else console.warn("RH Città - checklist: tarefa não criada (já existe em outro aparelho?)", plan[i].id, r.reason?.code || r.reason);
+    });
+    if (results.some((r) => r.status === "rejected")) {
+      const again = await getDocs(query(col, where("employeeId", "==", me.employeeId), where("workDay", "==", me.workDay)));
+      for (const d of again.docs) byId.set(d.id, { id: d.id, ...d.data() });
+    }
+  }
+  me.items = [...byId.values()];
+}
+
+function visibleItems() { return currentItems(me.items, { workDay: me.workDay, turn: me.turn }); }
+function updateBadge(pending) {
+  const badge = document.getElementById("employeeChecklistBadge");
+  if (badge) { badge.hidden = !pending; badge.textContent = pending ? String(pending) : ""; }
+}
+
+function missingBlock(it) {
+  const mine = me.missing.filter((m) => m.turnId === (me.turn?.id || null) || m.itemId === it.id)
+    .sort((a, b) => (toDate(a.createdAt)?.getTime() || 0) - (toDate(b.createdAt)?.getTime() || 0));
+  return `<div class="ck-missing" data-ck-nocheck>
+    <form class="ck-missing-form" data-ck-missing="${esc(it.id)}"><input name="name" maxlength="80" required minlength="2" placeholder="O que está faltando?" aria-label="Item faltante"><button type="submit" class="ck-missing-add" aria-label="Adicionar item faltante">+</button></form>
+    ${mine.length ? `<ul class="ck-missing-list">${mine.map((m) => `<li><span>${esc(m.name)}</span><small class="ck-ms ck-ms-${esc(m.status || "open")}">${esc(MISSING_STATUS[m.status] || MISSING_STATUS.open)}</small></li>`).join("")}</ul>` : '<small class="ck-missing-empty">Nada registrado neste turno.</small>'}
+  </div>`;
+}
+
+function itemCard(it) {
+  const done = isDeclaredDone(it);
+  const saving = me.saving.has(it.id);
+  const xp = Number(done ? it.xpAwarded ?? it.xpPoints : it.xpPoints) || 0;
+  let status = "";
+  if (saving) status = '<p class="ck-status is-sync">⏳ Salvando…</p>';
+  else if (done) status = `<p class="ck-status is-ok">✓ Feita às ${esc(hourLabel(it.doneAt) || hourLabel(new Date()))}${xp ? ` · <b>+${xp} XP</b>` : ""}</p>`;
+  return `<article class="ck-item${done ? " is-done" : ""}${it.status === "cancelled" ? " is-locked" : ""}" data-ck-id="${esc(it.id)}">
+    <button type="button" class="ck-check" aria-pressed="${done}" ${done ? "disabled" : ""} aria-label="${done ? "Feita" : "Marcar como feita"}: ${esc(it.title)}">${CHECK_SVG}</button>
+    <div class="ck-body">
+      <div class="ck-title-row"><b>${esc(it.title)}</b>${xp && !done && it.xpAwarded == null ? `<span class="ck-xp-chip">+${xp} XP</span>` : ""}</div>
+      ${it.description ? `<p>${esc(it.description)}</p>` : ""}
+      ${!done && it.status === "pending" && it.correctionReason ? `<p class="ck-status is-reopen">↩ O RH pediu para refazer: ${esc(it.correctionReason)}. Seu XP desta tarefa já está guardado.</p>` : ""}
+      ${status}
+      ${it.collectsMissing ? missingBlock(it) : ""}
+    </div>
+  </article>`;
+}
+
+function renderEmployee() {
+  const root = document.getElementById("employeeChecklist");
+  if (!root) return;
+  const items = visibleItems();
+  const p = progressOf(items);
+  const g = groupItems(items);
+  updateBadge(p.pending);
+  const moments = CHECKLIST_MOMENTS.filter((m) => g[m.id].length);
+  const list = !me.turn
+    ? '<div class="emp-card ck-empty"><b>🕒 Sem turno agora</b><p>As tarefas aparecem quando você estiver escalado(a) para hoje ou bater o ponto.</p></div>'
+    : !items.length
+      ? '<div class="emp-card ck-empty"><b>Nenhuma tarefa para a sua função</b><p>Se isso não estiver certo, avise o RH para conferir sua função.</p></div>'
+      : moments.map((m) => `<section class="ck-group"><h3><span>${m.emoji} ${esc(m.label)}</span><small>${progressOf(g[m.id]).done}/${g[m.id].length}</small></h3>${g[m.id].map(itemCard).join("")}</section>`).join("");
+  root.innerHTML = `
+    <div class="ck-hero">
+      ${xpCard(me.totalXp)}
+      <button type="button" class="ck-dev-link" data-go-dev>Meu desenvolvimento ›</button>
+      <div class="ck-toast" id="ckToast" role="status" aria-live="polite" hidden></div>
+    </div>
+    <div class="emp-card ck-shift">
+      <div class="ck-shift-top"><div><small>${esc(dayLabel(me.workDay))}</small><b>${esc(me.turn?.label || "Sem turno")}</b></div><div class="ck-roles">${rolesChips(me.roles)}</div></div>
+      ${me.turn && p.total ? `<p class="ck-msg">${esc(headerMessage(p, true))}</p>
+      <div class="ck-progress"><div class="ck-progress-bar"><i style="width:${p.percent}%"></i></div><b>${p.percent}%</b></div>
+      <div class="ck-stats"><span class="is-done"><b>${p.done}</b> feita${p.done === 1 ? "" : "s"}</span><span class="is-pend"><b>${p.pending}</b> pendente${p.pending === 1 ? "" : "s"}</span></div>` : ""}
+    </div>
+    ${list}
+    <details class="emp-card ck-history" id="ckHistory"><summary>📈 Meus últimos 7 dias</summary><div id="ckHistoryBody"><p class="muted">Carregando…</p></div></details>
+    ${help("Como funciona", [
+      "Toque na tarefa quando terminar. Ela fica marcada com o horário e você ganha o XP dela.",
+      "Cada turno tem as suas tarefas, conforme a sua função. O que ficou pendente continua registrado.",
+      "Com XP sua capivara evolui. Veja níveis, conquistas e histórico em Mais › Meu Desenvolvimento.",
+      "XP é só reconhecimento. Não muda horas, pagamento, taxa de serviço nem bônus, e ninguém perde XP por atraso.",
+      "Precisa de internet para marcar, igual ao ponto.",
+    ])}`;
+}
+
+async function loadEmployeeHistory() {
+  const body = document.getElementById("ckHistoryBody");
+  if (!body) return;
+  try {
+    const days = lastDays(me.workDay || workDayKeyAt(new Date()), 7);
+    const snap = await getDocs(query(collection(db, ITEMS), where("employeeId", "==", me.employeeId), where("workDay", "in", days)));
+    const hist = historyByDay(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    body.innerHTML = hist.length ? hist.map((h) => `<div class="ck-hist-row"><span>${esc(dayLabel(h.day))}</span><div class="ck-mini"><i style="width:${h.progress.percent}%"></i></div><b>${h.progress.percent === 100 ? "🏅 " : ""}${h.progress.done}/${h.progress.total}</b></div>${h.pending.length ? `<small class="ck-hist-pend">Ficou pendente: ${h.pending.map((x) => esc(x.title)).join(", ")}</small>` : ""}`).join("") : '<p class="muted">Ainda sem histórico.</p>';
+  } catch (e) { console.warn(e); body.innerHTML = '<p class="form-error">Não foi possível carregar o histórico.</p>'; }
+}
+// =====================================================================
+// Meu Desenvolvimento (capivara, XP, níveis, conquistas e histórico) — tela própria
+// =====================================================================
+let devLoadedAt = 0, devLoading = false;
+export async function refreshEmployeeDevelopment(force = false) {
+  const root = document.getElementById("employeeDevelopment");
+  if (!root || !me.employeeId || devLoading) return;
+  if (!force && Date.now() - devLoadedAt < 20000 && root.dataset.ready) return;
+  devLoading = true;
+  try {
+    const [, evSnap, upSnap] = await Promise.all([
+      loadXp(),
+      getDocs(query(collection(db, EVENTS), where("employeeId", "==", me.employeeId))),
+      getDocs(query(collection(db, LEVELUPS), where("employeeId", "==", me.employeeId))),
+    ]);
+    const events = evSnap.docs.map((d) => d.data()).sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
+    const ups = new Map(upSnap.docs.map((d) => [Number(d.data().level), d.data()]));
+    const cur = levelFor(me.totalXp).level;
+    const tasksDone = events.filter((e) => e.eventType === "task_completed").length;
+    root.innerHTML = `
+      <div class="ck-hero ck-dev-hero">${xpCard(me.totalXp)}</div>
+      <p class="ck-motto">“Aqui, ninguém precisa saber tudo. Mas todo mundo pode aprender alguma coisa nova e evoluir.”</p>
+      <div class="emp-card ck-levels"><h3>Níveis da capivara</h3>
+        <ol class="ck-level-path">${LEVELS.map((l) => `<li class="${l.level < cur ? "is-done" : l.level === cur ? "is-current" : "is-locked"}">
+          <span class="ck-level-art">${capivaraSVG(l.level, { size: 56, title: l.name })}</span>
+          <div><b>${l.level}. ${esc(l.name)}</b><small>${l.min} XP${l.level === cur ? " · você está aqui" : l.level < cur ? " · conquistado" : ""}</small></div>
+        </li>`).join("")}</ol>
+      </div>
+      <div class="emp-card ck-achievements"><h3>Conquistas</h3>
+        <div class="ck-medals">
+          <div class="ck-medal${tasksDone ? "" : " is-locked"}"><span>✅</span><b>Primeira tarefa</b><small>${tasksDone ? tasksDone + " tarefa" + (tasksDone === 1 ? "" : "s") + " com XP" : "Conclua uma tarefa"}</small></div>
+          ${LEVELS.filter((l) => l.level >= 2).map((l) => { const u = ups.get(l.level); return `<div class="ck-medal${u ? "" : " is-locked"}"><span>${l.level === 4 ? "👑" : l.level === 3 ? "⭐" : "🎽"}</span><b>${esc(l.name)}</b><small>${u ? "em " + esc(dateTimeLabel(u.createdAt).slice(0, 5)) : l.min + " XP"}</small></div>`; }).join("")}
+        </div>
+      </div>
+      <details class="emp-card ck-history" open><summary>⭐ Histórico de XP</summary>
+        ${events.length ? events.slice(0, 50).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste do RH: " + (e.reason || "") : e.reason || "Tarefa")}</span><b class="${e.points < 0 ? "is-neg" : "is-pos"}">${e.points > 0 ? "+" : ""}${e.points} XP</b></div><small class="ck-hist-pend">${esc(dateTimeLabel(e.createdAt))}</small>`).join("") : '<p class="muted">Conclua tarefas do Checklist para ganhar seus primeiros XP.</p>'}
+      </details>
+      ${help("Sobre o XP", [
+        "Você ganha XP ao concluir tarefas do Checklist. Cada tarefa vale uma vez por turno.",
+        "Ninguém perde XP por atraso ou tarefa pendente. Só o RH pode corrigir, sempre com justificativa.",
+        "XP é reconhecimento: não muda pagamento, diária, taxa de serviço, bônus nem presença. Só você vê o seu.",
+      ])}`;
+    root.dataset.ready = "1";
+    devLoadedAt = Date.now();
+    recordLevelUps();
+  } catch (e) {
+    console.error(e);
+    root.innerHTML = '<div class="emp-card"><p class="form-error">Não foi possível carregar seu desenvolvimento.</p></div>';
+  } finally { devLoading = false; }
+}
+
+function toast(text) {
+  const el = document.getElementById("ckToast");
+  if (!el) return;
+  el.textContent = text; el.hidden = false;
+  el.classList.remove("is-in"); void el.offsetWidth; el.classList.add("is-in");
+  clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2200);
+}
+function burst(host) {
+  if (!host || reducedMotion()) return;
+  const layer = document.createElement("span");
+  layer.className = "ck-burst"; layer.setAttribute("aria-hidden", "true");
+  const colors = ["#d4a94f", "#f2d58a", "#ee4d2d", "#713c36", "#ff8a3d"];
+  for (let i = 0; i < 12; i++) {
+    const a = (Math.PI * 2 * i) / 12, d = 26 + Math.random() * 16;
+    const s = document.createElement("i");
+    s.style.cssText = `--x:${(Math.cos(a) * d).toFixed(0)}px;--y:${(Math.sin(a) * d).toFixed(0)}px;background:${colors[i % colors.length]}`;
+    layer.append(s);
+  }
+  host.append(layer); setTimeout(() => layer.remove(), 900);
+}
+function floatXp(host, points) {
+  if (!host || !points || reducedMotion()) return;
+  const el = document.createElement("span");
+  el.className = "ck-float-xp"; el.textContent = "+" + points + " XP"; el.setAttribute("aria-hidden", "true");
+  host.append(el); setTimeout(() => el.remove(), 1200);
+}
+function confetti(count = 36) {
+  if (reducedMotion()) return "";
+  const colors = ["#d4a94f", "#f2d58a", "#ee4d2d", "#713c36", "#ffffff", "#ff8a3d"];
+  return '<div class="ck-confetti" aria-hidden="true">' + Array.from({ length: count }, (_, i) => `<i style="--x:${((Math.random() * 2 - 1) * 170).toFixed(0)}px;--y:${(-(110 + Math.random() * 200)).toFixed(0)}px;--r:${Math.round(Math.random() * 720 - 360)}deg;--d:${(Math.random() * 0.35).toFixed(2)}s;background:${colors[i % colors.length]}"></i>`).join("") + "</div>";
+}
+function overlay(inner, label) {
+  const el = document.createElement("div");
+  el.className = "ck-celebrate"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", label);
+  el.innerHTML = inner;
+  el.addEventListener("click", (e) => { if (e.target === el || e.target.closest("[data-ck-close]")) el.remove(); });
+  document.querySelector(".emp-app")?.append(el);
+  el.querySelector("[data-ck-close]")?.focus();
+}
+function celebrateTurn() {
+  const key = celebrationKeyFor(me.employeeId, me.turn);
+  try { if (localStorage.getItem(key)) return; localStorage.setItem(key, String(Date.now())); } catch (e) {}
+  overlay(`<div class="ck-celebrate-card">${confetti()}<div class="ck-trophy" aria-hidden="true">🏆</div><h3>Turno completo!</h3><p>Você fechou todas as tarefas do turno. Isso é padrão Città! 🍷</p><button type="button" class="btn btn-dark emp-btn" data-ck-close>Fechar</button></div>`, "Turno completo");
+}
+// Evolução: grava um registro por nível no servidor (id fixo, uma vez só) e só comemora se
+// esta gravação foi a que criou o registro. Atualizar a página ou abrir em outro aparelho não repete.
+async function recordLevelUps() {
+  const pending = levelsToRecord(me.totalXp, me.levels);
+  if (!pending.length) return;
+  let celebrated = 0;
+  for (const level of pending) {
+    try {
+      await setDoc(doc(db, LEVELUPS, levelUpId(me.employeeId, level)), { employeeId: me.employeeId, level, totalXp: me.totalXp, createdAt: serverTimestamp() });
+      me.levels.push(level);
+      celebrated = level;
+    } catch (e) { me.levels.push(level); console.warn("RH Città - evolução já registrada", level, e?.code || e); }
+  }
+  if (celebrated) { celebrateLevel(celebrated); devLoadedAt = 0; }
+}
+function celebrateLevel(level) {
+  const info = LEVELS.find((l) => l.level === level) || LEVELS[0];
+  overlay(`<div class="ck-celebrate-card ck-evolve">${confetti(44)}
+    <small class="ck-level-tag">EVOLUÇÃO!</small>
+    <div class="ck-evolve-art"><span class="ck-evolve-old">${capivaraSVG(Math.max(1, level - 1), { size: 110 })}</span><span class="ck-evolve-new">${capivaraSVG(level, { size: 150 })}</span></div>
+    <h3>Sua capivara evoluiu!</h3>
+    <p class="ck-evolve-level">Nível ${level}: <b>${esc(info.name)}</b> · Você conquistou uma nova medalha!</p>
+    <p>${esc(CAPIVARA_LEVEL_TEXT[level] || "")} Continue assim!</p>
+    <div class="ck-xp-bar is-evolve"><i style="width:100%"></i></div>
+    <button type="button" class="btn btn-dark emp-btn" data-ck-close>Uhuul!</button></div>`, "Sua capivara evoluiu");
+}
+
+async function onEmployeeClick(event) {
+  if (event.target.closest("[data-ck-retry]")) { refreshEmployeeChecklist(true); return; }
+  const sum = event.target.closest("#ckHistory > summary");
+  if (sum) {
+    const box = sum.parentElement;
+    setTimeout(() => { if (box.open) loadEmployeeHistory(); }, 0);
+    return;
+  }
+  if (event.target.closest("[data-ck-nocheck]")) return;
+  const card = event.target.closest("[data-ck-id]");
+  if (!card) return;
+  const item = me.items.find((i) => i.id === card.dataset.ckId);
+  if (!item || item.status !== "pending" || me.saving.has(item.id)) return;
+  if (navigator.onLine === false) { toast("Sem internet. Marque quando a conexão voltar."); return; }
+  completeItem(item);
+}
+
+// Conclusão em transação: tarefa (pending → done) + evento de XP com id fixo + saldo somado.
+// As regras exigem os três juntos, então o XP entra uma vez só e com os pontos gravados na tarefa.
+async function completeItem(item) {
+  const wasComplete = shiftComplete(visibleItems(), me.turn);
+  const levelBefore = levelFor(me.totalXp).level;
+  me.saving.add(item.id);
+  const xpBefore = item.xpAwarded;
+  const gain = xpBefore != null ? 0 : Number(item.xpPoints) || 0;
+  item.status = "done"; item.xpAwarded = xpBefore != null ? xpBefore : gain; item.doneAt = new Date();
+  renderEmployee();
+  const fresh = document.querySelector(`[data-ck-id="${CSS.escape(item.id)}"]`);
+  fresh?.classList.add("ck-pop");
+  burst(fresh?.querySelector(".ck-check"));
+  floatXp(fresh, gain);
+  toast(cheerFor(progressOf(visibleItems()).done) + (gain ? ` +${gain} XP` : ""));
+  const uid = auth.currentUser?.uid || null;
+  try {
+    let newTotal = me.totalXp;
+    await runTransaction(db, async (tx) => {
+      const itemRef = doc(db, ITEMS, item.id);
+      const profRef = doc(db, PROFILES, me.employeeId);
+      const [itSnap, profSnap] = await Promise.all([tx.get(itemRef), tx.get(profRef)]);
+      const cur = itSnap.data();
+      if (!cur || cur.status !== "pending") throw Object.assign(new Error("já concluída"), { code: "already-done" });
+      // Reaberta pelo RH: o XP já entrou na 1ª conclusão, então não soma de novo.
+      const counted = cur.xpAwarded != null;
+      const points = counted ? Number(cur.xpAwarded) || 0 : Number(cur.xpPoints) || 0;
+      tx.update(itemRef, { status: "done", doneAt: serverTimestamp(), doneBy: uid, deviceDoneAt: Timestamp.now(), xpAwarded: points, updatedAt: serverTimestamp() });
+      newTotal = profSnap.exists() ? Number(profSnap.data().totalXp) || 0 : 0;
+      const ev = counted ? null : taskCompletedEvent({ ...cur, id: item.id }, uid);
+      if (ev) {
+        tx.set(doc(db, EVENTS, ev.id), { ...ev.data, createdAt: serverTimestamp() });
+        newTotal += ev.data.points;
+        tx.set(profRef, { employeeId: me.employeeId, totalXp: newTotal, lastEventId: ev.id, updatedAt: serverTimestamp() });
+      }
+    });
+    me.totalXp = newTotal;
+    me.saving.delete(item.id);
+    const leveled = levelFor(me.totalXp).level > levelBefore;
+    renderEmployee();
+    const xpEl = document.querySelector("[data-ck-xp]");
+    if (xpEl && !reducedMotion()) { xpEl.parentElement.classList.add("ck-bump"); }
+    if (leveled) await recordLevelUps();
+    else if (!wasComplete && shiftComplete(visibleItems(), me.turn)) celebrateTurn();
+  } catch (error) {
+    console.error("RH Città - checklist: não salvou", error);
+    me.saving.delete(item.id);
+    if (error?.code === "already-done") { refreshEmployeeChecklist(true); return; }
+    item.status = "pending"; if (xpBefore == null) delete item.xpAwarded; else item.xpAwarded = xpBefore; delete item.doneAt;
+    renderEmployee();
+    toast(error?.code === "permission-denied" ? "Essa tarefa mudou. Atualizando…" : "Não foi possível salvar. Tente de novo.");
+    if (error?.code === "permission-denied") refreshEmployeeChecklist(true);
+  }
+}
+
+async function onEmployeeSubmit(event) {
+  const form = event.target.closest("[data-ck-missing]");
+  if (!form) return;
+  event.preventDefault();
+  const name = cleanMissingName(form.elements.name.value);
+  if (name.length < 2) { form.elements.name.focus(); return; }
+  if (navigator.onLine === false) { toast("Sem internet. Registre quando a conexão voltar."); return; }
+  const btn = form.querySelector("button"); btn.disabled = true;
+  const data = { employeeId: me.employeeId, employeeName: me.name.slice(0, 100), name, workDay: me.workDay, turnSource: me.turn?.source || null, turnId: me.turn?.id || null, itemId: form.dataset.ckMissing, status: "open", createdBy: auth.currentUser?.uid || null };
+  try {
+    const ref = doc(collection(db, MISSING));
+    await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+    me.missing.push({ id: ref.id, ...data, createdAt: new Date() });
+    renderEmployee();
+    toast("Anotado! O RH já pode ver.");
+    document.querySelector(`[data-ck-missing="${CSS.escape(data.itemId)}"] input`)?.focus();
+  } catch (e) { console.error(e); btn.disabled = false; toast("Não foi possível registrar. Tente de novo."); }
+}
+
+// Resumo de XP/capivara para outras telas (ex.: "Meta individual"). Lê só o próprio saldo.
+export async function renderXpSummary(container, employeeId) {
+  if (!container || !employeeId) return;
+  try {
+    const prof = await getDoc(doc(db, PROFILES, employeeId));
+    container.innerHTML = xpCard(prof.exists() ? Number(prof.data().totalXp) || 0 : 0, { compact: true });
+  } catch (e) { console.warn(e); container.innerHTML = ""; }
+}
+
+// =====================================================================
+// RH — Checklists
+// =====================================================================
+const adm = { tab: "hoje", employees: [], templates: [], editingId: null, day: "", missingFilter: "open" };
+
+function activeEmployees() { return adm.employees.filter((e) => e.status === "active").sort((a, b) => String(a.fullName || "").localeCompare(String(b.fullName || ""), "pt-BR")); }
+function empName(id) { return adm.employees.find((e) => e.id === id)?.fullName || "Colaborador"; }
+function logEntry(action, extra = {}) { return { action, by: auth.currentUser?.uid || "", at: Timestamp.now(), ...extra }; }
+function failMessage(e) { return e?.code === "permission-denied" ? "Sem permissão: publique as regras novas do Firestore." : "Não foi possível salvar."; }
+function missingRulesMessage(error) {
+  return error?.code === "permission-denied"
+    ? '<p class="form-error">Sem permissão. Publique as regras novas do Firestore (veja docs/CHECKLIST-MVP.md).</p>'
+    : '<p class="form-error">Não foi possível carregar.</p>';
+}
+
+export async function renderChecklistAdmin(content) {
+  adm.day = workDayKeyAt(new Date());
+  content.innerHTML = `<div class="welcome-row"><div><div class="eyebrow">PADRÃO DE OPERAÇÃO</div><h1>Checklists</h1><p class="muted">Tarefas de cada turno por função. A equipe marca no celular, na aba Checklist, e ganha XP para a capivara evoluir.</p></div></div>
+    <nav class="ck-admin-tabs" role="tablist">
+      <button type="button" data-ck-tab="hoje" class="is-active">Hoje</button>
+      <button type="button" data-ck-tab="faltantes">Faltantes <i id="ckMissingCount" hidden></i></button>
+      <button type="button" data-ck-tab="tarefas">Tarefas</button>
+      <button type="button" data-ck-tab="xp">XP e níveis</button>
+      <button type="button" data-ck-tab="historico">Histórico</button>
+      <button type="button" data-ck-tab="academia">Academia</button>
+    </nav>
+    <div id="ckAdminBody"><p class="muted">Carregando…</p></div>`;
+  content.querySelector(".ck-admin-tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-ck-tab]"); if (b) showAdminTab(b.dataset.ckTab); });
+  const body = content.querySelector("#ckAdminBody");
+  body.addEventListener("click", onAdminClick);
+  body.addEventListener("submit", onAdminSubmit);
+  body.addEventListener("change", onAdminChange);
+  try { adm.employees = (await getDocs(collection(db, "employees"))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) { console.warn(e); }
+  await seedTemplatesOnce();
+  refreshMissingCount();
+  showAdminTab("hoje");
+}
+
+// Cria as 12 tarefas iniciais uma única vez (marca em app_settings/checklist).
+async function seedTemplatesOnce() {
+  try {
+    const flag = await getDoc(doc(db, "app_settings", "checklist"));
+    if (flag.exists() && flag.data().seeded) return;
+    const existing = await getDocs(query(collection(db, TEMPLATES), limit(1)));
+    const uid = auth.currentUser?.uid;
+    if (existing.empty) {
+      const batch = writeBatch(db);
+      STARTER_TEMPLATES.forEach((s, i) => {
+        batch.set(doc(db, TEMPLATES, "inicial-" + String(i + 1).padStart(2, "0")), { ...cleanTemplate(s), archived: false, createdAt: serverTimestamp(), createdBy: uid, updatedAt: serverTimestamp(), updatedBy: uid, history: [logEntry("create", { note: "modelo inicial" })] });
+      });
+      await batch.commit();
+    }
+    await setDoc(doc(db, "app_settings", "checklist"), { seeded: true, seededAt: serverTimestamp(), seededBy: uid }, { merge: true });
+  } catch (e) { console.warn("RH Città - modelos iniciais do checklist:", e?.code || e); }
+}
+
+async function refreshMissingCount() {
+  try {
+    const snap = await getDocs(query(collection(db, MISSING), where("status", "==", "open")));
+    const el = document.getElementById("ckMissingCount");
+    if (el) { el.hidden = !snap.size; el.textContent = String(snap.size); }
+  } catch (e) { console.warn(e); }
+}
+
+function showAdminTab(tab) {
+  adm.tab = tab;
+  document.querySelectorAll("[data-ck-tab]").forEach((b) => b.classList.toggle("is-active", b.dataset.ckTab === tab));
+  const body = document.getElementById("ckAdminBody");
+  if (!body) return;
+  body.innerHTML = '<p class="muted">Carregando…</p>';
+  ({ hoje: renderToday, faltantes: renderMissing, tarefas: renderTemplates, xp: renderXpAdmin, historico: renderHistory, academia: renderAcademyAdmin }[tab] || renderToday)();
+}
+
+// --- Hoje: por data, turno, pessoa e função ---
+async function renderToday() {
+  const body = document.getElementById("ckAdminBody");
+  try {
+    const [itemsSnap, shiftsSnap] = await Promise.all([
+      getDocs(query(collection(db, ITEMS), where("workDay", "==", adm.day))),
+      getDocs(query(collection(db, "shifts"), where("date", "==", adm.day))),
+    ]);
+    const items = itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((i) => i.type === "shift");
+    const shifts = shiftsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const rows = adminDayRows({ items, employees: adm.employees, shiftsToday: shifts });
+    const roleFilter = adm.roleFilter || "";
+    const visible = roleFilter ? rows.filter((r) => (adm.employees.find((e) => e.id === r.employeeId)?.roles || []).includes(roleFilter)) : rows;
+    const turnLabel = (it) => { if (it.turnSource === "shift") { const s = shifts.find((x) => x.id === it.turnId); return s ? "Escala " + s.start + (s.end ? "–" + s.end : "") : "Escala"; } return "Turno do ponto"; };
+    body.innerHTML = `<div class="panel ck-admin-panel">
+      <div class="panel-heading ck-admin-head"><div><div class="eyebrow">NOITE DE TRABALHO</div><h2>${esc(dayLabel(adm.day))}</h2></div>
+        <div class="ck-admin-filters"><input type="date" id="ckDay" value="${esc(adm.day)}" aria-label="Escolher dia"><select id="ckRoleFilter" aria-label="Filtrar por função"><option value="">Todas as funções</option>${GAMIFICATION_ROLES.map((r) => `<option value="${r.id}" ${roleFilter === r.id ? "selected" : ""}>${r.emoji} ${esc(r.label)}</option>`).join("")}</select></div></div>
+      <div class="ck-kpis"><div><b>${visible.filter((r) => r.state === "complete").length}</b><small>concluíram</small></div><div><b>${visible.filter((r) => r.state === "pending").length}</b><small>com pendências</small></div><div><b>${visible.filter((r) => r.state === "not_started").length}</b><small>não abriram</small></div><div><b>${items.filter((i) => i.status === "done").length}/${items.filter((i) => i.status !== "cancelled").length}</b><small>tarefas feitas</small></div></div>
+      ${visible.length ? visible.map((r) => {
+        const emp = adm.employees.find((e) => e.id === r.employeeId);
+        const turns = [...new Set(r.items.map(turnLabel))];
+        return `<details class="ck-row ck-row-${r.state}"><summary><span class="ck-row-name">${r.state === "complete" ? "✅" : r.state === "pending" ? "🟠" : "⚪"} ${esc(r.name)}<small>${esc(rolesLabel((emp?.roles || []).length ? emp.roles : ["—"]))}${turns.length ? " · " + esc(turns.join(", ")) : ""}</small></span><span class="ck-mini"><i style="width:${r.progress.percent}%"></i></span><b>${r.items.length ? r.progress.done + "/" + r.progress.total : "—"}</b></summary>
+          ${r.state === "not_started" ? '<p class="muted">Escalado(a), mas ainda não abriu o checklist.</p>' : r.items.sort((a, b) => (a.order || 0) - (b.order || 0)).map((it) => `<div class="ck-line"><span>${it.status === "done" ? "✅" : it.status === "cancelled" ? "✖" : "⬜"} ${esc(it.title)}</span><small>${it.status === "done" ? "feita " + esc(hourLabel(it.doneAt)) + (it.xpAwarded ? " · +" + it.xpAwarded + " XP" : "") : esc(it.status === "cancelled" ? "não feita" : "pendente")}</small></div>${it.correctionReason ? `<small class="ck-hist-pend">Correção do RH: ${esc(it.correctionReason)}</small>` : ""}${it.status === "done" ? `<div class="ck-fix"><button type="button" class="text-button" data-ck-reopen="${esc(it.id)}">Reabrir</button><button type="button" class="text-button" data-ck-undone="${esc(it.id)}">Não foi feita${it.xpAwarded ? " (tirar " + it.xpAwarded + " XP)" : ""}</button></div>` : ""}`).join("")}
+        </details>`;
+      }).join("") : '<p class="muted">Ninguém escalado nem com checklist neste dia.</p>'}
+    </div>`;
+  } catch (e) { console.error(e); body.innerHTML = missingRulesMessage(e); }
+}
+
+// Correção de conclusão: sempre com motivo, guardado na própria tarefa (corrections).
+// "Reabrir" volta para pendente e mantém o XP já ganho (não soma de novo quando refizer).
+// "Não foi feita" cancela e tira o XP com um evento de ajuste auditável, na mesma transação.
+async function correctItem(itemId, mode) {
+  const reason = (prompt(mode === "reopen" ? "Motivo para reabrir a tarefa:" : "Motivo (a tarefa não foi feita):") || "").trim();
+  if (!reason) return false;
+  if (reason.length < 5) { alert("Escreva um motivo com pelo menos 5 letras."); return false; }
+  const uid = auth.currentUser?.uid || null;
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, ITEMS, itemId);
+    const snap = await tx.get(ref);
+    const cur = snap.data();
+    if (!cur || cur.status !== "done") throw Object.assign(new Error("mudou"), { code: "changed" });
+    const status = mode === "reopen" ? "pending" : "cancelled";
+    const entry = { action: mode, from: cur.status, to: status, reason, by: uid, at: Timestamp.now() };
+    let ev = null; let profRef = null; let total = 0;
+    if (mode === "undone" && Number(cur.xpAwarded) > 0) {
+      profRef = doc(db, PROFILES, cur.employeeId);
+      const prof = await tx.get(profRef);
+      total = (prof.exists() ? Number(prof.data().totalXp) || 0 : 0) - Number(cur.xpAwarded);
+      ev = adjustmentEvent({ employeeId: cur.employeeId, points: -Number(cur.xpAwarded), reason: "Tarefa não feita: " + String(cur.title || "").slice(0, 60) + " · " + reason, actorUid: uid, nonce: Date.now().toString(36) });
+      if (total < 0) throw Object.assign(new Error("negativo"), { code: "negative" });
+    }
+    tx.update(ref, { status, correctedBy: uid, correctionReason: reason.slice(0, 200), corrections: [...(cur.corrections || []), entry], updatedAt: serverTimestamp() });
+    if (ev) {
+      tx.set(doc(db, EVENTS, ev.id), { ...ev.data, createdAt: serverTimestamp() });
+      tx.set(profRef, { employeeId: cur.employeeId, totalXp: total, lastEventId: ev.id, updatedAt: serverTimestamp() });
+    }
+  });
+  return true;
+}
+
+// --- Faltantes da cozinha ---
+async function renderMissing() {
+  const body = document.getElementById("ckAdminBody");
+  try {
+    const f = adm.missingFilter;
+    const snap = f === "all"
+      ? await getDocs(query(collection(db, MISSING), where("workDay", "in", lastDays(workDayKeyAt(new Date()), 14))))
+      : await getDocs(query(collection(db, MISSING), where("status", "==", f)));
+    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
+    body.innerHTML = `<div class="panel ck-admin-panel"><div class="panel-heading ck-admin-head"><div><div class="eyebrow">LISTA DE REPOSIÇÃO</div><h2>Itens faltantes</h2></div>
+      <select id="ckMissingFilter" aria-label="Filtrar"><option value="open" ${f === "open" ? "selected" : ""}>Novos</option><option value="aware" ${f === "aware" ? "selected" : ""}>Ciente</option><option value="provided" ${f === "provided" ? "selected" : ""}>Providenciados</option><option value="all" ${f === "all" ? "selected" : ""}>Todos (14 dias)</option></select></div>
+      <p class="muted">A cozinha anota o que falta durante a conferência. Não é controle de estoque.</p>
+      ${list.length ? list.map((m) => `<div class="ck-review"><div><b>${esc(m.name)}</b><small>${esc(m.employeeName || empName(m.employeeId))} · ${esc(dayLabel(m.workDay))} · ${esc(dateTimeLabel(m.createdAt))}</small></div>
+        <div class="ck-review-actions"><span class="ck-ms ck-ms-${esc(m.status)}">${esc(MISSING_STATUS[m.status] || "")}</span>${m.status === "open" ? `<button type="button" class="btn btn-outline" data-ck-miss="${esc(m.id)}" data-status="aware">Ciente</button>` : ""}${m.status !== "provided" ? `<button type="button" class="btn btn-dark" data-ck-miss="${esc(m.id)}" data-status="provided">Providenciado</button>` : ""}</div></div>`).join("") : '<p class="muted">Nada por aqui.</p>'}
+    </div>`;
+  } catch (e) { console.error(e); body.innerHTML = missingRulesMessage(e); }
+}
+async function setMissingStatus(id, status) {
+  await updateDoc(doc(db, MISSING, id), { status, statusAt: serverTimestamp(), statusBy: auth.currentUser?.uid, updatedAt: serverTimestamp(), log: arrayUnion(logEntry(status)) });
+}
+
+// --- Tarefas (modelos) ---
+async function renderTemplates() {
+  const body = document.getElementById("ckAdminBody");
+  try { adm.templates = (await getDocs(collection(db, TEMPLATES))).docs.map((d) => ({ id: d.id, ...d.data() })); }
+  catch (e) { console.error(e); body.innerHTML = missingRulesMessage(e); return; }
+  const visible = adm.templates.filter((t) => !t.archived && t.type === "shift");
+  const archived = adm.templates.filter((t) => t.archived);
+  const groups = [...GAMIFICATION_ROLES.map((r) => ({ title: r.emoji + " " + r.label, list: visible.filter((t) => (t.roles || []).includes(r.id)) })), { title: "👥 Todos", list: visible.filter((t) => (t.roles || []).includes(ALL_ROLES)) }];
+  body.innerHTML = `<div class="panel ck-admin-panel"><div class="panel-heading"><div><div class="eyebrow">CADASTRO</div><h2>Tarefas do turno</h2></div><button class="btn btn-dark" type="button" data-ck-new>+ Nova tarefa</button></div>
+    <p class="muted">A função de cada pessoa vem de Equipe › Editar. Mudanças valem só para os próximos turnos: o que já foi gerado guarda o texto e o XP de quando foi criado.</p>
+    ${templateForm()}
+    ${visible.length ? "" : `<div class="ck-empty-admin"><p>Nenhuma tarefa ativa.</p><button class="btn btn-outline" type="button" data-ck-seed>Criar as ${STARTER_TEMPLATES.length} tarefas iniciais</button></div>`}
+    ${groups.filter((g) => g.list.length).map((g) => `<h3 class="ck-admin-group">${esc(g.title)}</h3>${g.list.sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.title).localeCompare(String(b.title), "pt-BR")).map((t, i, arr) => templateRow(t, i, arr)).join("")}`).join("")}
+    ${archived.length ? `<details class="ck-archived"><summary>Arquivadas (${archived.length})</summary>${archived.map((t) => templateRow(t)).join("")}</details>` : ""}
+  </div>`;
+}
+function templateRow(t, i = 0, arr = []) {
+  return `<div class="ck-tpl${t.active ? "" : " is-off"}">
+    <div><b>${esc(t.title)}</b><small>${esc(momentLabel(t.moment))} · ${Number(t.xpPoints) || 0} XP${(t.roles || []).length > 1 ? " · " + esc(rolesLabel(t.roles)) : ""}${t.collectsMissing ? " · 🧾 itens faltantes" : ""}${t.active ? "" : " · desativada"}</small></div>
+    <div class="ck-tpl-actions">
+      ${t.archived ? `<button type="button" class="text-button" data-ck-unarchive="${esc(t.id)}">Restaurar</button>` : `
+      ${arr.length > 1 ? `<button type="button" class="text-button" data-ck-up="${esc(t.id)}" ${i === 0 ? "disabled" : ""} aria-label="Subir">↑</button><button type="button" class="text-button" data-ck-down="${esc(t.id)}" ${i === arr.length - 1 ? "disabled" : ""} aria-label="Descer">↓</button>` : ""}
+      <button type="button" class="text-button" data-ck-edit="${esc(t.id)}">Editar</button>
+      <button type="button" class="text-button" data-ck-dup="${esc(t.id)}">Duplicar</button>
+      <button type="button" class="text-button" data-ck-toggle="${esc(t.id)}">${t.active ? "Desativar" : "Reativar"}</button>
+      <button type="button" class="text-button ck-danger" data-ck-remove="${esc(t.id)}">Arquivar</button>`}
+    </div></div>`;
+}
+function templateForm() {
+  return `<form id="ckTplForm" class="ck-form" hidden>
+    <label>Nome<input name="title" maxlength="100" required minlength="3" placeholder="Ex.: Repor vinhos nas geladeiras"></label>
+    <label>Descrição / orientação<textarea name="description" rows="2" maxlength="400" placeholder="Opcional"></textarea></label>
+    <fieldset class="ck-people"><legend>Função</legend><label><input type="checkbox" name="roles" value="${ALL_ROLES}"> Todos</label>${GAMIFICATION_ROLES.map((r) => `<label><input type="checkbox" name="roles" value="${r.id}"> ${r.emoji} ${esc(r.label)}</label>`).join("")}</fieldset>
+    <div class="ck-form-row">
+      <label>Momento<select name="moment">${CHECKLIST_MOMENTS.map((m) => `<option value="${m.id}">${m.emoji} ${esc(m.label)}</option>`).join("")}</select></label>
+      <label>XP da tarefa (0 a ${XP_TASK_MAX})<input type="number" name="xpPoints" min="0" max="${XP_TASK_MAX}" value="10" required></label>
+      <label>Ordem<input type="number" name="order" min="0" max="999" value="10"></label>
+    </div>
+    <div class="ck-form-row ck-checks">
+      <label class="ck-check-label"><input type="checkbox" name="collectsMissing"> Permite registrar itens faltantes</label>
+      <label class="ck-check-label"><input type="checkbox" name="active" checked> Ativa</label>
+    </div>
+    <p class="form-error" id="ckTplError" role="alert"></p>
+    <button class="btn btn-dark" type="submit">Salvar tarefa</button> <button class="btn btn-outline" type="button" data-ck-form-cancel>Cancelar</button>
+  </form>`;
+}
+function openTemplateForm(t = null, { duplicate = false } = {}) {
+  const form = document.getElementById("ckTplForm");
+  if (!form) return;
+  adm.editingId = t && !duplicate ? t.id : null;
+  form.hidden = false; form.reset();
+  const el = form.elements;
+  el.title.value = t ? (duplicate ? t.title + " (cópia)" : t.title).slice(0, 100) : "";
+  el.description.value = t?.description || "";
+  el.moment.value = t?.moment || "inicio";
+  el.xpPoints.value = t ? Number(t.xpPoints) || 0 : 10;
+  el.order.value = t ? (Number(t.order) || 0) + (duplicate ? 1 : 0) : 10;
+  const roles = t?.roles || [];
+  form.querySelectorAll('input[name="roles"]').forEach((i) => { i.checked = roles.includes(i.value); });
+  el.collectsMissing.checked = t?.collectsMissing === true;
+  el.active.checked = t ? t.active !== false : true;
+  document.getElementById("ckTplError").textContent = "";
+  form.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  el.title.focus();
+}
+async function saveTemplate(form) {
+  const err = document.getElementById("ckTplError");
+  const el = form.elements;
+  const roles = [...form.querySelectorAll('input[name="roles"]:checked')].map((i) => i.value);
+  if (!roles.length) { err.textContent = "Escolha a função (ou Todos)."; return; }
+  const t = cleanTemplate({ title: el.title.value, description: el.description.value, type: "shift", moment: el.moment.value, roles, order: el.order.value, xpPoints: el.xpPoints.value, collectsMissing: el.collectsMissing.checked, active: el.active.checked, required: true });
+  const errors = templateErrors(t);
+  if (errors.length) { err.textContent = errors[0]; return; }
+  const btn = form.querySelector('button[type="submit"]'); btn.disabled = true;
+  try {
+    const uid = auth.currentUser?.uid;
+    if (adm.editingId) {
+      const old = adm.templates.find((x) => x.id === adm.editingId) || {};
+      const changed = Object.keys(t).filter((k) => JSON.stringify(old[k]) !== JSON.stringify(t[k]));
+      await updateDoc(doc(db, TEMPLATES, adm.editingId), { ...t, updatedAt: serverTimestamp(), updatedBy: uid, history: arrayUnion(logEntry("edit", { fields: changed })) });
+    } else {
+      await setDoc(doc(collection(db, TEMPLATES)), { ...t, archived: false, createdAt: serverTimestamp(), createdBy: uid, updatedAt: serverTimestamp(), updatedBy: uid, history: [logEntry("create")] });
+    }
+    adm.editingId = null;
+    renderTemplates();
+  } catch (e) { console.error(e); err.textContent = failMessage(e); btn.disabled = false; }
+}
+async function seedTemplates(button) {
+  button.disabled = true; button.textContent = "Criando…";
+  const uid = auth.currentUser?.uid;
+  try {
+    const batch = writeBatch(db);
+    STARTER_TEMPLATES.forEach((s) => batch.set(doc(collection(db, TEMPLATES)), { ...cleanTemplate(s), archived: false, createdAt: serverTimestamp(), createdBy: uid, updatedAt: serverTimestamp(), updatedBy: uid, history: [logEntry("create", { note: "modelo inicial" })] }));
+    await batch.commit();
+    renderTemplates();
+  } catch (e) { console.error(e); button.disabled = false; button.textContent = "Tentar de novo"; }
+}
+async function patchTemplate(id, patch, action) {
+  await updateDoc(doc(db, TEMPLATES, id), { ...patch, updatedAt: serverTimestamp(), updatedBy: auth.currentUser?.uid, history: arrayUnion(logEntry(action)) });
+}
+async function moveTemplate(id, dir) {
+  const t = adm.templates.find((x) => x.id === id); if (!t) return;
+  const role = (t.roles || [])[0];
+  const peers = adm.templates.filter((x) => !x.archived && x.type === "shift" && (x.roles || []).includes(role)).sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.title).localeCompare(String(b.title), "pt-BR"));
+  const i = peers.findIndex((x) => x.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= peers.length) return;
+  // Renumera de 10 em 10 e troca os dois de lugar.
+  [peers[i], peers[j]] = [peers[j], peers[i]];
+  const batch = writeBatch(db);
+  peers.forEach((p, k) => { const order = (k + 1) * 10; if (p.order !== order) batch.update(doc(db, TEMPLATES, p.id), { order, updatedAt: serverTimestamp(), updatedBy: auth.currentUser?.uid, history: arrayUnion(logEntry("reorder", { order })) }); });
+  await batch.commit();
+}
+// Excluir só sem histórico; com histórico, arquiva (some da lista e não gera mais).
+async function removeTemplate(id) {
+  const t = adm.templates.find((x) => x.id === id); if (!t) return;
+  const used = await getDocs(query(collection(db, ITEMS), where("templateId", "==", id), limit(1)));
+  if (used.empty) {
+    if (!confirm(`"${t.title}" nunca foi usada. Excluir de vez?\n(OK = excluir, Cancelar = manter)`)) return;
+    await deleteDoc(doc(db, TEMPLATES, id));
+  } else {
+    if (!confirm(`"${t.title}" já tem histórico. Ela será arquivada (sem apagar o que já foi feito).`)) return;
+    await patchTemplate(id, { active: false, archived: true }, "archive");
+  }
+}
+
+// --- XP e níveis ---
+async function renderXpAdmin() {
+  const body = document.getElementById("ckAdminBody");
+  try {
+    const snap = await getDocs(collection(db, PROFILES));
+    const totals = new Map(snap.docs.map((d) => [d.id, Number(d.data().totalXp) || 0]));
+    const people = activeEmployees().map((p) => ({ ...p, xp: totals.get(p.id) || 0 }));
+    body.innerHTML = `<div class="panel ck-admin-panel"><div class="eyebrow">SÓ PARA O RH</div><h2>XP e nível de cada colaborador</h2>
+      <p class="muted">A equipe vê só o próprio XP (sem ranking). XP não tem valor em dinheiro.</p>
+      ${people.map((p) => { const l = levelFor(p.xp); return `<details class="ck-row ck-xp-row" data-ck-xp-emp="${esc(p.id)}"><summary><span class="ck-row-name"><span class="ck-xp-mini">${capivaraSVG(l.level, { size: 34 })}</span>${esc(p.fullName || "Sem nome")}<small>Nível ${l.level} · ${esc(l.name)}</small></span><span class="ck-mini"><i style="width:${levelProgress(p.xp).percent}%"></i></span><b>${p.xp} XP</b></summary><div class="ck-xp-detail"><p class="muted">Carregando…</p></div></details>`; }).join("") || '<p class="muted">Nenhum colaborador ativo.</p>'}
+    </div>`;
+  } catch (e) { console.error(e); body.innerHTML = missingRulesMessage(e); }
+}
+async function loadXpDetail(box) {
+  const id = box.dataset.ckXpEmp;
+  const out = box.querySelector(".ck-xp-detail");
+  try {
+    const snap = await getDocs(query(collection(db, EVENTS), where("employeeId", "==", id)));
+    const list = snap.docs.map((d) => d.data()).sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
+    out.innerHTML = (list.slice(0, 30).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste: " + e.reason : e.reason)}</span><small>${e.points > 0 ? "+" : ""}${e.points} XP · ${esc(dateTimeLabel(e.createdAt))}</small></div>`).join("") || '<p class="muted">Sem XP ainda.</p>')
+      + `<form class="ck-reason ck-adjust" data-ck-adjust="${esc(id)}"><input name="points" type="number" min="-${XP_ADJUST_MAX}" max="${XP_ADJUST_MAX}" required placeholder="+/- XP" aria-label="Pontos"><input name="reason" maxlength="200" required minlength="5" placeholder="Justificativa da correção"><button class="btn btn-dark" type="submit">Corrigir XP</button></form>`;
+  } catch (e) { console.error(e); out.innerHTML = missingRulesMessage(e); }
+}
+// Correção com justificativa: evento novo + saldo somado na mesma transação (regras conferem).
+async function adjustXp(employeeId, points, reason) {
+  const ev = adjustmentEvent({ employeeId, points, reason, actorUid: auth.currentUser?.uid, nonce: Date.now().toString(36) });
+  if (!ev) throw Object.assign(new Error("inválido"), { code: "invalid" });
+  await runTransaction(db, async (tx) => {
+    const profRef = doc(db, PROFILES, employeeId);
+    const prof = await tx.get(profRef);
+    const prev = prof.exists() ? Number(prof.data().totalXp) || 0 : 0;
+    const total = prev + ev.data.points;
+    if (total < 0) throw Object.assign(new Error("negativo"), { code: "negative" });
+    tx.set(doc(db, EVENTS, ev.id), { ...ev.data, createdAt: serverTimestamp() });
+    tx.set(profRef, { employeeId, totalXp: total, lastEventId: ev.id, updatedAt: serverTimestamp() });
+  });
+}
+
+// --- Histórico ---
+async function renderHistory() {
+  const body = document.getElementById("ckAdminBody");
+  const people = activeEmployees();
+  body.innerHTML = `<div class="panel ck-admin-panel"><div class="eyebrow">ÚLTIMOS 14 DIAS</div><h2>Histórico</h2>
+    <div class="ck-form-row"><label>Ver<select id="ckHistMode"><option value="role">Por função</option>${people.map((p) => `<option value="${esc(p.id)}">${esc(p.fullName || "Sem nome")}</option>`).join("")}</select></label></div>
+    <div id="ckHistOut"><p class="muted">Carregando…</p></div></div>`;
+  loadAdminHistory("role");
+}
+async function loadAdminHistory(mode) {
+  const out = document.getElementById("ckHistOut");
+  if (!out) return;
+  const days = lastDays(workDayKeyAt(new Date()), 14);
+  try {
+    if (mode === "role") {
+      const snap = await getDocs(query(collection(db, ITEMS), where("workDay", "in", days)));
+      const rows = historyByRole(snap.docs.map((d) => d.data()));
+      out.innerHTML = rows.length ? rows.map((r) => `<div class="ck-hist-row"><span>${esc(r.role === ALL_ROLES ? "Todos" : roleLabel(r.role))}</span><div class="ck-mini"><i style="width:${r.progress.percent}%"></i></div><b>${r.progress.percent}%</b></div><small class="ck-hist-pend">${r.progress.done} de ${r.progress.total} tarefas feitas</small>`).join("") : '<p class="muted">Sem tarefas nesses dias.</p>';
+    } else {
+      const snap = await getDocs(query(collection(db, ITEMS), where("employeeId", "==", mode), where("workDay", "in", days)));
+      const hist = historyByDay(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      out.innerHTML = hist.length ? hist.map((h) => `<details class="ck-row"><summary><span class="ck-row-name">${esc(dayLabel(h.day))}</span><span class="ck-mini"><i style="width:${h.progress.percent}%"></i></span><b>${h.progress.done}/${h.progress.total}</b></summary>${h.items.sort((a, b) => (a.order || 0) - (b.order || 0)).map((it) => `<div class="ck-line"><span>${it.status === "done" ? "✅" : it.status === "cancelled" ? "✖" : "⬜"} ${esc(it.title)}</span><small>${it.status === "done" ? "feita " + esc(dateTimeLabel(it.doneAt)) + (it.xpAwarded ? " · +" + it.xpAwarded + " XP" : "") : it.status === "cancelled" ? "cancelada" : "pendente"}</small></div>`).join("")}</details>`).join("") : '<p class="muted">Sem tarefas nesses dias.</p>';
+    }
+  } catch (e) { console.error(e); out.innerHTML = missingRulesMessage(e); }
+}
+
+// --- Academia Città (fase 2): só a estrutura, sem cadastro ainda ---
+function renderAcademyAdmin() {
+  const body = document.getElementById("ckAdminBody");
+  body.innerHTML = `<div class="panel ck-admin-panel"><div class="eyebrow">FASE 2</div><h2>Academia Città</h2>
+    <p class="muted">Aqui o RH vai cadastrar vídeos, materiais e questionários por função (ex.: "Como tirar o chopp perfeito"). O XP do treinamento entra uma vez só, depois que a pessoa responder as perguntas. Ainda não está ativo.</p>
+    <div class="ck-empty-admin"><p>🎓 Em breve: cadastro de conteúdos.</p></div></div>`;
+}
+
+// --- Eventos do painel ---
+async function onAdminClick(event) {
+  const t = event.target;
+  const run = async (fn, after = renderTemplates) => { try { await fn(); await after(); } catch (e) { console.error(e); alert(failMessage(e)); } };
+  if (t.closest("[data-ck-new]")) return openTemplateForm();
+  if (t.closest("[data-ck-form-cancel]")) { const f = document.getElementById("ckTplForm"); if (f) f.hidden = true; adm.editingId = null; return; }
+  const seed = t.closest("[data-ck-seed]"); if (seed) return seedTemplates(seed);
+  const edit = t.closest("[data-ck-edit]"); if (edit) return openTemplateForm(adm.templates.find((x) => x.id === edit.dataset.ckEdit));
+  const dup = t.closest("[data-ck-dup]"); if (dup) return openTemplateForm(adm.templates.find((x) => x.id === dup.dataset.ckDup), { duplicate: true });
+  const tog = t.closest("[data-ck-toggle]"); if (tog) { const tp = adm.templates.find((x) => x.id === tog.dataset.ckToggle); return run(() => patchTemplate(tp.id, { active: !tp.active }, tp.active ? "deactivate" : "reactivate")); }
+  const up = t.closest("[data-ck-up]"); if (up) return run(() => moveTemplate(up.dataset.ckUp, -1));
+  const down = t.closest("[data-ck-down]"); if (down) return run(() => moveTemplate(down.dataset.ckDown, 1));
+  const rem = t.closest("[data-ck-remove]"); if (rem) return run(() => removeTemplate(rem.dataset.ckRemove));
+  const una = t.closest("[data-ck-unarchive]"); if (una) return run(() => patchTemplate(una.dataset.ckUnarchive, { archived: false }, "unarchive"));
+  const reo = t.closest("[data-ck-reopen]"); if (reo) return run(() => correctItem(reo.dataset.ckReopen, "reopen"), renderToday);
+  const und = t.closest("[data-ck-undone]"); if (und) return run(() => correctItem(und.dataset.ckUndone, "undone"), renderToday);
+  const miss = t.closest("[data-ck-miss]"); if (miss) { miss.disabled = true; return run(() => setMissingStatus(miss.dataset.ckMiss, miss.dataset.status), async () => { refreshMissingCount(); await renderMissing(); }); }
+  const xpSum = t.closest(".ck-xp-row > summary");
+  if (xpSum) { const box = xpSum.parentElement; setTimeout(() => { if (box.open) loadXpDetail(box); }, 0); }
+}
+async function onAdminSubmit(event) {
+  event.preventDefault();
+  const form = event.target;
+  if (form.id === "ckTplForm") return saveTemplate(form);
+  if (form.dataset.ckAdjust) {
+    const points = Math.round(Number(form.elements.points.value));
+    const reason = form.elements.reason.value.trim();
+    if (!points || reason.length < 5) { form.elements.reason.focus(); return; }
+    if (!confirm(`${points > 0 ? "Somar" : "Tirar"} ${Math.abs(points)} XP de ${empName(form.dataset.ckAdjust)}?\nMotivo: ${reason}`)) return;
+    form.querySelector("button").disabled = true;
+    try { await adjustXp(form.dataset.ckAdjust, points, reason); renderXpAdmin(); }
+    catch (e) { console.error(e); alert(e?.code === "negative" ? "O saldo não pode ficar negativo." : failMessage(e)); form.querySelector("button").disabled = false; }
+  }
+}
+async function onAdminChange(event) {
+  const t = event.target;
+  if (t.id === "ckDay") { adm.day = t.value || workDayKeyAt(new Date()); return renderToday(); }
+  if (t.id === "ckRoleFilter") { adm.roleFilter = t.value; return renderToday(); }
+  if (t.id === "ckMissingFilter") { adm.missingFilter = t.value; return renderMissing(); }
+  if (t.id === "ckHistMode") return loadAdminHistory(t.value);
+}
