@@ -357,6 +357,7 @@ body{background:var(--paper);color:var(--ink)}
 .reservation-row:last-child{border-bottom:0}
 .reservation-row-main{display:flex;justify-content:space-between;gap:12px;align-items:start}
 .reservation-row-main>div{display:grid;gap:5px;min-width:0}
+.reservation-people{flex:none;white-space:nowrap;font-size:15px;font-weight:800;color:var(--ink,#292b27)}
 .reservation-row-main small{font-size:12px;color:var(--muted,#77766e);overflow-wrap:anywhere}
 .reservation-row-controls{display:flex;gap:12px;align-items:end;justify-content:space-between;flex-wrap:wrap}
 .reservation-row-controls label{min-width:190px}
