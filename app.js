@@ -5,7 +5,7 @@ import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mj
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage } from "./whatsapp.mjs?v=20261211-mes1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate } from "./escala-mes.mjs?v=20261211-mes1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-taxa1";
-import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey } from "./gamification.mjs?v=20261211-gami1";
+import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt } from "./gamification.mjs?v=20261211-gami2";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -232,10 +232,9 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
 
       <section class="emp-view" data-emp-view="meta" hidden>
         <h2 class="emp-title">Meta do mês</h2>
-        <p class="gm-motto">Seu desempenho ajuda. O resultado é de todos.</p>
-        <div class="emp-card gm-goal employee-goal-panel" id="employeeGoalSummary"><p class="muted">Carregando…</p></div>
-        <div class="emp-card gm-bonus" id="employeeBonusCard" hidden></div>
+        <div class="emp-card gm-goal gm-reward employee-goal-panel" id="employeeGoalSummary"><p class="muted">Carregando…</p></div>
         <div class="emp-card gm-tip" id="employeeTip" hidden></div>
+        <div class="emp-card gm-bonus" id="employeeBonusCard" hidden></div>
         ${employeeHelp("Como funciona a meta",["A meta coletiva do mês mostra quanto a equipe já alcançou. Cada atendimento e cada cuidado contam.","O acompanhamento fica disponível após 6 meses da sua data de admissão, ou antes, se o RH liberar.","Quando a meta é batida, quem trabalhou no mês entra no bônus: um valor fixo mais um adicional por hora trabalhada. O RH confere os cálculos no fechamento do mês antes de aprovar o pagamento.","A dica do dia muda todo dia e combina com a sua função. As dicas não mudam valores, horas nem o bônus."])}
       </section>
 
@@ -1398,25 +1397,80 @@ async function renderEmployeeBonusCard(goal,percent,employeeId){
  box.hidden=false;
  box.innerHTML=`<h3 class="gm-card-title">🎁 Seu bônus está em construção</h3>${configured?`<p class="gm-lead">${escapeHtml(stage.note)}</p>${gmStepsMarkup(stage.id)}${participate}${estimate}`:""}${prevLine}`;
 }
+// Ilustração do presente (SVG inline, sem imagem externa). A tampa abre quando a meta chega a 100%.
+const GM_GIFT_SVG=`<svg class="gm-gift-svg" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+ <defs><linearGradient id="gmBox" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8e4b43"/><stop offset="1" stop-color="#5e2f2a"/></linearGradient>
+ <linearGradient id="gmLidG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a0574e"/><stop offset="1" stop-color="#713c36"/></linearGradient>
+ <linearGradient id="gmGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7dc8f"/><stop offset=".55" stop-color="#d4a94f"/><stop offset="1" stop-color="#a87b2c"/></linearGradient></defs>
+ <ellipse cx="60" cy="112" rx="34" ry="5" fill="#000" opacity=".08"/>
+ <rect x="22" y="56" width="76" height="52" rx="7" fill="url(#gmBox)"/>
+ <rect x="54" y="56" width="12" height="52" fill="url(#gmGold)"/>
+ <rect x="22" y="56" width="76" height="7" fill="#000" opacity=".12"/>
+ <g class="gm-lid"><rect x="16" y="40" width="88" height="20" rx="6" fill="url(#gmLidG)"/><rect x="54" y="40" width="12" height="20" fill="url(#gmGold)"/>
+ <path d="M60 40c-6-14-26-16-24-4 1 6 14 6 24 4z" fill="url(#gmGold)"/><path d="M60 40c6-14 26-16 24-4-1 6-14 6-24 4z" fill="url(#gmGold)"/><circle cx="60" cy="39" r="4.5" fill="#f7dc8f"/>
+ <rect x="20" y="43" width="80" height="3" rx="1.5" fill="#fff" opacity=".18"/></g>
+</svg>`;
+function gmReducedMotion(){try{return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;}catch(e){return false;}}
+function gmTierClass(percent){const p=Number(percent)||0;return p>=100?"done":p>=80?"close":p>=50?"mid":"start";}
+function gmAnimateCounter(el,target){
+ if(!el)return;
+ const final=gmPercentLabel(target);
+ if(gmReducedMotion()){el.textContent=final;return;}
+ const start=performance.now(),duration=1300;
+ const step=now=>{if(!document.body.contains(el))return;const t=(now-start)/duration;el.textContent=gmPercentLabel(counterValueAt(target,t));if(t<1)requestAnimationFrame(step);else el.textContent=final;};
+ requestAnimationFrame(step);
+}
+// Confete leve: ~36 peças com CSS (transform/opacity), removidas depois de 3,2 s. Não roda com "reduzir movimento".
+function gmConfetti(host){
+ if(!host||gmReducedMotion())return;
+ const layer=document.createElement("div");layer.className="gm-confetti";layer.setAttribute("aria-hidden","true");
+ const colors=["#d4a94f","#f7dc8f","#713c36","#b2945c","#ffffff","#a0574e"];
+ for(let i=0;i<36;i++){const c=document.createElement("i");const x=(Math.random()*2-1)*170,y=-(90+Math.random()*150),r=Math.round(Math.random()*720-360);c.style.cssText=`--x:${x.toFixed(0)}px;--y:${y.toFixed(0)}px;--r:${r}deg;--d:${(Math.random()*.35).toFixed(2)}s;background:${colors[i%colors.length]};${i%3===0?"border-radius:50%;":""}`;layer.append(c);}
+ host.append(layer);setTimeout(()=>layer.remove(),3200);
+}
+function gmOpenGift(card,{celebrate}){
+ const stage=card.querySelector(".gm-stage");if(!stage)return;
+ stage.classList.add("is-open");
+ if(celebrate){stage.classList.add("is-celebrating");gmConfetti(stage);setTimeout(()=>stage.classList.remove("is-celebrating"),2600);}
+}
+function gmParticles(){return '<span class="gm-particles" aria-hidden="true">'+["coin","spark","coin","spark","coin","spark","coin","spark"].map((k,i)=>`<i class="gm-p gm-p-${k} gm-p${i+1}">${k==="spark"?"✦":""}</i>`).join("")+'</span>';}
 async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
   const target=document.getElementById("employeeGoalSummary");if(!target)return;
+  const lockedStage=(icon,title,text)=>`<div class="gm-reward-head"><span class="gm-reward-kicker">🏆 Nossa meta</span></div><div class="gm-stage gm-tier-locked"><span class="gm-halo" aria-hidden="true"></span><div class="gm-gift">${GM_GIFT_SVG}</div></div><div class="emp-empty gm-reward-empty"><span>${icon}</span><b>${title}</b><p class="muted">${text}</p></div>`;
   if(!employeeGoalsEligible(profile)){
-    target.innerHTML='<h3 class="gm-card-title">Nossa meta</h3><div class="emp-empty"><span>🔒</span><b>Ainda não liberada</b><p class="muted">Libera após 6 meses de casa.</p></div>';
+    target.innerHTML=lockedStage("🔒","Ainda não liberada","Libera após 6 meses de casa.");
     return;
   }
   const month=currentMonthKey();
   try{
     const snap=await getDoc(doc(db,"goal_public",month));
-    if(!snap.exists()){target.innerHTML='<h3 class="gm-card-title">Nossa meta</h3><div class="emp-empty"><span>🎯</span><b>Em preparação</b><p class="muted">O progresso aparece aqui quando o RH cadastrar a meta do mês.</p></div>';return;}
+    if(!snap.exists()){target.innerHTML=lockedStage("🎯","Em preparação","O progresso aparece aqui quando o RH cadastrar a meta do mês.");return;}
     const goal=snap.data();
     const percent=Number(goal.percent)||0;
     const bar=Math.min(100,Math.max(0,Number(goal.bar)||percent));
-    const msg=goalMessage(percent);
-    target.innerHTML=`<div class="gm-goal-head"><h3 class="gm-card-title">Nossa meta</h3><span class="gm-chip gm-chip-${msg.tone}">${escapeHtml(msg.status)}</span></div>
-      <p class="gm-percent">${gmPercentLabel(percent)}</p>
-      <div class="gm-track" role="progressbar" aria-label="Progresso da meta coletiva" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(bar)}"><span data-gm-bar="${bar}" style="width:0%"></span></div>
+    const msg=goalMessage(percent),tier=gmTierClass(percent),done=percent>=100;
+    const key=celebrationKey(employeeId,month);
+    let celebrated=false;try{celebrated=localStorage.getItem(key)==="1";}catch(e){}
+    target.innerHTML=`<div class="gm-reward-head"><span class="gm-reward-kicker">${done?"🎉 Conquista do mês":"🏆 Sua conquista está próxima!"}</span><span class="gm-chip gm-chip-${msg.tone}">${escapeHtml(msg.status)}</span></div>
+      <${done?'button type="button"':'div role="img"'} class="gm-stage gm-tier-${tier}" id="employeeGift" aria-label="${done?"Presente aberto: meta alcançada. Toque para comemorar de novo":"Presente da meta coletiva, ainda fechado"}">
+        <span class="gm-rays" aria-hidden="true"></span><span class="gm-halo" aria-hidden="true"></span>${gmParticles()}
+        <span class="gm-gift">${GM_GIFT_SVG}</span>
+      </${done?"button":"div"}>
+      <p class="gm-percent" aria-hidden="true"><span id="employeeGoalCounter">0%</span></p>
+      <p class="gm-sr">Meta coletiva em ${gmPercentLabel(percent)}</p>
+      <div class="gm-track gm-track-${tier}" role="progressbar" aria-label="Progresso da meta coletiva" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(bar)}"><span class="gm-fill" data-gm-bar="${bar}" style="width:0%"><i class="gm-shine" aria-hidden="true"></i></span></div>
       <p class="gm-message gm-${msg.tone}">${escapeHtml(msg.text)}</p>`;
+    gmAnimateCounter(document.getElementById("employeeGoalCounter"),percent);
     requestAnimationFrame(()=>requestAnimationFrame(()=>{const fill=target.querySelector("[data-gm-bar]");if(fill)fill.style.width=fill.dataset.gmBar+"%";}));
+    if(done){
+      // A comemoração (abrir o presente + confete) acontece uma vez por conquista; depois o presente já aparece aberto.
+      const first=shouldCelebrate(percent,celebrated);
+      const open=()=>{if(!document.body.contains(target))return;gmOpenGift(target,{celebrate:first});if(first){try{localStorage.setItem(key,"1");}catch(e){}}};
+      const tab=document.querySelector('[data-emp-view="meta"]');
+      if(first&&tab&&tab.hidden){const obs=new MutationObserver(()=>{if(!tab.hidden){obs.disconnect();setTimeout(open,700);}});obs.observe(tab,{attributes:true,attributeFilter:["hidden"]});}
+      else setTimeout(open,first?700:0);
+      document.getElementById("employeeGift")?.addEventListener("click",()=>{const st=target.querySelector(".gm-stage");if(!st)return;st.classList.remove("is-celebrating");void st.offsetWidth;st.classList.add("is-celebrating");gmConfetti(st);setTimeout(()=>st.classList.remove("is-celebrating"),2600);});
+    }
     renderEmployeeBonusCard(goal,percent,employeeId);
   }catch(error){
     console.error("RH Città - erro ao consultar meta para equipe:",error);
@@ -1424,17 +1478,24 @@ async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
   }
 }
 let employeeTipState=null;
-function renderEmployeeTip(){
+function employeeTipMarkup(tip){
+ return `<div class="gm-tip-body"><span class="gm-tip-icon" aria-hidden="true">${escapeHtml(tip.emoji||"💡")}</span><div class="gm-tip-main"><div class="gm-tip-head"><span class="gm-today">✨ Dica de hoje</span>${tip.category?`<small>${escapeHtml(categoryLabel(tip.category))}</small>`:""}</div>
+  <h3 class="gm-tip-title">${escapeHtml(tip.title)}</h3>
+  ${tip.description?`<p class="gm-tip-text">${escapeHtml(tip.description)}</p>`:""}</div></div>`;
+}
+function renderEmployeeTip(animate=false){
  const box=document.getElementById("employeeTip");if(!box||!employeeTipState)return;
  const {tips,employeeId,offset}=employeeTipState;
  const tip=pickTip(tips,{dateKey:workDayKeyAt(),seed:employeeId,offset});
  if(!tip){box.hidden=true;return;}
- box.hidden=false;
- box.innerHTML=`<div class="gm-tip-head"><span class="gm-eyebrow">💡 DICA DO DIA</span>${tip.category?`<small>${escapeHtml(categoryLabel(tip.category))}</small>`:""}</div>
-  <h3 class="gm-tip-title">${tip.emoji?`<span aria-hidden="true">${escapeHtml(tip.emoji)}</span> `:""}${escapeHtml(tip.title)}</h3>
-  ${tip.description?`<p class="gm-tip-text">${escapeHtml(tip.description)}</p>`:""}
-  ${tips.length>1?'<button type="button" class="gm-next" id="employeeNextTip">Outra dica ›</button>':""}`;
- document.getElementById("employeeNextTip")?.addEventListener("click",()=>{employeeTipState.offset+=1;renderEmployeeTip();});
+ const swap=()=>{
+  box.innerHTML=`<div class="gm-tip-slide${animate?" is-in":""}" aria-live="polite">${employeeTipMarkup(tip)}</div>${tips.length>1?'<button type="button" class="gm-next" id="employeeNextTip">Outra dica ›</button>':""}`;
+  document.getElementById("employeeNextTip")?.addEventListener("click",()=>{employeeTipState.offset+=1;renderEmployeeTip(true);});
+ };
+ const wasHidden=box.hidden;box.hidden=false;
+ if(wasHidden){box.classList.add("gm-enter");setTimeout(()=>box.classList.remove("gm-enter"),900);}
+ const current=box.querySelector(".gm-tip-slide");
+ if(animate&&current&&!gmReducedMotion()){current.classList.add("is-out");setTimeout(swap,220);}else swap();
 }
 async function loadEmployeeTip(profile,employeeId){
  const box=document.getElementById("employeeTip");if(!box)return;
