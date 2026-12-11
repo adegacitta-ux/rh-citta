@@ -975,3 +975,26 @@ button.gm-stage{cursor:pointer}
 @keyframes gmCellIn{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
 @keyframes gmTwinkleStar{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.25) rotate(15deg)}}
 @media(prefers-reduced-motion:reduce){.gm-recado,.gm-cal-cell,.gm-cal-cell i,.gm-cal-banner,.gm-medal-icon{animation:none!important}}
+
+/* RH Città - Nossa Conquista, fase 3: Minha participação */
+.emp-app .gm-mine{border-color:#ece6da}
+.gm-mine-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.gm-mine-stats>div{padding:10px 4px;border-radius:12px;background:#f9f6ef}
+.gm-mine-stats b{display:block;font:800 20px "DM Sans",Arial,sans-serif;color:#713c36;font-variant-numeric:tabular-nums}
+.gm-mine-stats small{font-size:11px;color:#8d8c83}
+.gm-badges{display:grid;gap:8px;margin-top:12px}
+.gm-badge{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;background:#f7f5f0;text-align:left}
+.gm-badge>span{flex:0 0 34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:17px;background:#ece9e2;filter:grayscale(1);opacity:.7}
+.gm-badge b{display:block;font-size:13px;color:#8d8c83}.gm-badge small{font-size:11px;color:#a3a097}
+.gm-badge.is-on{background:linear-gradient(90deg,#fffaf0,#fbefd2);box-shadow:inset 0 0 0 1px #ecd9ad}
+.gm-badge.is-on>span{filter:none;opacity:1;background:radial-gradient(circle at 35% 30%,#fff3c4,#e3b858 65%,#b8862f);animation:gmMsPop .8s cubic-bezier(.3,1.6,.5,1) .4s both}
+.gm-badge.is-on b{color:#713c36}.gm-badge.is-on small{color:#8a7b5c;font-weight:600}
+@media(prefers-reduced-motion:reduce){.gm-badge>span{animation:none!important}}
+
+/* Meta coletiva x Meta individual */
+.gm-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:0 0 14px;border-radius:14px;background:#f1ece3;position:sticky;top:6px;z-index:5}
+.gm-switch button{min-height:44px;border:0;border-radius:11px;background:transparent;color:#77776f;font:700 14px "DM Sans",Arial,sans-serif;cursor:pointer;transition:background .2s,color .2s,box-shadow .2s}
+.gm-switch button.is-active{background:#fff;color:#713c36;box-shadow:0 2px 8px -3px #0003,inset 0 0 0 1px #ecd9ad}
+.gm-pane{animation:gmCardIn .35s ease both}
+.gm-pane[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.gm-pane{animation:none}}
