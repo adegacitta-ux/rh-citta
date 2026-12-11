@@ -1,0 +1,101 @@
+# Meu Checklist + XP + capivara: Fase 1 (MVP)
+
+> "Aqui, ninguém precisa saber tudo. Mas todo mundo pode aprender alguma coisa nova e evoluir."
+
+Visão completa e limites: `docs/GAMIFICACAO-CHECKLIST-ACADEMIA.md`. Regras permanentes: `CLAUDE.md`.
+
+## O que entra nesta fase
+
+- **Meu Checklist** (aba nova do colaborador): tarefas do turno conforme a função da pessoa, com toque para marcar, progresso e "+N XP".
+- **Itens faltantes da cozinha**: anotados dentro da tarefa "Registrar itens faltantes". O RH marca "Ciente" ou "Providenciado". Não é controle de estoque.
+- **XP ativo** e visível para o colaborador, creditado uma única vez por tarefa.
+- **Capivara evolutiva** em 4 níveis, com comemoração única "Sua capivara evoluiu!".
+- **Meu Desenvolvimento** (no botão Mais): capivara, nível, barra, medalhas e histórico de XP.
+- **Academia Città** (no botão Mais): só a estrutura ("Em breve"). Conteúdos ficam para a Fase 2.
+- **Painel do RH › Checklists**: Hoje, Faltantes, Tarefas, XP e níveis, Histórico e Academia (em breve).
+
+Tarefas **diárias** e **contínuas** estão preparadas no código (`type`, `dailyItemId`, `enabledTypes`), mas desligadas: `ENABLED_TYPES = ["shift"]`.
+
+## Navegação do colaborador
+
+Barra de baixo com 5 botões: **Ponto · Checklist · Ganhos · Agenda · Mais**.
+O **Mais** abre: Meu Desenvolvimento, Academia Città, Meta e Mensagem (escolha do Ronan, 11/12).
+As três áreas (Checklist, Desenvolvimento e Academia) são telas separadas.
+
+## Coleções no Firestore
+
+| Coleção | Id | Quem escreve | Conteúdo |
+|---|---|---|---|
+| `checklist_templates` | livre (`inicial-01…12` nas iniciais) | RH | title, description, type, moment, roles[], order, xpPoints (0–50), collectsMissing, required, active, archived, history[] |
+| `checklist_items` | `t_{template}_{emp}_{s\|e}{turno}` | colaborador cria e conclui; RH corrige | cópia do modelo (snapshot) + workDay, turnSource, turnId, status, doneAt, doneBy, xpAwarded, corrections[] |
+| `gamificationEvents` | `{emp}_{eventType}_{sourceType}_{sourceId}` | colaborador (task_completed) / RH (task_adjustment) | employeeId, eventType, sourceType, sourceId, points, reason, createdAt, createdBy, validatedBy, idempotencyKey, status |
+| `gamificationProfiles` | `{emp}` | junto com cada evento | totalXp, lastEventId |
+| `gamificationLevelUps` | `{emp}_{nível}` | colaborador, uma vez | level, totalXp (marca que a comemoração já foi mostrada) |
+| `missing_items` | automático | cozinha cria; RH muda o status | name, workDay, turno, quem registrou, status (open/aware/provided), log[] |
+
+O XP é guardado no servidor. Trocar de celular ou reinstalar o app não perde nada.
+
+## Como as tarefas do turno são geradas
+
+1. Quando o colaborador abre o Checklist, o app procura o turno de agora:
+   - se o ponto está aberto, usa a escala daquela noite (ou o próprio ponto);
+   - senão, usa a escala de hoje cuja janela (início −3 h até fim +2 h) inclui agora, depois a próxima e depois a última;
+   - escalas canceladas ou recusadas são ignoradas.
+2. Pega os modelos ativos da função da pessoa (`employees.roles`, ou modelos marcados "todos").
+3. Cria cada tarefa com id fixo. Se já existe, nada muda, então não há duplicidade.
+4. A noite segue `workDayKeyAt` (antes das 6h conta como a noite anterior).
+
+Mudar ou desativar um modelo vale **só para as próximas tarefas**. As já criadas guardam texto e XP originais.
+
+## Cadastro de tarefas (RH)
+
+Painel › Checklists › Tarefas: criar, editar, escolher uma ou mais funções (ou todas), mudar o XP, reordenar (↑/↓), ativar/desativar, duplicar e arquivar.
+Modelo que já gerou tarefas é **arquivado**, nunca apagado. Na primeira abertura, as 12 tarefas iniciais (3 por função) são criadas uma única vez.
+
+## XP, níveis e capivara
+
+- Ao concluir, uma única transação muda a tarefa para feita, cria o evento com os pontos gravados na tarefa e soma o saldo. As regras conferem as três coisas juntas.
+- Concluir de novo não gera XP. Eventos não podem ser editados nem apagados.
+- Não há desconto automático. O RH corrige com justificativa (XP e níveis › pessoa › Corrigir XP), e a correção vira um novo evento.
+- **Correção de tarefa** (Hoje › pessoa):
+  - **Reabrir** volta a tarefa para pendente, com motivo. O XP já ganho fica, e refazer não soma de novo.
+  - **Não foi feita** cancela a tarefa e tira o XP com um evento de ajuste, tudo na mesma transação.
+  - Cada correção fica em `corrections[]` (quem, quando, motivo), e o colaborador vê o motivo.
+- Níveis: Filhote 0–99 · Aprendiz 100–249 · Parceiro 250–499 · Lenda do Boteco 500+.
+- A capivara é um desenho original em SVG, a mesma personagem em todos os níveis. Ela ganha broto, avental, cachecol com broche e coroa.
+- A comemoração aparece uma vez por nível (registro em `gamificationLevelUps`) e respeita "reduzir movimento".
+- XP não é dinheiro: não mexe em diárias, taxa, bônus, ponto nem elegibilidade. Um teste garante que o código do checklist não toca coleções financeiras.
+- Não há ranking: o colaborador lê só o próprio saldo, e o RH vê todos.
+
+## Segurança (firestore.rules)
+
+- O colaborador só lê e cria as próprias tarefas. A tarefa precisa copiar exatamente um modelo ativo da função dele, para uma escala ou ponto dele.
+- O horário de conclusão é o do servidor.
+- O RH não muda dono, modelo nem XP gravado numa tarefa. Toda correção exige motivo e um registro novo em `corrections`.
+- Ninguém apaga tarefas, eventos, saldos ou itens faltantes.
+- Essas coleções ficaram fora do catch-all do RH, com regra própria.
+
+## Testes executados (11/12/2026)
+
+- `node --test`: **104/104** ok.
+- Emulador do Firestore, `tests/checklist-rules.emulator.mjs`: **92/92** ok. Cobre modelos, geração, leitura, conclusão com XP, duplicidade, níveis, correções do RH (reabrir/não foi feita), faltantes e regressões.
+  ```
+  npm i -D firebase-tools @firebase/rules-unit-testing firebase --legacy-peer-deps
+  npx firebase emulators:exec --only firestore --project demo-rh-checklist "node tests/checklist-rules.emulator.mjs firestore.rules"
+  ```
+- Scripts antigos com as regras novas: gamificação 28/28, trava do ponto 22/22, Nossa Conquista 35/35, feriados 6/6.
+- Telas (Playwright com Firebase simulado): 360, 390 e 430 px, sem rolagem lateral (0 px). A comemoração não se repete ao recarregar. Os prints são evidência do PR e não fazem parte do código.
+
+## Limitações conhecidas
+
+- **Sem backend** (plano gratuito, sem Cloud Functions): a integridade do XP depende das regras. A pessoa ainda pode marcar sem fazer, e o RH corrige com "Não foi feita".
+- **Offline**: marcar tarefa precisa de internet (como o ponto). Uma fila offline fica para o futuro.
+- Tarefas diárias e contínuas, Academia, cursos, certificados, trilhas e ranking: fora desta fase.
+- O teste em celular foi feito com Firebase simulado. Falta o teste real com a equipe.
+
+## Publicar depois do merge (Ronan)
+
+1. Firebase Console › Firestore › **Regras**: colar o `firestore.rules` do repositório e publicar.
+2. **Índices**: nenhum novo.
+3. Abrir o app e apertar Ctrl+Shift+R (no celular, fechar e abrir).
+4. Na 1ª vez que o RH abrir Checklists, as 12 tarefas iniciais são criadas. Conferir as funções de cada pessoa em Equipe › Editar.
