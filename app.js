@@ -6,7 +6,7 @@ import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mj
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage } from "./whatsapp.mjs?v=20261211-mes1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate } from "./escala-mes.mjs?v=20261211-mes1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-taxa1";
-import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt } from "./gamification.mjs?v=20261211-gami2";
+import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage } from "./gamification.mjs?v=20261211-conq1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -1434,11 +1434,16 @@ function gmAnimateCounter(el,target){
  requestAnimationFrame(step);
 }
 // Confete leve: ~36 peças com CSS (transform/opacity), removidas depois de 3,2 s. Não roda com "reduzir movimento".
-function gmConfetti(host){
+function gmWhenMetaVisible(fn,delay=0){
+ const tab=document.querySelector('[data-emp-view="meta"]');
+ if(tab&&tab.hidden){const obs=new MutationObserver(()=>{if(!tab.hidden){obs.disconnect();setTimeout(fn,delay);}});obs.observe(tab,{attributes:true,attributeFilter:["hidden"]});}
+ else setTimeout(fn,delay);
+}
+function gmConfetti(host,count=36){
  if(!host||gmReducedMotion())return;
  const layer=document.createElement("div");layer.className="gm-confetti";layer.setAttribute("aria-hidden","true");
  const colors=["#d4a94f","#f7dc8f","#713c36","#b2945c","#ffffff","#a0574e"];
- for(let i=0;i<36;i++){const c=document.createElement("i");const x=(Math.random()*2-1)*170,y=-(90+Math.random()*150),r=Math.round(Math.random()*720-360);c.style.cssText=`--x:${x.toFixed(0)}px;--y:${y.toFixed(0)}px;--r:${r}deg;--d:${(Math.random()*.35).toFixed(2)}s;background:${colors[i%colors.length]};${i%3===0?"border-radius:50%;":""}`;layer.append(c);}
+ for(let i=0;i<count;i++){const c=document.createElement("i");const x=(Math.random()*2-1)*170,y=-(90+Math.random()*150),r=Math.round(Math.random()*720-360);c.style.cssText=`--x:${x.toFixed(0)}px;--y:${y.toFixed(0)}px;--r:${r}deg;--d:${(Math.random()*.35).toFixed(2)}s;background:${colors[i%colors.length]};${i%3===0?"border-radius:50%;":""}`;layer.append(c);}
  host.append(layer);setTimeout(()=>layer.remove(),3200);
 }
 function gmOpenGift(card,{celebrate}){
@@ -1464,24 +1469,43 @@ async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
     const msg=goalMessage(percent),tier=gmTierClass(percent),done=percent>=100;
     const key=celebrationKey(employeeId,month);
     let celebrated=false;try{celebrated=localStorage.getItem(key)==="1";}catch(e){}
-    target.innerHTML=`<div class="gm-reward-head"><span class="gm-reward-kicker">${done?"🎉 Conquista do mês":"🏆 Sua conquista está próxima!"}</span><span class="gm-chip gm-chip-${msg.tone}">${escapeHtml(msg.status)}</span></div>
+    const ms=milestoneState(percent),coins=coinsFor(percent),scale=giftScale(percent);
+    const msKey=milestonesKey(employeeId,month);let seen=[];try{seen=JSON.parse(localStorage.getItem(msKey)||"[]");}catch(e){}
+    const fresh=newMilestones(percent,seen);
+    target.innerHTML=`<div class="gm-reward-head"><span class="gm-mission-eyebrow">MISSÃO COLETIVA</span><span class="gm-chip gm-chip-${msg.tone}">${escapeHtml(msg.status)}</span></div>
+      <h3 class="gm-mission-title">${escapeHtml(missionHeadline(percent))}</h3>
+      <p class="gm-mission-sub">Cada atendimento, cada detalhe e cada pessoa fazem a diferença.</p>
       <${done?'button type="button"':'div role="img"'} class="gm-stage gm-tier-${tier}" id="employeeGift" aria-label="${done?"Presente aberto: meta alcançada. Toque para comemorar de novo":"Presente da meta coletiva, ainda fechado"}">
         <span class="gm-rays" aria-hidden="true"></span><span class="gm-halo" aria-hidden="true"></span>${gmParticles()}
-        <span class="gm-gift">${GM_GIFT_SVG}</span>
+        <span class="gm-gift" style="width:${Math.round(112*scale)}px">${GM_GIFT_SVG}</span>
+        <span class="gm-coins" aria-hidden="true">${Array.from({length:coins},(_,i)=>`<i style="--i:${i}"></i>`).join("")}</span>
+        <span class="gm-toast" id="employeeMilestoneToast" role="status" hidden></span>
       </${done?"button":"div"}>
       <p class="gm-percent" aria-hidden="true"><span id="employeeGoalCounter">0%</span></p>
       <p class="gm-sr">Meta coletiva em ${gmPercentLabel(percent)}</p>
-      <div class="gm-track gm-track-${tier}" role="progressbar" aria-label="Progresso da meta coletiva" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(bar)}"><span class="gm-fill" data-gm-bar="${bar}" style="width:0%"><i class="gm-shine" aria-hidden="true"></i></span></div>
-      <p class="gm-message gm-${msg.tone}">${escapeHtml(msg.text)}</p>`;
+      <p class="gm-journey">Jornada da equipe · <b>${ms.next?"Próximo prêmio: "+ms.next.at+"%":"Todos os marcos desbloqueados!"}</b></p>
+      <div class="gm-milestones">
+        <div class="gm-track gm-track-${tier}" role="progressbar" aria-label="Progresso da meta coletiva" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(bar)}"><span class="gm-fill" data-gm-bar="${bar}" style="width:0%"><i class="gm-shine" aria-hidden="true"></i></span></div>
+        <ol class="gm-ms-list" aria-label="Marcos da jornada">${MILESTONES.map(m=>{const on=ms.reached.includes(m.at),nxt=ms.next?.at===m.at;return `<li class="gm-ms${on?" is-on":""}${nxt?" is-next":""}${fresh.includes(m.at)?" is-new":""}" style="--at:${m.at}" data-ms="${m.at}"><span class="gm-ms-dot" aria-hidden="true">${on?m.icon:""}</span><b>${m.at}%</b><small>${escapeHtml(m.label)}</small><span class="gm-sr">${on?"alcançado":"a alcançar"}</span></li>`;}).join("")}</ol>
+      </div>
+      <p class="gm-message gm-${msg.tone}">${escapeHtml(nextMilestoneMessage(percent))}</p>`;
     gmAnimateCounter(document.getElementById("employeeGoalCounter"),percent);
     requestAnimationFrame(()=>requestAnimationFrame(()=>{const fill=target.querySelector("[data-gm-bar]");if(fill)fill.style.width=fill.dataset.gmBar+"%";}));
+    // Surpresa dos marcos: cada marco acende com animação uma vez por mês; depois aparece aceso sem animar.
+    if(fresh.length&&!done){
+      gmWhenMetaVisible(()=>{
+        const top=MILESTONES.find(m=>m.at===Math.max(...fresh));
+        const toast=document.getElementById("employeeMilestoneToast");
+        target.querySelectorAll(".gm-ms.is-new").forEach(li=>li.classList.add("is-popping"));
+        if(toast&&top){toast.textContent=`🎉 Marco de ${top.at}% desbloqueado: ${top.label}!`;toast.hidden=false;gmConfetti(target.querySelector(".gm-stage"),14);setTimeout(()=>{toast.hidden=true;},3800);}
+        try{localStorage.setItem(msKey,JSON.stringify(ms.reached));}catch(e){}
+      },1500);
+    }else if(fresh.length){try{localStorage.setItem(msKey,JSON.stringify(ms.reached));}catch(e){}}
     if(done){
       // A comemoração (abrir o presente + confete) acontece uma vez por conquista; depois o presente já aparece aberto.
       const first=shouldCelebrate(percent,celebrated);
-      const open=()=>{if(!document.body.contains(target))return;gmOpenGift(target,{celebrate:first});if(first){try{localStorage.setItem(key,"1");}catch(e){}}};
-      const tab=document.querySelector('[data-emp-view="meta"]');
-      if(first&&tab&&tab.hidden){const obs=new MutationObserver(()=>{if(!tab.hidden){obs.disconnect();setTimeout(open,700);}});obs.observe(tab,{attributes:true,attributeFilter:["hidden"]});}
-      else setTimeout(open,first?700:0);
+      const open=()=>{if(!document.body.contains(target))return;target.querySelectorAll(".gm-ms.is-new").forEach(li=>li.classList.add("is-popping"));gmOpenGift(target,{celebrate:first});if(first){try{localStorage.setItem(key,"1");}catch(e){}}};
+      if(first)gmWhenMetaVisible(open,700);else open();
       document.getElementById("employeeGift")?.addEventListener("click",()=>{const st=target.querySelector(".gm-stage");if(!st)return;st.classList.remove("is-celebrating");void st.offsetWidth;st.classList.add("is-celebrating");gmConfetti(st);setTimeout(()=>st.classList.remove("is-celebrating"),2600);});
     }
     renderEmployeeBonusCard(goal,percent,employeeId);

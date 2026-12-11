@@ -181,3 +181,51 @@ export function counterValueAt(target, progress) {
   const value = (Number(target) || 0) * eased;
   return t >= 1 ? Number(target) || 0 : Math.round(value * 10) / 10;
 }
+
+// --- Nossa Conquista, fase visual: marcos da jornada coletiva ---
+export const MILESTONES = [
+  { at: 25, label: "Primeiro passo", icon: "👣" },
+  { at: 50, label: "Equipe forte", icon: "💪" },
+  { at: 75, label: "Reta final", icon: "🔥" },
+  { at: 100, label: "Presente", icon: "🎁" },
+];
+export function milestoneState(percent) {
+  const p = Number(percent) || 0;
+  const reached = MILESTONES.filter((m) => p >= m.at).map((m) => m.at);
+  const next = MILESTONES.find((m) => p < m.at) || null;
+  return { reached, next };
+}
+// Marcos alcançados que a pessoa ainda não viu acender neste mês (para a surpresa aparecer uma vez só).
+export function newMilestones(percent, seen) {
+  const seenSet = new Set((Array.isArray(seen) ? seen : []).map(Number));
+  return milestoneState(percent).reached.filter((at) => !seenSet.has(at));
+}
+export function milestonesKey(employeeId, monthKey) {
+  return "rhCittaMilestones:" + String(employeeId || "") + ":" + String(monthKey || "");
+}
+// Título da missão coletiva por faixa.
+export function missionHeadline(percent) {
+  const p = Number(percent) || 0;
+  if (p >= 100) return "Conquista desbloqueada! 🏆";
+  if (p >= 75) return "Estamos quase lá! 🔥";
+  if (p >= 50) return "Equipe forte! 💪";
+  if (p >= 25) return "Primeiro passo dado! 👣";
+  return "A jornada começou! 🚀";
+}
+// Termômetro: moedas acumulando no baú (0 a 8) e o presente crescendo com o progresso.
+export function coinsFor(percent) {
+  return Math.max(0, Math.min(8, Math.floor((Number(percent) || 0) / 12.5)));
+}
+export function giftScale(percent) {
+  const p = Math.max(0, Math.min(100, Number(percent) || 0));
+  return Math.round((0.82 + 0.2 * (p / 100)) * 1000) / 1000;
+}
+// Frase abaixo dos marcos: quanto falta (em pontos percentuais reais) para o próximo marco.
+export function nextMilestoneMessage(percent) {
+  const p = Number(percent) || 0;
+  const { next } = milestoneState(p);
+  if (!next) return "CONQUISTA DESBLOQUEADA! Parabéns, equipe Città!";
+  const left = (Math.round((next.at - p) * 10) / 10).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  if (next.at === 100) return `O presente está esperando! Falta ${left}% para desbloquear nossa conquista.`;
+  return `Faltam ${left}% para o marco de ${next.at}%: ${next.label}.`;
+}
