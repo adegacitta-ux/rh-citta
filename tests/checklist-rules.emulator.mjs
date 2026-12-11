@@ -1,0 +1,181 @@
+// Teste das regras do Firestore do Meu Checklist + XP + capivara + itens faltantes.
+// Roda no emulador (fora do `node --test`):
+//   node tests/checklist-rules.emulator.mjs firestore.rules   (emulador do Firestore na porta 8080)
+// Veja docs/CHECKLIST-MVP.md → "Testes".
+import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, where, serverTimestamp, Timestamp, writeBatch, runTransaction } from "firebase/firestore";
+import { readFileSync } from "node:fs";
+
+const env = await initializeTestEnvironment({
+  projectId: "demo-rh-checklist",
+  firestore: { rules: readFileSync(process.argv[2], "utf8"), host: "127.0.0.1", port: 8080 },
+});
+const tpl = (extra = {}) => ({ title: "Repor vinhos", description: "", type: "shift", moment: "inicio", roles: ["bar"], order: 10, xpPoints: 10, collectsMissing: false, required: true, active: true, archived: false, ...extra });
+const TPLS = {
+  T1: tpl(),
+  T2: tpl({ title: "Repor cervejas", xpPoints: 0 }),
+  T3: tpl({ title: "Conferir fritadeira", roles: ["fritadeira"] }),
+  T4: tpl({ title: "Desativada", active: false }),
+  T5: tpl({ title: "Para todos", roles: ["todos"], xpPoints: 20 }),
+  T6: tpl({ title: "Diária futura", type: "daily", moment: "", roles: ["todos"] }),
+  T7: tpl({ title: "Arquivada", active: true, archived: true }),
+};
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, "admins/admin"), { active: true });
+  await setDoc(doc(db, "employees/emp1"), { uid: "emp1", status: "active", roles: ["bar", "garcom"], email: "a@x.com" });
+  await setDoc(doc(db, "employees/emp2"), { uid: "emp2", status: "active", roles: ["cozinha"], email: "b@x.com" });
+  await setDoc(doc(db, "employees/emp3"), { uid: "emp3", status: "inactive", roles: ["bar"], email: "c@x.com" });
+  for (const [id, t] of Object.entries(TPLS)) await setDoc(doc(db, "checklist_templates/" + id), t);
+  await setDoc(doc(db, "shifts/S1"), { uid: "emp1", date: "2026-12-11", start: "18:00", end: "02:00", status: "scheduled" });
+  await setDoc(doc(db, "shifts/S2"), { uid: "emp2", date: "2026-12-11", start: "18:00", end: "02:00", status: "scheduled" });
+  await setDoc(doc(db, "shifts/S3"), { uid: "emp1", date: "2026-12-12", start: "18:00", end: "02:00", status: "scheduled" });
+  await setDoc(doc(db, "time_entries/E1"), { employeeId: "emp1", exitAt: null });
+  await setDoc(doc(db, "time_entries/E2"), { employeeId: "emp2", exitAt: null });
+  await setDoc(doc(db, "checklist_items/t_T1_emp2_sS2"), { templateId: "T1", employeeId: "emp2", type: "shift", status: "pending", title: "x", workDay: "2026-12-11", xpPoints: 10 });
+  await setDoc(doc(db, "missing_items/M2"), { employeeId: "emp2", name: "Queijo", status: "open", workDay: "2026-12-11" });
+  await setDoc(doc(db, "service_nights/2026-12-10"), { collectedAmount: 900 });
+});
+const admin = env.authenticatedContext("admin").firestore();
+const emp = env.authenticatedContext("emp1", { email: "a@x.com", email_verified: true }).firestore();
+const emp2 = env.authenticatedContext("emp2", { email: "b@x.com", email_verified: true }).firestore();
+const inactive = env.authenticatedContext("emp3", { email: "c@x.com", email_verified: true }).firestore();
+const anon = env.unauthenticatedContext().firestore();
+
+const results = [];
+async function check(name, p) { try { await p; results.push(["OK ", name]); } catch (e) { results.push(["FAIL", name + " → " + e.message]); } }
+
+const gen = (templateId, extra = {}) => {
+  const t = TPLS[templateId];
+  return { templateId, employeeId: "emp1", type: t.type, title: t.title, description: t.description, moment: t.moment, roles: t.roles, order: t.order, xpPoints: t.xpPoints, collectsMissing: t.collectsMissing, required: t.required, workDay: "2026-12-11", turnSource: "shift", turnId: "S1", status: "pending", createdAt: serverTimestamp(), createdBy: "emp1", updatedAt: serverTimestamp(), ...extra };
+};
+const donePatch = (pts, extra = {}) => ({ status: "done", doneAt: serverTimestamp(), doneBy: "emp1", deviceDoneAt: Timestamp.now(), xpAwarded: pts, updatedAt: serverTimestamp(), ...extra });
+const evFor = (itemId, pts, extra = {}) => ({ employeeId: "emp1", eventType: "task_completed", sourceType: "checklist", sourceId: itemId, points: pts, reason: "Tarefa", createdAt: serverTimestamp(), createdBy: "emp1", validatedBy: null, idempotencyKey: "emp1_task_completed_checklist_" + itemId, status: "active", ...extra });
+// Conclusão como o app faz: transação com tarefa + evento + saldo.
+async function complete(db, itemId, { pts, prev = 0, evExtra = {}, profExtra = {}, itemExtra = {}, skipEvent = false, skipProfile = false } = {}) {
+  await runTransaction(db, async (tx) => {
+    const evId = "emp1_task_completed_checklist_" + itemId;
+    tx.update(doc(db, "checklist_items/" + itemId), donePatch(pts, itemExtra));
+    if (!skipEvent) tx.set(doc(db, "gamificationEvents/" + evId), evFor(itemId, pts, evExtra));
+    if (!skipProfile) tx.set(doc(db, "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: prev + pts, lastEventId: evId, updatedAt: serverTimestamp(), ...profExtra });
+  });
+}
+
+// 1. Modelos
+await check("colaborador lista modelos ativos", assertSucceeds(getDocs(query(collection(emp, "checklist_templates"), where("active", "==", true)))));
+await check("colaborador NÃO lista modelos sem filtrar ativos", assertFails(getDocs(collection(emp, "checklist_templates"))));
+await check("colaborador NÃO cria modelo", assertFails(setDoc(doc(emp, "checklist_templates/X"), tpl())));
+await check("colaborador NÃO edita modelo (nem o XP)", assertFails(updateDoc(doc(emp, "checklist_templates/T1"), { xpPoints: 50 })));
+await check("inativo NÃO lê modelos", assertFails(getDocs(query(collection(inactive, "checklist_templates"), where("active", "==", true)))));
+await check("sem login NÃO lê modelos", assertFails(getDocs(query(collection(anon, "checklist_templates"), where("active", "==", true)))));
+await check("admin cria modelo", assertSucceeds(setDoc(doc(admin, "checklist_templates/N1"), tpl())));
+await check("admin NÃO cria modelo com XP acima de 50", assertFails(setDoc(doc(admin, "checklist_templates/N2"), tpl({ xpPoints: 999 }))));
+await check("admin NÃO cria modelo sem ordem", assertFails(setDoc(doc(admin, "checklist_templates/N3"), tpl({ order: "a" }))));
+await check("admin edita, reordena e muda XP", assertSucceeds(updateDoc(doc(admin, "checklist_templates/N1"), { title: "Novo nome", order: 5, xpPoints: 15 })));
+await check("admin arquiva modelo", assertSucceeds(updateDoc(doc(admin, "checklist_templates/N1"), { active: false, archived: true })));
+
+// 2. Geração por turno
+await check("gera tarefa do próprio turno (escala)", assertSucceeds(setDoc(doc(emp, "checklist_items/t_T1_emp1_sS1"), gen("T1"))));
+await check("gerar de novo o mesmo id é negado (sem duplicar)", assertFails(setDoc(doc(emp, "checklist_items/t_T1_emp1_sS1"), gen("T1"))));
+await check("gera tarefa sem XP", assertSucceeds(setDoc(doc(emp, "checklist_items/t_T2_emp1_sS1"), gen("T2"))));
+await check("gera tarefa 'para todos'", assertSucceeds(setDoc(doc(emp, "checklist_items/t_T5_emp1_sS1"), gen("T5"))));
+await check("gera tarefa pelo turno do ponto", assertSucceeds(setDoc(doc(emp, "checklist_items/t_T1_emp1_eE1"), gen("T1", { turnSource: "entry", turnId: "E1" }))));
+await check("NÃO gera com id fora do padrão", assertFails(setDoc(doc(emp, "checklist_items/qualquer"), gen("T1"))));
+await check("NÃO gera para outro colaborador", assertFails(setDoc(doc(emp, "checklist_items/t_T1_emp2_sS2"), gen("T1", { employeeId: "emp2", turnId: "S2" }))));
+await check("NÃO gera com escala de outra pessoa", assertFails(setDoc(doc(emp, "checklist_items/t_T1_emp1_sS2"), gen("T1", { turnId: "S2" }))));
+await check("NÃO gera com ponto de outra pessoa", assertFails(setDoc(doc(emp, "checklist_items/t_T1_emp1_eE2"), gen("T1", { turnSource: "entry", turnId: "E2" }))));
+await check("NÃO gera com escala de outro dia", assertFails(setDoc(doc(emp, "checklist_items/t_T1_emp1_sS3"), gen("T1", { turnId: "S3" }))));
+await check("NÃO gera tarefa de outra função", assertFails(setDoc(doc(emp, "checklist_items/t_T3_emp1_sS1"), gen("T3"))));
+await check("NÃO gera de modelo desativado", assertFails(setDoc(doc(emp, "checklist_items/t_T4_emp1_sS1"), gen("T4"))));
+await check("NÃO gera de modelo arquivado", assertFails(setDoc(doc(emp, "checklist_items/t_T7_emp1_sS1"), gen("T7"))));
+await check("NÃO gera tarefa diária (fora do MVP)", assertFails(setDoc(doc(emp, "checklist_items/t_T6_emp1_sS1"), gen("T6"))));
+await check("NÃO gera com XP maior que o do modelo", assertFails(setDoc(doc(emp, "checklist_items/t_T5_emp1_eE1"), gen("T5", { turnSource: "entry", turnId: "E1", xpPoints: 50 }))));
+await check("NÃO gera com texto diferente do modelo", assertFails(setDoc(doc(emp, "checklist_items/t_T5_emp1_eE1"), gen("T5", { turnSource: "entry", turnId: "E1", title: "Outro" }))));
+await check("NÃO gera já concluída", assertFails(setDoc(doc(emp, "checklist_items/t_T5_emp1_eE1"), gen("T5", { turnSource: "entry", turnId: "E1", status: "done" }))));
+await check("inativo NÃO gera", assertFails(setDoc(doc(inactive, "checklist_items/t_T1_emp3_sS1"), gen("T1", { employeeId: "emp3", createdBy: "emp3" }))));
+
+// 3. Leitura
+await check("colaborador lê as próprias tarefas do turno", assertSucceeds(getDocs(query(collection(emp, "checklist_items"), where("employeeId", "==", "emp1"), where("workDay", "==", "2026-12-11")))));
+await check("colaborador lê o histórico (in)", assertSucceeds(getDocs(query(collection(emp, "checklist_items"), where("employeeId", "==", "emp1"), where("workDay", "in", ["2026-12-10", "2026-12-11"])))));
+await check("colaborador NÃO lê checklist de outra pessoa", assertFails(getDocs(query(collection(emp, "checklist_items"), where("employeeId", "==", "emp2")))));
+await check("colaborador NÃO lê tarefa de outra pessoa (documento)", assertFails(getDoc(doc(emp, "checklist_items/t_T1_emp2_sS2"))));
+
+// 4. Conclusão + XP
+await check("NÃO conclui tarefa com XP sem criar o evento", assertFails(complete(emp, "t_T1_emp1_sS1", { pts: 10, skipEvent: true, skipProfile: true })));
+await check("NÃO conclui dando XP a mais na tarefa", assertFails(complete(emp, "t_T1_emp1_sS1", { pts: 50 })));
+await check("NÃO cria evento com pontos maiores que os da tarefa", assertFails(complete(emp, "t_T1_emp1_sS1", { pts: 10, evExtra: { points: 50 }, profExtra: { totalXp: 50 } })));
+await check("NÃO soma saldo diferente do evento", assertFails(complete(emp, "t_T1_emp1_sS1", { pts: 10, profExtra: { totalXp: 999 } })));
+await check("NÃO conclui sem atualizar o saldo", assertFails(complete(emp, "t_T1_emp1_sS1", { pts: 10, skipProfile: true })));
+await check("conclui tarefa e ganha 10 XP (transação)", assertSucceeds(complete(emp, "t_T1_emp1_sS1", { pts: 10, prev: 0 })));
+await check("concluir de novo NÃO gera XP duplicado", assertFails(complete(emp, "t_T1_emp1_sS1", { pts: 10, prev: 10 })));
+await check("NÃO reabre tarefa concluída", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp1_sS1"), { status: "pending" })));
+await check("NÃO reescreve o evento de XP", assertFails(setDoc(doc(emp, "gamificationEvents/emp1_task_completed_checklist_t_T1_emp1_sS1"), evFor("t_T1_emp1_sS1", 10))));
+await check("NÃO cria evento solto para tarefa já feita", assertFails(setDoc(doc(emp, "gamificationEvents/emp1_task_completed_checklist_t_T1_emp1_eE1"), evFor("t_T1_emp1_eE1", 10))));
+await check("conclui tarefa sem XP (sem evento)", assertSucceeds(updateDoc(doc(emp, "checklist_items/t_T2_emp1_sS1"), donePatch(0))));
+await check("conclui segunda tarefa: saldo 10 + 20 = 30", assertSucceeds(complete(emp, "t_T5_emp1_sS1", { pts: 20, prev: 10 })));
+await check("NÃO usa horário falso na conclusão", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp1_eE1"), donePatch(10, { doneAt: Timestamp.fromDate(new Date("2026-12-01")) }))));
+await check("NÃO conclui tarefa de outro", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp2_sS2"), donePatch(10))));
+await check("NÃO apaga tarefa", assertFails(deleteDoc(doc(emp, "checklist_items/t_T2_emp1_sS1"))));
+await check("colaborador NÃO edita o saldo direto", assertFails(setDoc(doc(emp, "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: 9999, lastEventId: "x", updatedAt: serverTimestamp() })));
+await check("colaborador NÃO apaga evento", assertFails(deleteDoc(doc(emp, "gamificationEvents/emp1_task_completed_checklist_t_T1_emp1_sS1"))));
+await check("colaborador lê o próprio saldo", assertSucceeds(getDoc(doc(emp, "gamificationProfiles/emp1"))));
+await check("colaborador lê o próprio histórico de XP", assertSucceeds(getDocs(query(collection(emp, "gamificationEvents"), where("employeeId", "==", "emp1")))));
+await check("colaborador NÃO lê saldo de outra pessoa", assertFails(getDoc(doc(emp2, "gamificationProfiles/emp1"))));
+await check("colaborador NÃO lê XP de outra pessoa", assertFails(getDocs(query(collection(emp2, "gamificationEvents"), where("employeeId", "==", "emp1")))));
+await check("colaborador NÃO lista saldos (ranking)", assertFails(getDocs(collection(emp, "gamificationProfiles"))));
+
+// 5. Evolução da capivara (registro único)
+await check("NÃO registra nível 2 com 30 XP", assertFails(setDoc(doc(emp, "gamificationLevelUps/emp1_2"), { employeeId: "emp1", level: 2, totalXp: 30, createdAt: serverTimestamp() })));
+await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: 120, lastEventId: "seed", updatedAt: Timestamp.now() }); });
+await check("registra nível 2 com 120 XP", assertSucceeds(setDoc(doc(emp, "gamificationLevelUps/emp1_2"), { employeeId: "emp1", level: 2, totalXp: 120, createdAt: serverTimestamp() })));
+await check("NÃO registra o mesmo nível duas vezes", assertFails(setDoc(doc(emp, "gamificationLevelUps/emp1_2"), { employeeId: "emp1", level: 2, totalXp: 120, createdAt: serverTimestamp() })));
+await check("NÃO registra nível 3 sem XP", assertFails(setDoc(doc(emp, "gamificationLevelUps/emp1_3"), { employeeId: "emp1", level: 3, totalXp: 120, createdAt: serverTimestamp() })));
+await check("NÃO registra nível de outra pessoa", assertFails(setDoc(doc(emp2, "gamificationLevelUps/emp1_2b"), { employeeId: "emp1", level: 2, totalXp: 120, createdAt: serverTimestamp() })));
+
+// 6. Correção do RH (auditoria)
+const adj = (pts, reason, id = "emp1_task_adjustment_admin_n1") => ({ employeeId: "emp1", eventType: "task_adjustment", sourceType: "admin", sourceId: id.split("_").pop(), points: pts, reason, createdAt: serverTimestamp(), createdBy: "admin", validatedBy: "admin", idempotencyKey: id, status: "active" });
+const adminAdjust = (pts, reason, total, id) => { const b = writeBatch(admin); b.set(doc(admin, "gamificationEvents/" + id), adj(pts, reason, id)); b.set(doc(admin, "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: total, lastEventId: id, updatedAt: serverTimestamp() }); return b.commit(); };
+await check("RH NÃO corrige XP sem justificativa", assertFails(adminAdjust(-20, "", 100, "emp1_task_adjustment_admin_n0")));
+await check("RH corrige XP com justificativa (evento + saldo)", assertSucceeds(adminAdjust(-20, "Marcou sem fazer", 100, "emp1_task_adjustment_admin_n1")));
+await check("RH NÃO edita evento existente", assertFails(updateDoc(doc(admin, "gamificationEvents/emp1_task_adjustment_admin_n1"), { points: 5 })));
+await check("RH NÃO apaga evento", assertFails(deleteDoc(doc(admin, "gamificationEvents/emp1_task_adjustment_admin_n1"))));
+await check("RH NÃO grava saldo solto", assertFails(setDoc(doc(admin, "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: 5000, lastEventId: "emp1_task_adjustment_admin_n1", updatedAt: serverTimestamp() })));
+await check("RH lista saldos de todos", assertSucceeds(getDocs(collection(admin, "gamificationProfiles"))));
+await check("RH lista eventos de XP", assertSucceeds(getDocs(collection(admin, "gamificationEvents"))));
+await check("RH NÃO muda o XP gravado numa tarefa", assertFails(updateDoc(doc(admin, "checklist_items/t_T1_emp1_sS1"), { xpPoints: 50 })));
+const fix = (status, reason, n = 1) => ({ status, correctedBy: "admin", correctionReason: reason, corrections: Array.from({ length: n }, () => ({ action: status, reason, by: "admin", at: Timestamp.now() })), updatedAt: serverTimestamp() });
+await check("RH NÃO cancela sem motivo registrado", assertFails(updateDoc(doc(admin, "checklist_items/t_T1_emp2_sS2"), { status: "cancelled" })));
+await check("RH NÃO corrige sem guardar no histórico", assertFails(updateDoc(doc(admin, "checklist_items/t_T1_emp2_sS2"), { ...fix("cancelled", "Turno cancelado"), corrections: [] })));
+await check("RH cancela tarefa com motivo", assertSucceeds(updateDoc(doc(admin, "checklist_items/t_T1_emp2_sS2"), fix("cancelled", "Turno cancelado"))));
+await check("RH NÃO apaga o histórico de correções", assertFails(updateDoc(doc(admin, "checklist_items/t_T1_emp2_sS2"), fix("pending", "Voltar sem histórico", 1))));
+// Reabrir: volta para pendente, XP já ganho fica; refazer NÃO soma de novo.
+await check("RH reabre tarefa feita com motivo", assertSucceeds(updateDoc(doc(admin, "checklist_items/t_T5_emp1_sS1"), fix("pending", "Faltou repor o gelo"))));
+await check("refazer tarefa reaberta NÃO cria XP de novo", assertFails(complete(emp, "t_T5_emp1_sS1", { pts: 20, prev: 100 })));
+await check("refazer NÃO muda o XP gravado", assertFails(updateDoc(doc(emp, "checklist_items/t_T5_emp1_sS1"), donePatch(50))));
+await check("refaz tarefa reaberta (sem XP novo)", assertSucceeds(updateDoc(doc(emp, "checklist_items/t_T5_emp1_sS1"), donePatch(20))));
+await check("colaborador NÃO mexe no motivo do RH", assertFails(updateDoc(doc(emp, "checklist_items/t_T5_emp1_sS1"), { correctionReason: "ok" })));
+// "Não foi feita": cancela e tira o XP com ajuste auditável, tudo junto.
+await check("RH marca 'não foi feita' e tira o XP (transação)", assertSucceeds((async () => { const b = writeBatch(admin); b.update(doc(admin, "checklist_items/t_T1_emp1_sS1"), fix("cancelled", "Não repôs os vinhos")); b.set(doc(admin, "gamificationEvents/emp1_task_adjustment_admin_n2"), adj(-10, "Tarefa não feita: Repor vinhos", "emp1_task_adjustment_admin_n2")); b.set(doc(admin, "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: 90, lastEventId: "emp1_task_adjustment_admin_n2", updatedAt: serverTimestamp() }); await b.commit(); })()));
+await check("RH NÃO apaga histórico de tarefas", assertFails(deleteDoc(doc(admin, "checklist_items/t_T2_emp1_sS1"))));
+
+// 7. Itens faltantes
+const miss = (extra = {}) => ({ employeeId: "emp2", employeeName: "Bia", name: "Queijo muçarela", workDay: "2026-12-11", turnSource: "shift", turnId: "S2", itemId: "t_T1_emp2_sS2", status: "open", createdAt: serverTimestamp(), createdBy: "emp2", ...extra });
+await check("cozinha registra item faltante", assertSucceeds(setDoc(doc(emp2, "missing_items/M1"), miss())));
+await check("NÃO registra em nome de outra pessoa", assertFails(setDoc(doc(emp, "missing_items/M3"), miss({ createdBy: "emp1" }))));
+await check("NÃO registra já 'providenciado'", assertFails(setDoc(doc(emp2, "missing_items/M4"), miss({ status: "provided" }))));
+await check("NÃO registra nome vazio", assertFails(setDoc(doc(emp2, "missing_items/M5"), miss({ name: "" }))));
+await check("colaborador NÃO marca como providenciado", assertFails(updateDoc(doc(emp2, "missing_items/M1"), { status: "provided" })));
+await check("colaborador lê os próprios faltantes", assertSucceeds(getDocs(query(collection(emp2, "missing_items"), where("employeeId", "==", "emp2")))));
+await check("colaborador NÃO lê faltantes de outra pessoa", assertFails(getDocs(query(collection(emp, "missing_items"), where("employeeId", "==", "emp2")))));
+await check("RH marca 'Ciente'", assertSucceeds(updateDoc(doc(admin, "missing_items/M1"), { status: "aware", statusAt: serverTimestamp(), statusBy: "admin" })));
+await check("RH marca 'Providenciado'", assertSucceeds(updateDoc(doc(admin, "missing_items/M1"), { status: "provided", statusAt: serverTimestamp(), statusBy: "admin" })));
+await check("RH NÃO muda o nome registrado", assertFails(updateDoc(doc(admin, "missing_items/M1"), { name: "Outro" })));
+await check("ninguém apaga item faltante", assertFails(deleteDoc(doc(admin, "missing_items/M1"))));
+
+// 8. O que já existia continua igual
+await check("colaborador continua sem ler service_nights", assertFails(getDoc(doc(emp, "service_nights/2026-12-10"))));
+await check("RH continua lendo coleções gerais (catch-all)", assertSucceeds(getDocs(collection(admin, "service_nights"))));
+
+for (const [s, n] of results) console.log(s, n);
+console.log(results.filter((r) => r[0] === "OK ").length + "/" + results.length);
+await env.cleanup();
