@@ -525,6 +525,9 @@ body{background:var(--paper);color:var(--ink)}
 .pay-bonus.is-pending{background:#f7f6f2;border-color:var(--line)}
 .pay-bonus>summary{cursor:pointer;font-size:13px;font-weight:600;list-style:none}.pay-bonus>summary::-webkit-details-marker{display:none}
 .pay-bonus small{display:block;font-size:11px;color:var(--muted);margin-top:6px}
+.pay-bonus-body{margin-top:10px;display:grid;gap:8px}.pay-bonus-body .pay-days{margin:0}.pay-bonus-body p{margin:0;font-size:13px}
+.pay-bonus-month-pick{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600}.pay-bonus-month-pick select{min-height:40px;max-width:220px}
+.pay-bonus-body .pay-day-action .btn{min-height:40px;padding:8px 12px}
 /* Aviso do ponto do colaborador: grande e colorido para não passar despercebido. */
 .clock-feedback{margin:12px 0;padding:14px 16px;border-radius:8px;font-size:15px;font-weight:600;line-height:1.45;border:2px solid transparent}
 .clock-feedback[hidden]{display:none}

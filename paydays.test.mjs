@@ -68,6 +68,7 @@ test("bônus da meta: fixo + adicional por hora quando a meta é batida", () => 
       { employeeId: "a", minutes: 90 },
     ],
     payments: [{ employeeId: "a", status: "paid", amount: 53 }],
+    monthClosed: true,
   });
   assert.equal(result.reached, true);
   const g = result.rows.find((r) => r.employeeId === "g");

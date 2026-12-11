@@ -1,6 +1,6 @@
 import { auth, db } from "./firebase.js";
 import { renderReservationsPage } from "./reservations.js?v=20261210-nomes1";
-import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey } from "./payroll.mjs?v=20261211-feriado1";
+import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth } from "./payroll.mjs?v=20261211-bonusmes1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage } from "./whatsapp.mjs?v=20261211-mes1";
@@ -21,7 +21,7 @@ import {
   GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, Timestamp, query, where, orderBy, limit, runTransaction, onSnapshot
+  collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, arrayUnion, writeBatch, serverTimestamp, Timestamp, query, where, orderBy, limit, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const viewNames={dashboard:"Hoje",painel:"Dashboard",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",checklists:"Checklists",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
@@ -2696,7 +2696,7 @@ function legacyPayrollMarkup(){
 // Ao marcar como pago, o valor do dia fica gravado em daily_payments.
 function payScreenTemplate(){
  const panel=document.createElement("div");panel.className="panel pay-screen";
- panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período"><button class="btn btn-outline" type="button" data-pay-range="open">Em aberto</button><button class="btn btn-outline" type="button" data-pay-range="month">Este mês</button><button class="btn btn-outline" type="button" data-pay-range="last">Mês passado</button></div><details class="pay-more"><summary>Outro período e opções</summary><div class="pay-period"><label>De<input id="payFrom" type="date"></label><label>Até<input id="payTo" type="date"></label></div><label class="pay-show-paid"><input id="payShowPaid" type="checkbox"> Mostrar dias já pagos dentro de cada pessoa</label></details></div><div id="paySummary" class="pay-summary" aria-live="polite"></div><div id="payBonus"></div><p class="form-error" id="payMessage" role="status"></p><div id="payList" class="pay-list"><p class="muted">Carregando...</p></div>`;
+ panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período"><button class="btn btn-outline" type="button" data-pay-range="open">Em aberto</button><button class="btn btn-outline" type="button" data-pay-range="month">Este mês</button><button class="btn btn-outline" type="button" data-pay-range="last">Mês passado</button></div><details class="pay-more"><summary>Outro período e opções</summary><div class="pay-period"><label>De<input id="payFrom" type="date"></label><label>Até<input id="payTo" type="date"></label></div><label class="pay-show-paid"><input id="payShowPaid" type="checkbox"> Mostrar dias já pagos dentro de cada pessoa</label></details></div><div id="paySummary" class="pay-summary" aria-live="polite"></div><section id="payBonus" class="pay-bonus-month" aria-live="polite"></section><p class="form-error" id="payMessage" role="status"></p><div id="payList" class="pay-list"><p class="muted">Carregando...</p></div>`;
  return panel;
 }
 function setPayRange(kind){
@@ -2714,7 +2714,11 @@ function bindPayScreen(){
  ["payFrom","payTo"].forEach(id=>document.getElementById(id).addEventListener("change",()=>{document.querySelectorAll("[data-pay-range]").forEach(b=>b.classList.remove("is-active"));loadPayScreen();}));
  document.getElementById("payShowPaid").addEventListener("change",renderPayScreen);
  document.getElementById("payList").addEventListener("click",handlePayClick);
+ const bonusBox=document.getElementById("payBonus");
+ bonusBox.addEventListener("click",handleBonusClick);
+ bonusBox.addEventListener("change",e=>{if(e.target.id==="payBonusMonth")loadMonthBonus(e.target.value);});
  setPayRange("open");
+ loadMonthBonus();
 }
 async function loadPayScreen(){
  const list=document.getElementById("payList"),from=document.getElementById("payFrom")?.value,to=document.getElementById("payTo")?.value;
@@ -2730,7 +2734,6 @@ async function loadPayScreen(){
   ]);
   const shifts=clockSnap.docs.map(d=>d.data()).filter(e=>e.entryAt&&(e.employeeId||e.uid)).map(e=>({employeeId:e.employeeId||e.uid,name:e.employeeName,day:clockEntryDayKey(e.entryAt),minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null}));
   payScreenRows=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights:nightSnap.docs.map(d=>d.data()),employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()})),specialDay:await specialDayResolver()});
-  await loadGoalBonus(to.slice(0,7),from.slice(0,7)===to.slice(0,7)&&from.endsWith("-01")?clockSnap:null);
   renderPayScreen();
  }catch(error){console.error("Erro na tela de pagamento:",error);list.innerHTML='<p class="form-error">Não foi possível calcular os pagamentos. Verifique a conexão e tente novamente.</p>';}
 }
@@ -2751,68 +2754,119 @@ function payDayLine(day){
   :(day.payable?`<button class="text-button" type="button" data-pay-day="${escapeHtml(day.key)}">Pagar só este</button>`:"");
  return `<li class="pay-day ${day.paid?"is-paid":""}"><div class="pay-day-info"><b>${dateLabel(day.date)}</b><small>${parts.join(" + ")||hours+" h"}</small>${notes.map(n=>`<small class="pay-note">${escapeHtml(n)}</small>`).join("")}</div><div class="pay-day-action"><strong>${money(shown.totalAmount)}</strong>${action}</div></li>`;
 }
-function payBonusLine(p){
- const r=p.bonus;if(!r)return"";
- return `<li class="pay-day ${r.paid?"is-paid":""}"><div class="pay-day-info"><b>🎯 Bônus da meta</b><small>${goalBonusState.fixed?"fixo "+money(r.fixed):""}${goalBonusState.perHour?(goalBonusState.fixed?" + ":"")+money(goalBonusState.perHour)+" × "+r.hours.toLocaleString("pt-BR",{maximumFractionDigits:2})+" h no mês":""}</small></div><div class="pay-day-action"><strong>${money(r.paid?r.paidAmount:r.amount)}</strong>${r.paid?`<span class="pay-badge">Pago</span><button class="text-button pay-undo" type="button" data-unpay-bonus="${escapeHtml(r.employeeId)}">Desfazer</button>`:""}</div></li>`;
-}
 function payInitials(name){return String(name||"?").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("").toUpperCase();}
 function payCard(p,showPaid){
  const visible=p.days.filter(d=>showPaid||!d.paid);
  const parts=[];
  if(p.dueHourAmount>0)parts.push(`<span><small>Horas a pagar (${clockFormatMinutes(p.dueMinutes)})</small>${money(p.dueHourAmount)}</span>`);
  if(p.dueServiceAmount>0)parts.push(`<span><small>Taxa</small>${money(p.dueServiceAmount)}</span>`);
- if(p.bonusDue>0)parts.push(`<span><small>Bônus</small>${money(p.bonusDue)}</span>`);
  const meta=[p.dueDays?p.dueDays+(p.dueDays===1?" dia a pagar":" dias a pagar"):"",p.paidTotal?"já recebeu "+money(p.paidTotal):""].filter(Boolean).join(" • ");
  const worked=p.workedMinutes?`<p class="pay-worked"><span>Horas trabalhadas no período</span><b>${clockFormatMinutes(p.workedMinutes)}${p.workedHourAmount?" = "+money(p.workedHourAmount):""}</b></p>`:"";
  const noTax=p.days.filter(d=>d.payable&&d.serviceMissing);
  const warn=(p.problemDays?`<p class="pay-warn">⚠ ${p.problemDays===1?"1 dia com pendência fica de fora":p.problemDays+" dias com pendência ficam de fora"} (veja os dias)</p>`:"")+(noTax.length?`<p class="pay-warn">⚠ Taxa de serviço ainda não lançada: ${noTax.map(d=>escapeHtml(dateLabel(d.date).slice(0,5))).join(", ")}. Lance antes de pagar.</p>`:"");
  const pix=p.pixKey?`<button class="btn btn-outline pay-pix-btn" type="button" data-copy-pix="${escapeHtml(p.pixKey)}" title="${escapeHtml(p.pixKey)}">Copiar PIX</button>`:'<span class="pay-nopix">Sem PIX</span>';
  const pay=p.payable?`<button class="btn btn-dark pay-all" type="button" data-pay-person="${escapeHtml(p.employeeId)}">✓ Marcar pago • ${money(p.payableTotal)}</button>`:(p.dueTotal>0?"":`<span class="pay-done">✓ Pago${p.paidTotal?" • "+money(p.paidTotal):""}</span>`);
- const detailCount=visible.length+(p.bonus&&(showPaid||!p.bonus.paid)?1:0);
- return `<article class="pay-card ${p.dueTotal>0?"":"is-done"}"><header class="pay-card-head"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(p.name))}</span><div class="pay-who"><b>${escapeHtml(p.name)}</b><small>${meta}</small></div><div class="pay-card-total"><strong>${money(p.dueTotal)}</strong><small>a pagar</small></div></header>${worked}${parts.length?`<div class="pay-parts">${parts.join("")}</div>`:""}${warn}<div class="pay-actions">${pix}${pay}</div>${detailCount?`<details class="pay-details"><summary>Ver dias (${detailCount})</summary><ul class="pay-days">${visible.map(payDayLine).join("")}${p.bonus&&(showPaid||!p.bonus.paid)?payBonusLine(p):""}</ul></details>`:""}</article>`;
+ const detailCount=visible.length;
+ return `<article class="pay-card ${p.dueTotal>0?"":"is-done"}"><header class="pay-card-head"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(p.name))}</span><div class="pay-who"><b>${escapeHtml(p.name)}</b><small>${meta}</small></div><div class="pay-card-total"><strong>${money(p.dueTotal)}</strong><small>a pagar</small></div></header>${worked}${parts.length?`<div class="pay-parts">${parts.join("")}</div>`:""}${warn}<div class="pay-actions">${pix}${pay}</div>${detailCount?`<details class="pay-details"><summary>Ver dias (${detailCount})</summary><ul class="pay-days">${visible.map(payDayLine).join("")}</ul></details>`:""}</article>`;
 }
 let payPeople=[];
 function renderPayScreen(){
  const list=document.getElementById("payList"),summary=document.getElementById("paySummary");if(!list)return;
  const showPaid=document.getElementById("payShowPaid")?.checked;
- payPeople=buildPayPeople(payScreenRows,goalBonusState);
+ payPeople=buildPayPeople(payScreenRows);
  const owing=payPeople.filter(p=>p.dueTotal>0),due=owing.reduce((s,p)=>s+p.dueTotal,0),paid=payPeople.reduce((s,p)=>s+p.paidTotal,0),workedMin=payPeople.reduce((s,p)=>s+p.workedMinutes,0),workedAmount=payPeople.reduce((s,p)=>s+p.workedHourAmount,0);
  if(summary)summary.innerHTML=`<div class="pay-summary-main"><span>Total a pagar</span><b>${money(due)}</b><small>${owing.length?owing.length+(owing.length===1?" pessoa":" pessoas"):"Ninguém para pagar"}</small></div><div class="pay-summary-paid"><span>Horas trabalhadas</span><b>${clockFormatMinutes(workedMin)}</b><small>= ${money(workedAmount)}</small></div><div class="pay-summary-paid"><span>Já pago</span><b>${money(paid)}</b></div>`;
- renderGoalBonus();
  const settled=payPeople.filter(p=>p.dueTotal<=0&&p.paidTotal>0);
  const paidSection=settled.length?`<details class="pay-paid-section"><summary>✓ Já pagos no período (${settled.length}) • ${money(settled.reduce((s,p)=>s+p.paidTotal,0))}</summary><div class="pay-list">${settled.map(p=>payCard(p,true)).join("")}</div></details>`:"";
  list.innerHTML=(owing.length?owing.map(p=>payCard(p,showPaid)).join(""):'<p class="pay-empty">✓ Nada a pagar neste período.</p>')+paidSection;
 }
-// Bônus da meta: entra no cartão de cada pessoa para o mês da data "Até".
-// Regra de quem recebe: "worked" = todos com ponto no mês; "six_months" = mesma regra de ver a meta.
-const GOAL_BONUS_RULE="six_months";
-let goalBonusState=null;
-async function loadGoalBonus(month,monthClockSnap){
- const target=document.getElementById("payBonus");if(!target)return;
+// --- Bônus do mês (decisão D1, 11/12/2026) ---
+// O bônus da meta é pago uma vez por mês, separado da diária, e só depois que o mês fecha
+// (virada às 6h do dia 1º). Regra: fixo + valor por hora × horas do ponto do mês.
+// Recebe quem trabalhou no mês e tem 6 meses de casa até o fim daquele mês, ou foi liberado no cadastro.
+let monthBonus=null;
+function bonusMonthLabel(month){const [y,m]=month.split("-").map(Number);const l=new Date(y,m-1,15).toLocaleDateString("pt-BR",{month:"long",year:"numeric"});return l.charAt(0).toUpperCase()+l.slice(1);}
+// Horas do mês do bônus: o turno conta na noite em que começou (virada às 6h), como no pagamento do dia.
+async function bonusMonthShifts(month){
+ const next=addDaysKey(month+"-01",32).slice(0,7)+"-01";
+ const snap=await getDocs(clockEntriesRangeQuery(month+"-01",next));
+ return snap.docs.map(d=>d.data()).filter(e=>e.entryAt&&(e.employeeId||e.uid)&&workDayKeyAt(e.entryAt.toDate?e.entryAt.toDate():new Date(e.entryAt)).slice(0,7)===month)
+  .map(e=>({employeeId:e.employeeId||e.uid,name:e.employeeName,minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null}));
+}
+async function loadMonthBonus(month){
+ const box=document.getElementById("payBonus");if(!box)return;
+ if(!month)month=closedBonusMonths(workDayKeyAt(),1)[0];
+ box.innerHTML=monthBonusShell(month,'<p class="muted">Calculando o bônus...</p>');
  try{
   const goalSnap=await getDoc(doc(db,"goals",month));
   const goal=goalSnap.exists()?goalSnap.data():null;
-  if(!goal||(!Number(goal.bonusFixed)&&!Number(goal.bonusPerHour))){goalBonusState=null;target.innerHTML="";return;}
-  const lastDay=addDaysKey(addDaysKey(month+"-01",32).slice(0,8)+"01",-1);
-  const [clockSnap,paySnap,employeeSnap]=await Promise.all([
-   monthClockSnap&&lastDay<=todayKey()?Promise.resolve(monthClockSnap):getDocs(clockEntriesRangeQuery(month+"-01",lastDay)),
+  const [shifts,paySnap,employeeSnap]=await Promise.all([
+   goal?bonusMonthShifts(month):Promise.resolve([]),
    getDocs(query(collection(db,"goal_bonus_payments"),where("month","==",month))),
    getDocs(collection(db,"employees"))
   ]);
-  const shifts=clockSnap.docs.map(d=>d.data()).filter(e=>e.entryAt&&(e.employeeId||e.uid)).map(e=>({employeeId:e.employeeId||e.uid,name:e.employeeName,minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null}));
-  const isEligible=GOAL_BONUS_RULE==="six_months"?person=>employeeGoalsEligible(person):()=>true;
-  goalBonusState={month,...buildGoalBonus({goal,shifts,employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()})),payments:paySnap.docs.map(d=>d.data()),isEligible})};
- }catch(error){console.error("Erro no bônus da meta:",error);goalBonusState=null;target.innerHTML='<p class="form-error">Não foi possível calcular o bônus da meta. Os valores abaixo estão sem bônus.</p>';}
+  const payments=paySnap.docs.map(d=>({id:d.id,...d.data()}));
+  monthBonus={month,goal,payments,...buildGoalBonus({goal,shifts,employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()})),payments,isEligible:person=>eligibleForBonusMonth(person,month),monthClosed:isBonusMonthClosed(month,workDayKeyAt())})};
+  renderMonthBonus();
+ }catch(error){console.error("Erro no bônus do mês:",error);monthBonus=null;box.innerHTML=monthBonusShell(month,'<p class="form-error">Não foi possível calcular o bônus do mês. Verifique a conexão.</p>');}
 }
-function renderGoalBonus(){
- const target=document.getElementById("payBonus"),b=goalBonusState;if(!target||!b)return;
- const [y,m]=b.month.split("-").map(Number),label=new Date(y,m-1,1).toLocaleDateString("pt-BR",{month:"long"});
- const percent=b.percent.toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
- const rule=[b.fixed?money(b.fixed)+" por pessoa":"",b.perHour?money(b.perHour)+"/h":""].filter(Boolean).join(" + ");
- const blocked=b.rows.filter(r=>!r.eligible).map(r=>r.name);
- target.innerHTML=b.reached
-  ?`<details class="pay-bonus"><summary>🎯 Meta de ${escapeHtml(label)} batida (${percent}): bônus já somado em cada pessoa</summary><small>Regra: ${rule}${GOAL_BONUS_RULE==="six_months"?". Recebe quem trabalhou no mês e tem 6 meses de casa ou foi liberado no cadastro.":"."}${blocked.length?" Sem bônus por enquanto: "+escapeHtml(blocked.join(", "))+".":""}</small></details>`
-  :`<details class="pay-bonus is-pending"><summary>Meta de ${escapeHtml(label)} em ${percent}</summary><small>O bônus (${rule}) entra no total de cada pessoa quando a meta chegar a 100%.</small></details>`;
+function monthBonusShell(month,body,open=false,summary=""){
+ const options=closedBonusMonths(workDayKeyAt(),6).map(m=>`<option value="${m}" ${m===month?"selected":""}>${escapeHtml(bonusMonthLabel(m))}</option>`).join("");
+ return `<details class="pay-bonus" ${open?"open":""}><summary>🎯 Bônus da meta (pago 1 vez por mês)${summary?" · "+summary:""}</summary><div class="pay-bonus-body"><label class="pay-bonus-month-pick">Mês fechado<select id="payBonusMonth">${options}</select></label>${body}</div></details>`;
+}
+function renderMonthBonus(){
+ const box=document.getElementById("payBonus"),b=monthBonus;if(!box||!b)return;
+ const label=bonusMonthLabel(b.month),percent=b.percent.toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
+ const rule=[b.fixed?money(b.fixed)+" fixo":"",b.perHour?money(b.perHour)+" por hora":""].filter(Boolean).join(" + ");
+ let body="",summary="",open=false;
+ if(!b.goal){body=`<p class="muted">Não há meta cadastrada para ${escapeHtml(label)}.</p>`;summary="sem meta";}
+ else if(!b.configured){body=`<p class="muted">A meta de ${escapeHtml(label)} não tem bônus configurado (valor fixo ou por hora).</p>`;summary="sem bônus";}
+ else if(!b.reached&&!b.paidTotal){body=`<p class="muted">Meta de ${escapeHtml(label)} em ${percent}: não foi batida, não há bônus.</p>`;summary="meta não batida";}
+ else{
+  const due=b.rows.filter(r=>r.payable),blocked=b.rows.filter(r=>!r.eligible&&r.minutes>0).map(r=>r.name);
+  summary=due.length?`${money(b.dueTotal)} a pagar`:(b.paidTotal?"✓ pago":"nada a pagar");open=due.length>0;
+  const warn=(b.paidWhileNotReached?`<p class="pay-warn">⚠ Já houve pagamento, mas hoje a meta de ${escapeHtml(label)} aparece em ${percent} (abaixo de 100%). Confira se a taxa ou a meta foi corrigida depois.</p>`:"")
+   +(b.rows.some(r=>r.changedAfterPayment&&r.paid)?'<p class="pay-warn">⚠ Alguém tem valor diferente do que foi pago (horas mudaram depois). Os pagamentos não foram alterados.</p>':"");
+  const line=r=>{
+   const calc=r.eligible?[r.fixed?money(r.fixed):"",b.perHour?money(b.perHour)+" × "+r.hours.toLocaleString("pt-BR",{maximumFractionDigits:2})+" h":""].filter(Boolean).join(" + "):"ainda sem 6 meses de casa neste mês";
+   const note=r.paid&&r.changedAfterPayment?`<small class="pay-note">Hoje daria ${money(r.amount)} (diferença ${money(r.amount-r.paidAmount)}).</small>`:"";
+   const action=r.paid
+    ?`<span class="pay-badge">Pago</span><button class="text-button pay-undo" type="button" data-unpay-bonus="${escapeHtml(r.employeeId)}">Desfazer</button>`
+    :(r.payable?`<button class="btn btn-dark" type="button" data-pay-bonus="${escapeHtml(r.employeeId)}">✓ Marcar pago</button>`:"");
+   return `<li class="pay-day ${r.paid?"is-paid":""}"><div class="pay-day-info"><b>${escapeHtml(r.name)}</b><small>${escapeHtml(calc)}</small>${note}</div><div class="pay-day-action"><strong>${money(r.paid?r.paidAmount:r.amount)}</strong>${action}</div></li>`;
+  };
+  body=`<p class="muted">Meta de ${escapeHtml(label)} ${b.reached?"batida":"em "+percent} (${percent}). Regra: ${escapeHtml(rule)}. Recebe quem trabalhou no mês e tinha 6 meses de casa até o fim dele, ou foi liberado no cadastro.${blocked.length?" Sem bônus neste mês: "+escapeHtml(blocked.join(", "))+".":""}</p>${warn}<ul class="pay-days">${b.rows.map(line).join("")}</ul>${due.length>1?`<button class="btn btn-outline" type="button" data-pay-bonus-all="1">Marcar todos como pagos • ${money(b.dueTotal)}</button>`:""}`;
+ }
+ box.innerHTML=monthBonusShell(b.month,body,open,summary);
+}
+// Guarda o que foi usado no cálculo, para conferência futura (meta, realizado, regra, horas).
+function payBonusDoc(row,b){
+ return {month:b.month,employeeId:row.employeeId,employeeName:row.name,status:"paid",amount:row.amount,hours:row.hours,fixed:row.fixed,perHour:row.perHour,
+  rule:"fixed_per_hour",targetAmount:b.target,realizedAmount:b.realized,percent:Number(b.percent.toFixed(1)),eligibleCount:b.eligibleCount,
+  paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
+}
+async function handleBonusClick(event){
+ const pick=event.target.closest("#payBonusMonth");if(pick)return;
+ const button=event.target.closest("[data-pay-bonus],[data-pay-bonus-all],[data-unpay-bonus]");if(!button||!monthBonus)return;
+ const b=monthBonus,message=document.getElementById("payMessage"),label=bonusMonthLabel(b.month);
+ const batch=writeBatch(db);let question="",done="";
+ if(button.dataset.unpayBonus){
+  const prev=b.payments.find(p=>p.employeeId===button.dataset.unpayBonus&&p.status==="paid");if(!prev)return;
+  // Desfazer não apaga: o pagamento anterior vai para o histórico do documento.
+  batch.set(doc(db,"goal_bonus_payments",prev.id),{status:"pending",paidAt:null,paidBy:null,undoneBy:auth.currentUser.uid,updatedAt:serverTimestamp(),
+   history:arrayUnion({amount:Number(prev.amount)||0,hours:Number(prev.hours)||0,paidAt:prev.paidAt||null,paidBy:prev.paidBy||null,undoneAt:Timestamp.now(),undoneBy:auth.currentUser.uid})},{merge:true});
+  question=`Desfazer o pagamento do bônus de ${label} de ${prev.employeeName||"Freelancer"} (${money(prev.amount)})?\nO registro fica guardado no histórico.`;done="Pagamento do bônus desfeito.";
+ }else{
+  const rows=button.dataset.payBonusAll?b.rows.filter(r=>r.payable):b.rows.filter(r=>r.payable&&r.employeeId===button.dataset.payBonus);if(!rows.length)return;
+  rows.forEach(r=>batch.set(doc(db,"goal_bonus_payments",b.month+"_"+r.employeeId),payBonusDoc(r,b),{merge:true}));
+  const total=rows.reduce((s,r)=>s+r.amount,0);
+  question=rows.length===1?`Confirmar que você pagou o bônus de ${label} de ${rows[0].name}: ${money(total)}?${rows[0].pixKey?"\nPIX: "+rows[0].pixKey:""}`:`Confirmar que você pagou o bônus de ${label} de ${rows.length} pessoas: ${money(total)}?`;
+  done=`✓ Bônus de ${label} registrado (${money(total)}).`;
+ }
+ if(!confirm(question))return;
+ button.disabled=true;
+ try{await batch.commit();await loadMonthBonus(b.month);if(message){message.textContent=done;message.className="form-error is-success";}}
+ catch(error){console.error(error);if(message){message.textContent="Não foi possível salvar o bônus. Verifique a conexão.";message.className="form-error";}button.disabled=false;}
 }
 // Pagar antes de lançar a taxa deixa a parte da taxa de fora: se lançar depois, o dia aparece como "mudou depois do pagamento".
 function payNoTaxWarning(days){
@@ -2826,23 +2880,17 @@ function payDayDoc(day,paid){
   ?{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"paid",paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,minutes:day.minutes,hours:day.hours,hourlyRate:day.hourlyRate,dayType:day.dayType||null,specialRate:!!day.specialRate,hourAmount:day.hourAmount,serviceAmount:day.serviceAmount,totalAmount:day.totalAmount,updatedAt:serverTimestamp()}
   :{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"pending",paidAt:null,paidBy:null,undoneBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
 }
-function payBonusDoc(month,row,paid){
- return paid
-  ?{month,employeeId:row.employeeId,employeeName:row.name,status:"paid",amount:row.amount,hours:row.hours,fixed:row.fixed,perHour:row.perHour,paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,updatedAt:serverTimestamp()}
-  :{month,employeeId:row.employeeId,employeeName:row.name,status:"pending",paidAt:null,paidBy:null,undoneBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
-}
 async function handlePayClick(event){
  const message=document.getElementById("payMessage");
  const pix=event.target.closest("[data-copy-pix]");
  if(pix){try{await navigator.clipboard.writeText(pix.dataset.copyPix);message.textContent="Chave PIX copiada: "+pix.dataset.copyPix;message.className="form-error is-success";}catch(e){message.textContent="Não foi possível copiar. PIX: "+pix.dataset.copyPix;message.className="form-error";}return;}
- const button=event.target.closest("[data-pay-day],[data-unpay],[data-pay-person],[data-unpay-bonus]");if(!button)return;
+ const button=event.target.closest("[data-pay-day],[data-unpay],[data-pay-person]");if(!button)return;
  const batch=writeBatch(db);let question="",paid=true,count=0,done="";
  if(button.dataset.payPerson){
   const p=payPeople.find(x=>x.employeeId===button.dataset.payPerson);if(!p)return;
   const days=p.days.filter(d=>d.payable);
   days.forEach(d=>{batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count++;});
-  if(p.bonusDue>0&&goalBonusState){batch.set(doc(db,"goal_bonus_payments",goalBonusState.month+"_"+p.employeeId),payBonusDoc(goalBonusState.month,p.bonus,true),{merge:true});count++;}
-  const what=[days.length?days.length+(days.length===1?" dia":" dias"):"",p.bonusDue>0?"bônus da meta":""].filter(Boolean).join(" + ");
+  const what=days.length+(days.length===1?" dia":" dias");
   question=payNoTaxWarning(days)+`Confirmar que você pagou ${p.name}: ${money(p.payableTotal)}?\n(${what})${p.pixKey?"\nPIX: "+p.pixKey:""}\n\nO valor sai do total a pagar.`;
   done=`✓ Pagamento de ${p.name} registrado (${money(p.payableTotal)}). O valor saiu do total a pagar.`;
  }else if(button.dataset.payDay){
@@ -2851,9 +2899,6 @@ async function handlePayClick(event){
  }else if(button.dataset.unpay){
   const d=findPayDay(button.dataset.unpay);if(!d)return;paid=false;
   batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,false),{merge:true});count=1;question=`Desfazer o pagamento de ${d.name} em ${dateLabel(d.date)}?`;
- }else{
-  const p=payPeople.find(x=>x.employeeId===button.dataset.unpayBonus);if(!p?.bonus||!goalBonusState)return;paid=false;
-  batch.set(doc(db,"goal_bonus_payments",goalBonusState.month+"_"+p.employeeId),payBonusDoc(goalBonusState.month,p.bonus,false),{merge:true});count=1;question=`Desfazer o pagamento do bônus de ${p.name}?`;
  }
  if(!count||!confirm(question))return;
  button.disabled=true;message.textContent="";message.className="form-error";

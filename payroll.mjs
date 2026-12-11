@@ -217,10 +217,62 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
   }).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 }
 
-// Bônus da meta coletiva: quando o realizado do mês alcança a meta, cada pessoa
-// elegível recebe um valor fixo + um adicional por hora trabalhada no mês.
-// shifts: [{employeeId, name, minutes}] só do mês (turnos em aberto têm minutes null e não contam).
-export function buildGoalBonus({ goal, shifts = [], employees = [], payments = [], isEligible = () => true } = {}) {
+// ---- Bônus da meta coletiva (pago uma vez por mês, separado da diária) ----
+// Regra (Ronan, 10/12 e 11/12/2026): quando o realizado do mês alcança a meta, cada
+// pessoa elegível recebe um valor fixo + um valor por hora trabalhada no mês.
+// Contam todas as horas do ponto do mês. O turno conta no mês da noite em que
+// começou (virada às 6h, igual ao pagamento do dia). Só se paga depois que o mês fecha.
+
+const MONTH_RE = /^\d{4}-\d{2}$/;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Último dia do mês "AAAA-MM" → "AAAA-MM-DD".
+export function lastDayOfMonth(month) {
+  if (!MONTH_RE.test(month || "")) return "";
+  const [y, m] = month.split("-").map(Number);
+  const day = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return month + "-" + String(day).padStart(2, "0");
+}
+
+// O mês está fechado quando a noite de hoje (virada às 6h) já é de um mês posterior.
+export function isBonusMonthClosed(month, todayWorkDay) {
+  return MONTH_RE.test(month || "") && DAY_RE.test(todayWorkDay || "") && month < todayWorkDay.slice(0, 7);
+}
+
+// Meses fechados para escolher na tela "Bônus do mês", do mais recente para trás.
+export function closedBonusMonths(todayWorkDay, count = 6) {
+  if (!DAY_RE.test(todayWorkDay || "")) return [];
+  let [y, m] = todayWorkDay.slice(0, 7).split("-").map(Number);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    m -= 1; if (m === 0) { m = 12; y -= 1; }
+    out.push(y + "-" + String(m).padStart(2, "0"));
+  }
+  return out;
+}
+
+// Data em que a pessoa completa 6 meses de casa ("AAAA-MM-DD"), com o mesmo ajuste
+// de fim de mês usado no cadastro (31/08 + 6 meses = 28 ou 29/02).
+export function goalsEligibleDateKey(admissionDate) {
+  if (!DAY_RE.test(admissionDate || "")) return "";
+  const [y, m, d] = admissionDate.split("-").map(Number);
+  const idx = m - 1 + 6, ty = y + Math.floor(idx / 12), tm = idx % 12;
+  const last = new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate();
+  return ty + "-" + String(tm + 1).padStart(2, "0") + "-" + String(Math.min(d, last)).padStart(2, "0");
+}
+
+// Elegível ao bônus DAQUELE mês: liberação manual no cadastro, ou 6 meses de casa
+// completos até o último dia do mês. Não depende do dia em que a tela é aberta.
+export function eligibleForBonusMonth(person, month) {
+  if (person?.goalsManualOverride === true) return true;
+  const when = goalsEligibleDateKey(person?.admissionDate);
+  const last = lastDayOfMonth(month);
+  return !!when && !!last && when <= last;
+}
+
+// shifts: [{employeeId, name, minutes}] já filtrados para o mês (turnos em aberto têm minutes null e não contam).
+// monthClosed: só com o mês fechado alguém fica "payable".
+export function buildGoalBonus({ goal, shifts = [], employees = [], payments = [], isEligible = () => true, monthClosed = false } = {}) {
   const target = Number(goal?.targetAmount) || 0;
   const realized = Number(goal?.realizedAmount) || 0;
   const fixed = roundMoney(Math.max(0, Number(goal?.bonusFixed) || 0));
@@ -237,69 +289,56 @@ export function buildGoalBonus({ goal, shifts = [], employees = [], payments = [
     cur.minutes += Math.max(0, Number(s.minutes) || 0);
     minutesBy.set(s.employeeId, cur);
   }
+  // Quem já recebeu continua na lista mesmo sem horas agora (ex.: marcação excluída depois).
+  for (const [employeeId, p] of paidBy) if (!minutesBy.has(employeeId)) minutesBy.set(employeeId, { minutes: 0, name: p.employeeName });
   const rows = [];
   for (const [employeeId, info] of minutesBy) {
-    if (!info.minutes) continue;
+    const payment = paidBy.get(employeeId);
+    if (!info.minutes && !payment) continue;
     const person = people.get(employeeId);
     const eligible = !!isEligible(person);
     const hours = Number((info.minutes / 60).toFixed(2));
-    const amount = eligible ? roundMoney(fixed + perHour * hours) : 0;
-    const payment = paidBy.get(employeeId);
+    const amount = eligible && reached && info.minutes > 0 ? roundMoney(fixed + perHour * hours) : 0;
+    const paidAmount = payment ? Number(payment.amount) || 0 : 0;
     rows.push({
       employeeId, name: person?.fullName || info.name || "Freelancer", pixKey: person?.pixKey || "",
       minutes: info.minutes, hours, eligible, fixed: eligible ? fixed : 0, perHour, amount,
-      paid: !!payment, paidAmount: payment ? Number(payment.amount) || 0 : 0,
+      paid: !!payment, paidAmount, paidHours: payment ? Number(payment.hours) || 0 : 0,
+      payable: monthClosed && reached && configured && !payment && amount > 0,
+      changedAfterPayment: !!payment && Math.abs(amount - paidAmount) >= 0.01,
     });
   }
   rows.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   return {
-    target, realized, percent, fixed, perHour, configured, reached, rows,
-    total: roundMoney(rows.reduce((s, r) => s + r.amount, 0)),
-    dueTotal: roundMoney(rows.filter((r) => !r.paid).reduce((s, r) => s + r.amount, 0)),
+    target, realized, percent, fixed, perHour, configured, reached, monthClosed, rows,
+    eligibleCount: rows.filter((r) => r.eligible && r.minutes > 0).length,
+    total: roundMoney(rows.reduce((s, r) => s + (r.paid ? r.paidAmount : r.amount), 0)),
+    dueTotal: roundMoney(rows.filter((r) => r.payable).reduce((s, r) => s + r.amount, 0)),
+    paidTotal: roundMoney(rows.reduce((s, r) => s + r.paidAmount, 0)),
+    // Já pagaram alguém, mas hoje a meta aparece como não batida (ex.: taxa corrigida depois).
+    paidWhileNotReached: !reached && paidBy.size > 0,
   };
 }
 
-// Resumo por pessoa da tela Pagar: junta os dias em aberto (horas + taxa) com o
-// bônus da meta do mês (quando batida) num total único "a pagar".
-// people: saída de buildPayDays; bonus: saída de buildGoalBonus (ou null).
-export function buildPayPeople(people = [], bonus = null) {
-  const byId = new Map();
-  for (const p of people) {
+// Resumo por pessoa da tela Pagar: dias em aberto (horas + taxa) num total único "a pagar".
+// O bônus da meta NÃO entra aqui: é pago uma vez por mês, em "Bônus do mês" (decisão D1, 11/12/2026).
+// people: saída de buildPayDays.
+export function buildPayPeople(people = []) {
+  return people.map((p) => {
     const due = p.days.filter((d) => !d.paid);
     const shown = (d) => (d.paid && d.paidSnapshot ? d.paidSnapshot : d);
-    byId.set(p.employeeId, {
+    const payableTotal = roundMoney(p.payableTotal);
+    return {
       employeeId: p.employeeId, name: p.name, pixKey: p.pixKey || "", days: p.days,
       workedMinutes: p.days.reduce((s, d) => s + (shown(d).minutes || 0), 0),
       workedHourAmount: roundMoney(p.days.reduce((s, d) => s + (shown(d).hourAmount || 0), 0)),
       dueMinutes: due.reduce((s, d) => s + (d.minutes || 0), 0),
       dueHourAmount: roundMoney(due.reduce((s, d) => s + (d.hourAmount || 0), 0)),
       dueServiceAmount: roundMoney(due.reduce((s, d) => s + (d.serviceAmount || 0), 0)),
-      dueDays: p.dueDays, dayDueTotal: p.dueTotal,
-      payableDays: p.payableDays, payableDayTotal: p.payableTotal,
+      dueDays: p.dueDays, dueTotal: roundMoney(p.dueTotal),
+      payableDays: p.payableDays, payableTotal, payable: payableTotal > 0,
       problemDays: due.filter((d) => d.problems.length).length,
-      paidTotal: p.paidTotal, bonus: null,
-    });
-  }
-  if (bonus?.reached) {
-    for (const r of bonus.rows || []) {
-      if (!(r.amount > 0) && !r.paid) continue;
-      if (!byId.has(r.employeeId)) byId.set(r.employeeId, {
-        employeeId: r.employeeId, name: r.name, pixKey: r.pixKey || "", days: [], workedMinutes: 0, workedHourAmount: 0,
-        dueMinutes: 0, dueHourAmount: 0, dueServiceAmount: 0, dueDays: 0, dayDueTotal: 0,
-        payableDays: 0, payableDayTotal: 0, problemDays: 0, paidTotal: 0, bonus: null,
-      });
-      byId.get(r.employeeId).bonus = r;
-    }
-  }
-  return [...byId.values()].map((p) => {
-    const bonusDue = p.bonus && !p.bonus.paid ? p.bonus.amount : 0;
-    const bonusPaid = p.bonus?.paid ? p.bonus.paidAmount : 0;
-    const payableTotal = roundMoney(p.payableDayTotal + bonusDue);
-    return {
-      ...p, bonusDue, bonusPaid,
-      dueTotal: roundMoney(p.dayDueTotal + bonusDue),
-      payableTotal, payable: payableTotal > 0,
-      paidTotal: roundMoney(p.paidTotal + bonusPaid),
+      paidTotal: p.paidTotal,
     };
   }).sort((a, b) => (b.dueTotal > 0) - (a.dueTotal > 0) || a.name.localeCompare(b.name, "pt-BR"));
 }
