@@ -1,0 +1,168 @@
+// Gamificação — fase 1 (meta coletiva, status do bônus e dica do dia).
+// Camada só de engajamento: nada aqui calcula, altera ou decide valores de pagamento,
+// bônus, elegibilidade, horas ou presença. Funções puras, testadas em gamification.test.mjs.
+
+// Funções do colaborador (employees.roles). "todos" marca dicas gerais, para qualquer função.
+export const GAMIFICATION_ROLES = [
+  { id: "garcom", label: "Garçom / Salão", emoji: "🍽️" },
+  { id: "bar", label: "Bar", emoji: "🍺" },
+  { id: "cozinha", label: "Cozinha", emoji: "👨‍🍳" },
+  { id: "fritadeira", label: "Fritadeira", emoji: "🍟" },
+];
+export const ALL_ROLES = "todos";
+const ROLE_IDS = new Set(GAMIFICATION_ROLES.map((r) => r.id));
+
+export const TIP_CATEGORIES = [
+  { id: "atendimento", label: "Atendimento" },
+  { id: "vendas", label: "Vendas" },
+  { id: "agilidade", label: "Agilidade" },
+  { id: "organizacao", label: "Organização" },
+  { id: "qualidade", label: "Qualidade" },
+  { id: "equipe", label: "Trabalho em equipe" },
+  { id: "desperdicio", label: "Desperdício" },
+];
+const CATEGORY_IDS = new Set(TIP_CATEGORIES.map((c) => c.id));
+
+export function roleLabel(id) {
+  if (id === ALL_ROLES) return "Todas as funções";
+  return GAMIFICATION_ROLES.find((r) => r.id === id)?.label || id;
+}
+export function categoryLabel(id) {
+  return TIP_CATEGORIES.find((c) => c.id === id)?.label || "";
+}
+
+// Lista de funções válidas, sem repetição, na ordem de GAMIFICATION_ROLES.
+export function normalizeRoles(roles) {
+  const list = Array.isArray(roles) ? roles : [];
+  return GAMIFICATION_ROLES.map((r) => r.id).filter((id) => list.includes(id));
+}
+
+// Converte as "Áreas de interesse" do formulário de cadastro em funções do colaborador.
+export function rolesFromCandidate(candidateRoles) {
+  const text = (Array.isArray(candidateRoles) ? candidateRoles : [candidateRoles])
+    .map((r) => String(r || "").toLocaleLowerCase("pt-BR"));
+  const out = new Set();
+  for (const t of text) {
+    if (/sal[aã]o|gar[cç]om/.test(t)) out.add("garcom");
+    if (/\bbar\b|bartender/.test(t)) out.add("bar");
+    if (/cozinha/.test(t)) out.add("cozinha");
+    if (/frit/.test(t)) out.add("fritadeira");
+  }
+  return normalizeRoles([...out]);
+}
+
+// Valida e limpa uma dica antes de salvar (o mesmo limite vale nas regras do Firestore).
+export function cleanTip(input = {}) {
+  const title = String(input.title || "").trim().slice(0, 80);
+  const description = String(input.description || "").trim().slice(0, 280);
+  const emoji = String(input.emoji || "").trim().slice(0, 8);
+  const category = CATEGORY_IDS.has(input.category) ? input.category : "atendimento";
+  let targetRoles = Array.isArray(input.targetRoles) ? input.targetRoles : [];
+  targetRoles = targetRoles.includes(ALL_ROLES) ? [ALL_ROLES] : normalizeRoles(targetRoles);
+  const errors = [];
+  if (title.length < 3) errors.push("Escreva um título com pelo menos 3 letras.");
+  if (!targetRoles.length) errors.push("Escolha pelo menos uma função.");
+  return { tip: { title, description, emoji, category, targetRoles, active: input.active !== false }, errors };
+}
+
+// Dicas ativas que servem para as funções da pessoa. Sem função cadastrada: só as gerais.
+export function tipsForRoles(tips, roles) {
+  const mine = new Set(normalizeRoles(roles));
+  return (Array.isArray(tips) ? tips : [])
+    .filter((t) => t && t.active === true)
+    .filter((t) => {
+      const target = Array.isArray(t.targetRoles) ? t.targetRoles : [];
+      return target.includes(ALL_ROLES) || target.some((r) => mine.has(r));
+    })
+    .sort((a, b) => String(a.id || "").localeCompare(String(b.id || "")));
+}
+
+function hashString(s) {
+  let h = 0;
+  for (const ch of String(s || "")) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return h;
+}
+function dayNumber(dateKey) {
+  const [y, m, d] = String(dateKey || "").split("-").map(Number);
+  if (!y || !m || !d) return 0;
+  return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+}
+
+// Dica do dia: determinística (sem IA). Muda a cada dia, cada pessoa começa num ponto
+// diferente da lista, e "Outra dica" (offset) anda para a próxima sem repetir até dar a volta.
+export function pickTip(tips, { dateKey, seed = "", offset = 0 } = {}) {
+  const list = Array.isArray(tips) ? tips : [];
+  if (!list.length) return null;
+  const n = list.length;
+  const index = (((dayNumber(dateKey) + hashString(seed) + offset) % n) + n) % n;
+  return list[index];
+}
+
+// Mensagem motivacional da meta coletiva (faixas do briefing).
+export function goalMessage(percent) {
+  const p = Number(percent) || 0;
+  if (p >= 100) return { tone: "done", status: "Meta alcançada", text: "Meta alcançada! Parabéns, equipe Città!" };
+  if (p >= 80) return { tone: "close", status: "Quase lá", text: "Estamos quase lá! Falta pouco para desbloquear nossa conquista." };
+  if (p >= 50) return { tone: "mid", status: "Em andamento", text: "Estamos avançando! Continue fazendo a diferença." };
+  return { tone: "start", status: "Em andamento", text: "Ainda temos um caminho pela frente. Cada atendimento faz diferença!" };
+}
+
+// Etapas do bônus mostradas ao colaborador. Refletem o processo real do sistema:
+// - mês atual abaixo de 100%                   → "andamento"
+// - mês atual com 100% (mês ainda aberto)       → "alcancada" (aguardando o fechamento do mês)
+// - mês já fechado, meta batida, não pago ainda → "conferencia" (RH confere antes de pagar)
+// - bônus marcado como pago na tela Pagar       → "aprovado"
+export const BONUS_STEPS = [
+  { id: "andamento", label: "Meta em andamento" },
+  { id: "alcancada", label: "Meta alcançada" },
+  { id: "conferencia", label: "Em conferência" },
+  { id: "aprovado", label: "Aprovado" },
+];
+
+export function bonusStage({ monthClosed = false, percent = 0, paid = false } = {}) {
+  const reached = (Number(percent) || 0) >= 100;
+  if (paid) return { id: "aprovado", label: "Aprovado", note: "Bônus aprovado e pago pelo RH." };
+  if (!reached) {
+    return monthClosed
+      ? { id: "nao-atingida", label: "Meta não atingida", note: "Neste mês a meta não foi alcançada." }
+      : { id: "andamento", label: "Meta em andamento", note: "O resultado da equipe pode ajudar você a conquistar sua bonificação." };
+  }
+  if (!monthClosed) return { id: "alcancada", label: "Meta alcançada", note: "Aguardando fechamento do mês. Depois o RH confere os cálculos." };
+  return { id: "conferencia", label: "Em conferência", note: "O RH está conferindo os cálculos antes de aprovar o pagamento." };
+}
+
+export function previousMonthKey(monthKey) {
+  const [y, m] = String(monthKey).split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 2, 1));
+  return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+}
+
+// Dicas iniciais (criadas uma única vez quando o admin abre "Dicas da equipe" sem nenhuma dica).
+export const STARTER_TIPS = [
+  { emoji: "🙌", title: "Sorria e chame pelo nome", description: "Um cumprimento caloroso na chegada deixa o cliente à vontade desde o primeiro minuto.", category: "atendimento", targetRoles: [ALL_ROLES] },
+  { emoji: "🤝", title: "Ajude quem está apertado", description: "Viu um colega com muita coisa? Uma mão rápida faz o serviço inteiro andar melhor.", category: "equipe", targetRoles: [ALL_ROLES] },
+
+  { emoji: "🍰", title: "Ofereça uma sobremesa!", description: "Depois do prato principal, apresente uma opção de sobremesa. Uma sugestão no momento certo melhora a experiência e aumenta o consumo.", category: "vendas", targetRoles: ["garcom"] },
+  { emoji: "👀", title: "Observe copos vazios", description: "Copo vazio é a hora de passar na mesa e perguntar se querem mais uma.", category: "vendas", targetRoles: ["garcom"] },
+  { emoji: "🍷", title: "Ofereça uma segunda bebida", description: "Quando a primeira taça estiver no fim, sugira outra ou um vinho que combine com o prato.", category: "vendas", targetRoles: ["garcom"] },
+  { emoji: "✅", title: "Pergunte se está tudo certo", description: "Passe na mesa poucos minutos depois de servir. Resolver na hora evita reclamação depois.", category: "atendimento", targetRoles: ["garcom"] },
+  { emoji: "📖", title: "Sugira algo do cardápio", description: "Tenha um prato e um vinho preferidos para indicar. Cliente indeciso gosta de sugestão.", category: "vendas", targetRoles: ["garcom"] },
+  { emoji: "🔮", title: "Antecipe o que o cliente precisa", description: "Guardanapo, talher extra, água: leve antes de pedirem.", category: "atendimento", targetRoles: ["garcom"] },
+
+  { emoji: "🍺", title: "Antecipe a reposição de cerveja", description: "Reponha a geladeira antes do pico. Cerveja gelada na hora certa não deixa ninguém esperando.", category: "agilidade", targetRoles: ["bar"] },
+  { emoji: "⏱️", title: "Não deixe pedidos acumularem", description: "Saia um pedido de cada vez, na ordem. Fila curta no bar deixa o salão mais rápido.", category: "agilidade", targetRoles: ["bar"] },
+  { emoji: "🧽", title: "Estação organizada", description: "Cada coisa no seu lugar ajuda a preparar mais rápido e sem erro.", category: "organizacao", targetRoles: ["bar"] },
+  { emoji: "📈", title: "Prepare-se para o pico", description: "Observe o movimento e deixe gelo, copos e insumos prontos antes de lotar.", category: "agilidade", targetRoles: ["bar"] },
+
+  { emoji: "🔍", title: "Confira o pedido antes de liberar", description: "Uma olhada rápida evita prato trocado e volta para a cozinha.", category: "qualidade", targetRoles: ["cozinha"] },
+  { emoji: "🍽️", title: "Mantenha o padrão de apresentação", description: "Prato bonito chega na mesa já vendendo o próximo pedido.", category: "qualidade", targetRoles: ["cozinha"] },
+  { emoji: "🧹", title: "Bancada organizada", description: "Limpe e organize entre um pedido e outro. Fica mais rápido e mais seguro.", category: "organizacao", targetRoles: ["cozinha"] },
+  { emoji: "♻️", title: "Evite desperdício", description: "Porcione certo e aproveite bem os insumos. Cada detalhe conta no resultado da equipe.", category: "desperdicio", targetRoles: ["cozinha"] },
+  { emoji: "⚡", title: "Agilidade com qualidade", description: "Busque reduzir o tempo de preparo sem abrir mão do capricho.", category: "agilidade", targetRoles: ["cozinha"] },
+
+  { emoji: "📦", title: "Antecipe a reposição", description: "Deixe as porções separadas antes do movimento apertar.", category: "agilidade", targetRoles: ["fritadeira"] },
+  { emoji: "🌡️", title: "Controle o ponto da fritura", description: "Tempo e temperatura certos: crocante por fora, no ponto por dentro.", category: "qualidade", targetRoles: ["fritadeira"] },
+  { emoji: "🧽", title: "Estação organizada", description: "Área limpa e em ordem é mais rápida e mais segura perto do óleo quente.", category: "organizacao", targetRoles: ["fritadeira"] },
+  { emoji: "♻️", title: "Evite desperdício", description: "Frite na quantidade do pedido. Sobra fria não volta para a mesa.", category: "desperdicio", targetRoles: ["fritadeira"] },
+  { emoji: "📣", title: "Avise quando algo estiver acabando", description: "Avisar cedo dá tempo de repor e ninguém precisa dizer \"acabou\" ao cliente.", category: "equipe", targetRoles: ["fritadeira"] },
+];
