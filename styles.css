@@ -728,3 +728,4 @@ body{background:var(--paper);color:var(--ink)}
 .whatsapp-all{background:#25d366;border:1px solid #1fb457;color:#fff;cursor:pointer}
 .whatsapp-all:hover{background:#1fb457}
 .shift-notify-box .whatsapp-all{align-self:flex-start;margin-top:0}
+.breadcrumb-home{color:inherit;text-decoration:none;cursor:pointer;padding:10px 4px;margin:-10px -4px}.breadcrumb-home:hover{text-decoration:underline}
