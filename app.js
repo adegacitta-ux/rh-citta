@@ -159,19 +159,21 @@ const EMPLOYEE_TABS=[
  {id:"ganhos",label:"Ganhos",icon:'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 15h2"/>'},
  {id:"agenda",label:"Agenda",icon:'<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/>'},
  {id:"desenvolvimento",label:"Meu Desenvolvimento",more:true,icon:'<path d="M4 19h16"/><path d="M7 15l3-4 3 2 4-6"/><path d="M15 7h2v2"/>'},
- {id:"academia",label:"Academia Città",more:true,icon:'<path d="M3 9l9-4 9 4-9 4z"/><path d="M7 11v4c0 1.5 2.5 3 5 3s5-1.5 5-3v-4"/>'},
- {id:"meta",label:"Meta",more:true,icon:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>'},
+ {id:"academia",label:"Academia Città",more:true,afterSixMonths:true,icon:'<path d="M3 9l9-4 9 4-9 4z"/><path d="M7 11v4c0 1.5 2.5 3 5 3s5-1.5 5-3v-4"/>'},
+ {id:"meta",label:"Meta",more:true,afterSixMonths:true,icon:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>'},
  {id:"mensagem",label:"Mensagem",more:true,icon:'<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/>'}
 ];
 let employeeNowTimer=null;
+// Quem ainda não tem 6 meses (nem liberação manual) não vê Meta nem Academia (Ronan, 11/12).
+let employeeTabsOpen=EMPLOYEE_TABS;
 function employeeTabIcon(paths){return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths+'</svg>';}
 function employeeHelp(title,lines){
  return '<details class="emp-help"><summary>ⓘ '+escapeHtml(title)+'</summary>'+lines.map(l=>'<p>'+escapeHtml(l)+'</p>').join("")+'</details>';
 }
 function showEmployeeTab(id){
- if(!EMPLOYEE_TABS.some(t=>t.id===id))id="ponto";
+ if(!employeeTabsOpen.some(t=>t.id===id))id="ponto";
  document.querySelectorAll("[data-emp-view]").forEach(v=>{v.hidden=v.dataset.empView!==id;});
- const inMore=EMPLOYEE_TABS.find(t=>t.id===id)?.more===true;
+ const inMore=employeeTabsOpen.find(t=>t.id===id)?.more===true;
  document.querySelectorAll("[data-emp-tab]").forEach(b=>{const on=b.dataset.empTab===id;b.classList.toggle("is-active",on);b.setAttribute("aria-selected",on?"true":"false");});
  document.querySelector("[data-emp-more]")?.classList.toggle("is-active",inMore);
  closeEmployeeMore();
@@ -192,6 +194,8 @@ function tickEmployeeNow(){
  el.querySelector("small").textContent=label.charAt(0).toUpperCase()+label.slice(1);
 }
 function renderEmployeeHome(user,profile,employeeId=user.uid){
+  const goalsOpen=employeeGoalsEligible(profile);
+  employeeTabsOpen=EMPLOYEE_TABS.filter(t=>goalsOpen||!t.afterSixMonths);
   const name=String(profile.fullName||user.displayName||"").trim();
   const firstName=name.split(/\s+/)[0]||"equipe";
   const initials=(name.split(/\s+/).filter(Boolean).slice(0,2).map(p=>p[0]).join("")||"C").toUpperCase();
@@ -302,14 +306,16 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       </section>
 
       <div class="emp-more-sheet" id="employeeMoreSheet" hidden role="menu" aria-label="Mais opções">
-        ${EMPLOYEE_TABS.filter(t=>t.more).map(t=>`<button type="button" role="menuitem" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span></button>`).join("")}
+        ${employeeTabsOpen.filter(t=>t.more).map(t=>`<button type="button" role="menuitem" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span></button>`).join("")}
       </div>
       <nav class="emp-tabbar" role="tablist" aria-label="Menu">
-        ${EMPLOYEE_TABS.filter(t=>!t.more).map(t=>`<button type="button" role="tab" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span>${t.id==="agenda"?'<i class="emp-badge" id="employeeAgendaBadge" hidden></i>':t.id==="checklist"?'<i class="emp-badge" id="employeeChecklistBadge" hidden></i>':""}</button>`).join("")}
+        ${employeeTabsOpen.filter(t=>!t.more).map(t=>`<button type="button" role="tab" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span>${t.id==="agenda"?'<i class="emp-badge" id="employeeAgendaBadge" hidden></i>':t.id==="checklist"?'<i class="emp-badge" id="employeeChecklistBadge" hidden></i>':""}</button>`).join("")}
         <button type="button" data-emp-more aria-haspopup="menu" aria-expanded="false" aria-controls="employeeMoreSheet">${employeeTabIcon('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>')}<span>Mais</span></button>
       </nav>
     </main>`;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
+  // Telas bloqueadas nem ficam na página (nada é carregado para elas).
+  EMPLOYEE_TABS.filter(t=>!employeeTabsOpen.includes(t)).forEach(t=>document.querySelector(`[data-emp-view="${t.id}"]`)?.remove());
   document.querySelector(".emp-tabbar").addEventListener("click",event=>{if(event.target.closest("[data-emp-more]")){toggleEmployeeMore();return;}const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
   document.getElementById("employeeMoreSheet").addEventListener("click",event=>{const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
   document.getElementById("employeeChecklist").addEventListener("click",event=>{if(event.target.closest("[data-go-dev]"))showEmployeeTab("desenvolvimento");});
@@ -322,11 +328,13 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   employeeEntriesCache=null;
   loadInitialClock(employeeId);
   loadEmployeeEarnings(profile,employeeId);
-  loadEmployeeGoalSummary(user,profile,employeeId);
-  loadEmployeeTip(profile,employeeId);
-  loadEmployeeTeamMessage();
-  loadEmployeeParticipation(employeeId);
-  bindMetaSwitch();
+  if(goalsOpen){
+    loadEmployeeGoalSummary(user,profile,employeeId);
+    loadEmployeeTip(profile,employeeId);
+    loadEmployeeTeamMessage();
+    loadEmployeeParticipation(employeeId);
+    bindMetaSwitch();
+  }
   loadEmployeeAgenda(user,employeeId);
   mountEmployeeChecklist({employeeId,profile});
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
