@@ -379,6 +379,32 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // Bônus da meta pago (tela Pagar): o RH grava; o colaborador ativo consulta só o
+    // próprio documento ({mês}_{employeeId}) para ver o status "Em conferência"/"Aprovado"
+    // na aba Meta. A checagem é pelo id, para a leitura de um documento ainda inexistente
+    // (bônus não pago) também ser permitida e responder "não existe".
+    match /goal_bonus_payments/{paymentId} {
+      allow get: if isAdmin() || (isActiveEmployee()
+        && paymentId.matches('^[0-9]{4}-[0-9]{2}_' + employeeIdForAuth() + '$'));
+      allow list, create, update, delete: if isAdmin();
+    }
+
+    // Gamificação fase 1 — dicas do dia. O RH cadastra, edita e ativa/desativa;
+    // o colaborador ativo só lê dicas ativas (a consulta precisa filtrar active == true).
+    // Sem valores financeiros nem dados pessoais. Futuras coleções de XP
+    // (gamificationProfiles, gamificationEvents) ficam só para o RH até ganharem regra própria.
+    match /gamificationTips/{tipId} {
+      allow get, list: if isAdmin() || (isActiveEmployee() && resource.data.active == true);
+      allow create, update: if isAdmin()
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 3
+        && request.resource.data.title.size() <= 80
+        && request.resource.data.active is bool
+        && request.resource.data.targetRoles is list
+        && request.resource.data.targetRoles.size() >= 1;
+      allow delete: if isAdmin();
+    }
+
     // Competências fechadas são snapshots históricos: o cliente administrativo
     // pode criar uma vez, mas não alterar nem apagar um fechamento existente.
     match /payroll_closures/{monthId} {

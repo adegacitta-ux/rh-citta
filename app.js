@@ -5,6 +5,7 @@ import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mj
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage } from "./whatsapp.mjs?v=20261211-mes1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate } from "./escala-mes.mjs?v=20261211-mes1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-taxa1";
+import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey } from "./gamification.mjs?v=20261211-gami1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -231,8 +232,11 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
 
       <section class="emp-view" data-emp-view="meta" hidden>
         <h2 class="emp-title">Meta do mês</h2>
-        <div class="emp-card employee-goal-panel" id="employeeGoalSummary"><p class="muted">Carregando…</p></div>
-        ${employeeHelp("Como funciona a meta",["A meta coletiva do mês mostra quanto a equipe já alcançou. Cada atendimento e cada cuidado contam.","O acompanhamento fica disponível após 6 meses da sua data de admissão, ou antes, se o RH liberar.","Quando a meta é batida, quem trabalhou no mês recebe o bônus: um valor fixo mais um adicional por hora trabalhada."])}
+        <p class="gm-motto">Seu desempenho ajuda. O resultado é de todos.</p>
+        <div class="emp-card gm-goal employee-goal-panel" id="employeeGoalSummary"><p class="muted">Carregando…</p></div>
+        <div class="emp-card gm-bonus" id="employeeBonusCard" hidden></div>
+        <div class="emp-card gm-tip" id="employeeTip" hidden></div>
+        ${employeeHelp("Como funciona a meta",["A meta coletiva do mês mostra quanto a equipe já alcançou. Cada atendimento e cada cuidado contam.","O acompanhamento fica disponível após 6 meses da sua data de admissão, ou antes, se o RH liberar.","Quando a meta é batida, quem trabalhou no mês entra no bônus: um valor fixo mais um adicional por hora trabalhada. O RH confere os cálculos no fechamento do mês antes de aprovar o pagamento.","A dica do dia muda todo dia e combina com a sua função. As dicas não mudam valores, horas nem o bônus."])}
       </section>
 
       <section class="emp-view" data-emp-view="mensagem" hidden>
@@ -267,6 +271,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   loadInitialClock(employeeId);
   loadEmployeeEarnings(profile,employeeId);
   loadEmployeeGoalSummary(user,profile,employeeId);
+  loadEmployeeTip(profile,employeeId);
   loadEmployeeAgenda(user,employeeId);
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{
@@ -1146,7 +1151,87 @@ function goalsTemplate(){
       </form>
     </div>
     <div class="panel goal-current-panel"><div class="eyebrow">RESULTADO DO MÊS SELECIONADO</div><div id="goalPreview"><p class="muted">Carregando informações...</p></div></div>
-    <div class="panel goal-history-panel"><div class="eyebrow">ACOMPANHAMENTO</div><h2>Histórico mensal</h2><div id="goalHistory"><p class="muted">Carregando histórico...</p></div></div>`;
+    <div class="panel goal-history-panel"><div class="eyebrow">ACOMPANHAMENTO</div><h2>Histórico mensal</h2><div id="goalHistory"><p class="muted">Carregando histórico...</p></div></div>
+    ${tipsAdminTemplate()}`;
+}
+// --- Admin: dicas da equipe (gamificação fase 1). Coleção gamificationTips; só admin escreve. ---
+let tipsAdminCache=[],editingTipId=null,tipsOpenGroups=new Set([ALL_ROLES]);
+function tipsAdminTemplate(){
+ return `<div class="panel tips-admin-panel" id="tipsAdmin"><div class="panel-heading"><div><div class="eyebrow">ENGAJAMENTO DA EQUIPE</div><h2>Dicas do dia</h2></div><button class="btn btn-dark" type="button" id="newTipBtn">+ Nova dica</button></div>
+  <p class="muted">Aparecem para a equipe na aba Meta, uma por dia, conforme a função de cada pessoa (cadastre a função em Equipe › Editar). Não mudam valores nem o bônus.</p>
+  <form id="tipForm" class="tip-form" hidden>
+   <div class="goal-fields tip-fields"><label>Emoji<input id="tipEmoji" maxlength="8" placeholder="🍰"></label><label class="tip-title-field">Título<input id="tipTitle" maxlength="80" required placeholder="Ofereça uma sobremesa!"></label><label>Categoria<select id="tipCategory">${TIP_CATEGORIES.map(c=>`<option value="${c.id}">${escapeHtml(c.label)}</option>`).join("")}</select></label></div>
+   <label class="tip-desc-label">Descrição<textarea id="tipDescription" rows="2" maxlength="280" placeholder="Uma frase curta e prática."></textarea></label>
+   <fieldset class="tip-roles"><legend>Para quem</legend><label><input type="checkbox" name="tipRole" value="${ALL_ROLES}"> Todas as funções</label>${GAMIFICATION_ROLES.map(r=>`<label><input type="checkbox" name="tipRole" value="${r.id}"> ${r.emoji} ${escapeHtml(r.label)}</label>`).join("")}</fieldset>
+   <label class="tip-active"><input type="checkbox" id="tipActive" checked> Ativa</label>
+   <p class="form-error" id="tipError" role="alert"></p>
+   <button class="btn btn-dark" type="submit" id="saveTipBtn">Salvar dica</button> <button class="btn btn-outline" type="button" id="cancelTipBtn">Cancelar</button>
+  </form>
+  <div id="tipsList" class="tips-list"><p class="muted">Carregando dicas...</p></div></div>`;
+}
+function openTipForm(tip=null){
+ const form=document.getElementById("tipForm");if(!form)return;
+ editingTipId=tip?.id||null;form.hidden=false;
+ document.getElementById("tipEmoji").value=tip?.emoji||"";document.getElementById("tipTitle").value=tip?.title||"";document.getElementById("tipDescription").value=tip?.description||"";document.getElementById("tipCategory").value=tip?.category||"atendimento";document.getElementById("tipActive").checked=tip?tip.active===true:true;
+ const roles=tip?.targetRoles||[];form.querySelectorAll('input[name="tipRole"]').forEach(i=>{i.checked=roles.includes(i.value);});
+ document.getElementById("tipError").textContent="";document.getElementById("saveTipBtn").textContent=tip?"Salvar alterações":"Salvar dica";
+ document.getElementById("tipTitle").focus();
+}
+function closeTipForm(){const form=document.getElementById("tipForm");if(form){form.hidden=true;form.reset();}editingTipId=null;}
+function renderTipsAdmin(){
+ const target=document.getElementById("tipsList");if(!target)return;
+ if(!tipsAdminCache.length){target.innerHTML='<p class="muted">Nenhuma dica cadastrada.</p>';return;}
+ const byRole=[{id:ALL_ROLES,label:"Todas as funções",emoji:"⭐"},...GAMIFICATION_ROLES].map(r=>{
+  const rows=tipsAdminCache.filter(t=>(t.targetRoles||[]).includes(r.id));
+  if(!rows.length)return "";
+  const active=rows.filter(t=>t.active===true).length;
+  return `<details class="tips-group" data-tip-group="${r.id}" ${tipsOpenGroups.has(r.id)?"open":""}><summary><b>${r.emoji} ${escapeHtml(r.label)}</b><small>${active} ativa${active===1?"":"s"} de ${rows.length}</small></summary>${rows.map(t=>`<article class="tip-row ${t.active===true?"":"is-off"}"><div><b>${t.emoji?escapeHtml(t.emoji)+" ":""}${escapeHtml(t.title||"")}</b><small>${escapeHtml(categoryLabel(t.category))}${(t.targetRoles||[]).length>1?" • "+t.targetRoles.map(roleLabel).map(escapeHtml).join(", "):""}</small>${t.description?`<p>${escapeHtml(t.description)}</p>`:""}</div><div class="tip-row-actions"><button type="button" class="tip-toggle ${t.active===true?"is-on":""}" data-tip-toggle="${escapeHtml(t.id)}" aria-pressed="${t.active===true}">${t.active===true?"Ativa":"Desativada"}</button><button type="button" class="text-button" data-tip-edit="${escapeHtml(t.id)}">Editar</button></div></article>`).join("")}</details>`;
+ }).join("");
+ target.innerHTML=byRole;
+ target.querySelectorAll("[data-tip-group]").forEach(d=>d.addEventListener("toggle",()=>{if(d.open)tipsOpenGroups.add(d.dataset.tipGroup);else tipsOpenGroups.delete(d.dataset.tipGroup);}));
+}
+async function loadTipsAdmin(){
+ const target=document.getElementById("tipsList");if(!target)return;
+ try{
+  let snap=await getDocs(collection(db,"gamificationTips"));
+  if(snap.empty){
+   // Primeira vez: cria as dicas iniciais (uma única vez; depois o admin só ativa, desativa ou edita).
+   const batch=writeBatch(db);
+   STARTER_TIPS.forEach((t,i)=>{const {tip}=cleanTip(t);batch.set(doc(db,"gamificationTips","inicial-"+String(i+1).padStart(2,"0")),{...tip,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid,updatedBy:auth.currentUser.uid});});
+   await batch.commit();
+   snap=await getDocs(collection(db,"gamificationTips"));
+  }
+  tipsAdminCache=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.id.localeCompare(b.id));
+  renderTipsAdmin();
+ }catch(error){console.error("RH Città - erro ao carregar dicas:",error);target.innerHTML='<p class="form-error">Não foi possível carregar as dicas. Verifique se as regras do Firestore foram publicadas.</p>';}
+}
+async function saveTip(event){
+ event.preventDefault();
+ const form=event.currentTarget,error=document.getElementById("tipError"),button=document.getElementById("saveTipBtn");
+ const {tip,errors}=cleanTip({emoji:document.getElementById("tipEmoji").value,title:document.getElementById("tipTitle").value,description:document.getElementById("tipDescription").value,category:document.getElementById("tipCategory").value,targetRoles:[...form.querySelectorAll('input[name="tipRole"]:checked')].map(i=>i.value),active:document.getElementById("tipActive").checked});
+ if(errors.length){error.textContent=errors.join(" ");return;}
+ button.disabled=true;
+ try{
+  if(editingTipId)await updateDoc(doc(db,"gamificationTips",editingTipId),{...tip,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
+  else await setDoc(doc(collection(db,"gamificationTips")),{...tip,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid,updatedBy:auth.currentUser.uid});
+  closeTipForm();await loadTipsAdmin();
+ }catch(e){console.error(e);error.textContent="Não foi possível salvar a dica.";}finally{button.disabled=false;}
+}
+async function toggleTip(id,button){
+ const tip=tipsAdminCache.find(t=>t.id===id);if(!tip)return;
+ button.disabled=true;
+ try{await updateDoc(doc(db,"gamificationTips",id),{active:tip.active!==true,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});tip.active=tip.active!==true;renderTipsAdmin();}
+ catch(e){console.error(e);button.disabled=false;alert("Não foi possível mudar a dica.");}
+}
+function bindTipsAdmin(){
+ document.getElementById("newTipBtn")?.addEventListener("click",()=>openTipForm());
+ document.getElementById("cancelTipBtn")?.addEventListener("click",closeTipForm);
+ document.getElementById("tipForm")?.addEventListener("submit",saveTip);
+ document.getElementById("tipsList")?.addEventListener("click",event=>{
+  const t=event.target.closest("[data-tip-toggle]");if(t){toggleTip(t.dataset.tipToggle,t);return;}
+  const e=event.target.closest("[data-tip-edit]");if(e){openTipForm(tipsAdminCache.find(x=>x.id===e.dataset.tipEdit));document.getElementById("tipForm")?.scrollIntoView({behavior:"smooth",block:"center"});}
+ });
+ loadTipsAdmin();
 }
 function goalBonusText(goal){
   const fixed=Number(goal?.bonusFixed)||0,perHour=Number(goal?.bonusPerHour)||0;
@@ -1277,52 +1362,88 @@ function employeeGoalsEligible(profile){
   const eligible=calculateGoalsEligibleAt(admission);
   return !!eligible&&new Date()>=eligible;
 }
-async function renderEmployeeGoalBonus(goal,percent,employeeId){
-  const box=document.getElementById("employeeGoalBonus");if(!box)return;
-  const fixed=Number(goal.bonusFixed)||0,perHour=Number(goal.bonusPerHour)||0;
-  const status=percent>=100?"🎉 Meta batida! Bônus garantido para quem trabalhou no mês.":"Faltam "+Math.max(0,100-percent).toLocaleString("pt-BR",{maximumFractionDigits:1})+"% para o bônus.";
-  let estimate="";
-  try{
-    const minutes=employeeMonthMinutes(await fetchEmployeeRecentEntries(employeeId));
-    const hours=Number((minutes/60).toFixed(2));
-    const amount=minutes>0?Math.round((fixed+perHour*hours)*100)/100:0;
-    estimate=minutes>0
-      ?`<span>Seu bônus se bater: <b>${money(amount)}</b></span><small>${[fixed?money(fixed)+" fixo":"",perHour?money(perHour)+" × "+clockFormatMinutes(minutes):""].filter(Boolean).join(" + ")}</small>`
-      :"<small>Trabalhe no mês para entrar no bônus.</small>";
-  }catch(error){console.warn("RH Città - horas do mês indisponíveis:",error);}
-  if(!document.body.contains(box))return;
-  box.innerHTML=`<b>${status}</b>${estimate}<small>${escapeHtml(goalBonusText(goal))}</small>`;
+// --- Colaborador: gamificação fase 1 (só engajamento; não altera valores, bônus, horas nem elegibilidade) ---
+function gmPercentLabel(p){return (Number(p)||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";}
+function monthNameLabel(month){const [y,m]=month.split("-").map(Number);const l=new Intl.DateTimeFormat("pt-BR",{month:"long"}).format(new Date(y,m-1,15));return l.charAt(0).toUpperCase()+l.slice(1);}
+function gmStepsMarkup(stageId){
+ const order=BONUS_STEPS.map(s=>s.id),at=order.indexOf(stageId);
+ return '<ol class="gm-steps">'+BONUS_STEPS.map((s,i)=>`<li class="${i<at?"is-done":i===at?"is-current":""}"><i aria-hidden="true">${i<at||(i===at&&stageId==="aprovado")?"✓":""}</i><span>${escapeHtml(s.label)}</span></li>`).join("")+'</ol>';
+}
+async function renderEmployeeBonusCard(goal,percent,employeeId){
+ const box=document.getElementById("employeeBonusCard");if(!box)return;
+ const month=currentMonthKey(),prev=previousMonthKey(month);
+ let entries=[];try{entries=await fetchEmployeeRecentEntries(employeeId);}catch(error){console.warn("RH Città - horas do mês indisponíveis:",error);}
+ const minutes=employeeMonthMinutes(entries,month);
+ const stage=bonusStage({percent,monthClosed:false});
+ const fixed=Number(goal.bonusFixed)||0,perHour=Number(goal.bonusPerHour)||0,configured=fixed>0||perHour>0;
+ let estimate="";
+ if(configured&&minutes>0){const hours=Number((minutes/60).toFixed(2)),amount=Math.round((fixed+perHour*hours)*100)/100;estimate=`<details class="gm-estimate"><summary>Ver minha estimativa</summary><p><b>${money(amount)}</b> se a meta for batida</p><small>${[fixed?money(fixed)+" fixo":"",perHour?money(perHour)+" × "+clockFormatMinutes(minutes):""].filter(Boolean).join(" + ")}. Valor final só depois da conferência do RH.</small></details>`;}
+ const participate=minutes>0?"":'<p class="gm-note">Trabalhe neste mês para participar do bônus.</p>';
+ // Mês passado: só aparece se a meta foi batida e a pessoa trabalhou nele.
+ let prevLine="";
+ try{
+  const prevMinutes=employeeMonthMinutes(entries,prev);
+  if(prevMinutes>0){
+   const prevGoal=await getDoc(doc(db,"goal_public",prev));
+   const prevPercent=prevGoal.exists()?Number(prevGoal.data().percent)||0:0;
+   if(prevPercent>=100){
+    const pay=await getDoc(doc(db,"goal_bonus_payments",prev+"_"+employeeId));
+    const s=bonusStage({percent:prevPercent,monthClosed:true,paid:pay.exists()&&pay.data().status==="paid"});
+    prevLine=`<p class="gm-prev"><span>${escapeHtml(monthNameLabel(prev))}</span><b class="gm-chip gm-chip-${s.id}">${s.id==="aprovado"?"✓ ":""}${escapeHtml(s.label)}</b></p>`;
+   }
+  }
+ }catch(error){console.warn("RH Città - status do bônus do mês passado indisponível:",error);}
+ if(!document.body.contains(box))return;
+ if(!configured&&!prevLine){box.hidden=true;return;}
+ box.hidden=false;
+ box.innerHTML=`<h3 class="gm-card-title">🎁 Seu bônus está em construção</h3>${configured?`<p class="gm-lead">${escapeHtml(stage.note)}</p>${gmStepsMarkup(stage.id)}${participate}${estimate}`:""}${prevLine}`;
 }
 async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
   const target=document.getElementById("employeeGoalSummary");if(!target)return;
   if(!employeeGoalsEligible(profile)){
-    target.innerHTML='<div class="emp-empty"><span>🔒</span><b>Ainda não liberada</b><p class="muted">Libera após 6 meses de casa.</p></div>';
+    target.innerHTML='<h3 class="gm-card-title">Nossa meta</h3><div class="emp-empty"><span>🔒</span><b>Ainda não liberada</b><p class="muted">Libera após 6 meses de casa.</p></div>';
     return;
   }
   const month=currentMonthKey();
   try{
     const snap=await getDoc(doc(db,"goal_public",month));
-    if(!snap.exists()){target.innerHTML='<div class="emp-empty"><span>🎯</span><b>Em preparação</b><p class="muted">O progresso aparece aqui quando o RH atualizar.</p></div>';return;}
+    if(!snap.exists()){target.innerHTML='<h3 class="gm-card-title">Nossa meta</h3><div class="emp-empty"><span>🎯</span><b>Em preparação</b><p class="muted">O progresso aparece aqui quando o RH cadastrar a meta do mês.</p></div>';return;}
     const goal=snap.data();
     const percent=Number(goal.percent)||0;
-    const bar=Math.min(100,Math.max(0,Number(goal.bar)||0));
-    const gaugeStatus=percent>=100?"green":percent>=70?"yellow":"red";
-    const gaugeLabel=percent>=100?"Meta atingida":percent>=70?"Atenção: em progresso":"Abaixo do ritmo esperado";
-    target.innerHTML=`<h2 class="employee-goal-percent">${percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</h2>
-      <div class="goal-gauge-wrap">
-        <div class="goal-gauge" role="meter" aria-label="Percentual da meta coletiva atingida" aria-valuenow="${Math.round(bar)}" aria-valuemin="0" aria-valuemax="100">
-          <span class="goal-gauge-marker" style="left:${bar}%"></span>
-        </div>
-        <div class="goal-gauge-scale"><span>0%</span><span>70%</span><span>100%</span></div>
-      </div>
-      <div class="goal-percent"><b class="goal-percent-value ${gaugeStatus}">${percent.toLocaleString("pt-BR",{maximumFractionDigits:1})}%</b><span>${gaugeLabel}</span></div>
-      ${goalBonusText(goal)?`<div class="employee-goal-bonus" id="employeeGoalBonus"><b>${escapeHtml(goalBonusText(goal))}</b></div>`:""}
-      <p class="muted">Cada atendimento conta. Vamos juntos!</p>`;
-    if(goalBonusText(goal))renderEmployeeGoalBonus(goal,percent,employeeId);
+    const bar=Math.min(100,Math.max(0,Number(goal.bar)||percent));
+    const msg=goalMessage(percent);
+    target.innerHTML=`<div class="gm-goal-head"><h3 class="gm-card-title">Nossa meta</h3><span class="gm-chip gm-chip-${msg.tone}">${escapeHtml(msg.status)}</span></div>
+      <p class="gm-percent">${gmPercentLabel(percent)}</p>
+      <div class="gm-track" role="progressbar" aria-label="Progresso da meta coletiva" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(bar)}"><span data-gm-bar="${bar}" style="width:0%"></span></div>
+      <p class="gm-message gm-${msg.tone}">${escapeHtml(msg.text)}</p>`;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{const fill=target.querySelector("[data-gm-bar]");if(fill)fill.style.width=fill.dataset.gmBar+"%";}));
+    renderEmployeeBonusCard(goal,percent,employeeId);
   }catch(error){
     console.error("RH Città - erro ao consultar meta para equipe:",error);
-    target.innerHTML='<p class="muted">Não foi possível carregar a meta agora.</p>';
+    target.innerHTML='<h3 class="gm-card-title">Nossa meta</h3><p class="muted">Não foi possível carregar a meta agora.</p>';
   }
+}
+let employeeTipState=null;
+function renderEmployeeTip(){
+ const box=document.getElementById("employeeTip");if(!box||!employeeTipState)return;
+ const {tips,employeeId,offset}=employeeTipState;
+ const tip=pickTip(tips,{dateKey:workDayKeyAt(),seed:employeeId,offset});
+ if(!tip){box.hidden=true;return;}
+ box.hidden=false;
+ box.innerHTML=`<div class="gm-tip-head"><span class="gm-eyebrow">💡 DICA DO DIA</span>${tip.category?`<small>${escapeHtml(categoryLabel(tip.category))}</small>`:""}</div>
+  <h3 class="gm-tip-title">${tip.emoji?`<span aria-hidden="true">${escapeHtml(tip.emoji)}</span> `:""}${escapeHtml(tip.title)}</h3>
+  ${tip.description?`<p class="gm-tip-text">${escapeHtml(tip.description)}</p>`:""}
+  ${tips.length>1?'<button type="button" class="gm-next" id="employeeNextTip">Outra dica ›</button>':""}`;
+ document.getElementById("employeeNextTip")?.addEventListener("click",()=>{employeeTipState.offset+=1;renderEmployeeTip();});
+}
+async function loadEmployeeTip(profile,employeeId){
+ const box=document.getElementById("employeeTip");if(!box)return;
+ try{
+  const snap=await getDocs(query(collection(db,"gamificationTips"),where("active","==",true)));
+  const tips=tipsForRoles(snap.docs.map(d=>({id:d.id,...d.data()})),profile?.roles);
+  employeeTipState={tips,employeeId,offset:0};
+  renderEmployeeTip();
+ }catch(error){console.warn("RH Città - dicas indisponíveis:",error);box.hidden=true;}
 }
 
 let selectedShiftEmployees=new Set();
@@ -1985,7 +2106,7 @@ async function saveCandidate(event){
  catch(err){console.error(err);error.textContent="Não foi possível salvar. Confira as regras do Firestore e tente novamente.";}
  finally{button.disabled=false;button.textContent="Salvar candidato";}
 }
-async function promoteCandidate(id,button){const candidate=recruitmentCache.find(c=>c.id===id);if(!candidate||candidate.stage!=="approved")return;let email=String(candidate.email||"").trim().toLowerCase();if(!email)email=String(prompt("Informe o e-mail Google verificado que será usado pelo freelancer para acessar o RH:")||"").trim().toLowerCase();if(!email.includes("@")||email.includes(" ")||email.lastIndexOf(".")<=email.indexOf("@")+1){alert("Informe um e-mail válido antes de promover.");return;}if(!confirm(`Criar cadastro ativo para ${candidate.name}? O candidato será mantido no histórico como contratado.`))return;button.disabled=true;try{const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(!matches.empty)throw new Error("Já existe um cadastro com este e-mail. Confira a equipe antes de continuar.");const ref=doc(collection(db,"employees"));const today=todayKey();await setDoc(ref,{uid:ref.id,fullName:candidate.name,phone:candidate.phone||"",email,status:"active",birthDate:"",birthday:"",admissionDate:today,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(today)),goalsManualOverride:false,pixKey:"",source:"recruitment",recruitmentCandidateId:id,linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});await updateDoc(doc(db,"recruitment_candidates",id),{stage:"hired",hiredEmployeeId:ref.id,hiredAt:serverTimestamp(),updatedAt:serverTimestamp()});await Promise.all([loadRecruitment()]);alert("Cadastro criado. O freelancer poderá entrar com a conta Google verificada correspondente ao e-mail informado.");}catch(error){console.error(error);alert(error.message||"Não foi possível promover o candidato.");}finally{button.disabled=false;}}
+async function promoteCandidate(id,button){const candidate=recruitmentCache.find(c=>c.id===id);if(!candidate||candidate.stage!=="approved")return;let email=String(candidate.email||"").trim().toLowerCase();if(!email)email=String(prompt("Informe o e-mail Google verificado que será usado pelo freelancer para acessar o RH:")||"").trim().toLowerCase();if(!email.includes("@")||email.includes(" ")||email.lastIndexOf(".")<=email.indexOf("@")+1){alert("Informe um e-mail válido antes de promover.");return;}if(!confirm(`Criar cadastro ativo para ${candidate.name}? O candidato será mantido no histórico como contratado.`))return;button.disabled=true;try{const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(!matches.empty)throw new Error("Já existe um cadastro com este e-mail. Confira a equipe antes de continuar.");const ref=doc(collection(db,"employees"));const today=todayKey();await setDoc(ref,{uid:ref.id,fullName:candidate.name,phone:candidate.phone||"",email,status:"active",birthDate:"",birthday:"",admissionDate:today,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(today)),goalsManualOverride:false,pixKey:"",roles:rolesFromCandidate(Array.isArray(candidate.roles)&&candidate.roles.length?candidate.roles:candidate.role),source:"recruitment",recruitmentCandidateId:id,linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});await updateDoc(doc(db,"recruitment_candidates",id),{stage:"hired",hiredEmployeeId:ref.id,hiredAt:serverTimestamp(),updatedAt:serverTimestamp()});await Promise.all([loadRecruitment()]);alert("Cadastro criado. O freelancer poderá entrar com a conta Google verificada correspondente ao e-mail informado.");}catch(error){console.error(error);alert(error.message||"Não foi possível promover o candidato.");}finally{button.disabled=false;}}
 async function updateCandidateStage(id,stage){
  if(!recruitmentStages.some(s=>s.id===stage))return;
  try{await updateDoc(doc(db,"recruitment_candidates",id),{stage,updatedAt:serverTimestamp()});const item=recruitmentCache.find(c=>c.id===id);if(item)item.stage=stage;renderRecruitmentCards();}
@@ -2801,6 +2922,7 @@ function openEmployeeEditor(employeeId){
     <label>Aniversário (DD/MM)<input name="birthday" maxlength="5" placeholder="DD/MM" pattern="^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$" value="${escapeHtml(p.birthday||(p.birthDate? p.birthDate.slice(8,10)+"/"+p.birthDate.slice(5,7):""))}"></label>
     <label>Chave PIX<input name="pixKey" maxlength="120" value="${escapeHtml(p.pixKey||"")}"></label>
    </div>
+   <fieldset class="employee-roles"><legend>Funções <small>(define as dicas do dia que a pessoa vê)</small></legend>${GAMIFICATION_ROLES.map(r=>`<label><input type="checkbox" name="roles" value="${r.id}" ${normalizeRoles(p.roles).includes(r.id)?"checked":""}> ${r.emoji} ${escapeHtml(r.label)}</label>`).join("")}</fieldset>
    <div class="employee-goal-access">
     <label><input type="checkbox" name="goalsManualOverride" ${p.goalsManualOverride===true?"checked":""}> Liberar visualização das metas antes dos 6 meses</label>
     <small>Após completar 6 meses da admissão, o acesso será automático, mesmo com esta opção desligada.</small>
@@ -2819,6 +2941,7 @@ async function saveEmployeeChanges(event,employeeId,emailLocked){
  event.preventDefault();if(!currentAdmin)return;
  const form=event.currentTarget,button=document.getElementById("saveEmployeeChanges"),error=document.getElementById("employeeEditError");
  const fullName=form.elements.fullName.value.trim(),phone=form.elements.phone.value.trim(),email=emailLocked?employeeCache.get(employeeId)?.email||"":form.elements.email.value.trim().toLowerCase(),admissionDate=form.elements.admissionDate.value,birthday=form.elements.birthday.value.trim(),pixKey=form.elements.pixKey.value.trim(),goalsManualOverride=form.elements.goalsManualOverride.checked;
+ const roles=normalizeRoles([...form.querySelectorAll('input[name="roles"]:checked')].map(i=>i.value));
  if(fullName.length<2){error.textContent="Informe o nome completo.";return;}
  if(birthday&&!/^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])$/.test(birthday)){error.textContent="Informe o aniversário no formato DD/MM.";return;}
  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){error.textContent="Informe um e-mail válido.";return;}
@@ -2827,7 +2950,7 @@ async function saveEmployeeChanges(event,employeeId,emailLocked){
   if(email&&!emailLocked){const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(matches.docs.some(d=>d.id!==employeeId&&d.data().status!=="pending"))throw new Error("Este e-mail já está cadastrado em outro perfil ativo.");}
   const eligibleDate=calculateGoalsEligibleAt(admissionDate);
   const goalsEligibleAt=eligibleDate?Timestamp.fromDate(eligibleDate):null;
-  await updateDoc(doc(db,"employees",employeeId),{fullName,phone,email,admissionDate,birthday,pixKey,goalsEligibleAt,goalsManualOverride,goalsOverrideUpdatedAt:serverTimestamp(),goalsOverrideUpdatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
+  await updateDoc(doc(db,"employees",employeeId),{fullName,phone,email,admissionDate,birthday,pixKey,roles,goalsEligibleAt,goalsManualOverride,goalsOverrideUpdatedAt:serverTimestamp(),goalsOverrideUpdatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
   closeEmployeeEditor();await loadEmployees();
  }catch(err){console.error("Erro ao editar colaborador:",err);error.textContent=err.message||"Não foi possível salvar. Confira as permissões do Firestore.";button.disabled=false;button.textContent="Salvar alterações";}
 }
@@ -2857,7 +2980,7 @@ async function loadEmployees(){
   const filterValue=document.getElementById("employeeStatusFilter")?.value||"all";
   const visibleRows=filterValue==="all"?rows:rows.filter(p=>p.status===filterValue);
   if(!visibleRows.length){target.innerHTML="<p class='muted'>Nenhum cadastro nesta categoria.</p>";return;}
-  target.innerHTML=visibleRows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="inactive"?"Inativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+(p.status==="active"&&!(Number(p.hourlyRate)>0)?" • <b class='pay-warn'>Sem valor da hora</b>":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="inactive"?"is-inactive":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button>"+(p.status==="active"?"<button class='btn btn-outline deactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Inativar</button>":p.status==="inactive"?"<button class='btn btn-outline reactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Reativar</button>":"")+(p.status==="pending"&&!p.linkedUid?"<button class='text-button employee-delete-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Excluir cadastro</button>":"")+"</div></article>";}).join("");
+  target.innerHTML=visibleRows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="inactive"?"Inativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+(normalizeRoles(p.roles).length?" • "+normalizeRoles(p.roles).map(roleLabel).map(escapeHtml).join(", "):"")+(p.status==="active"&&!(Number(p.hourlyRate)>0)?" • <b class='pay-warn'>Sem valor da hora</b>":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="inactive"?"is-inactive":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button>"+(p.status==="active"?"<button class='btn btn-outline deactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Inativar</button>":p.status==="inactive"?"<button class='btn btn-outline reactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Reativar</button>":"")+(p.status==="pending"&&!p.linkedUid?"<button class='text-button employee-delete-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Excluir cadastro</button>":"")+"</div></article>";}).join("");
   target.querySelectorAll(".edit-employee-btn").forEach(btn=>btn.addEventListener("click",()=>openEmployeeEditor(btn.dataset.employeeId)));
   target.querySelectorAll(".approve-btn").forEach(btn=>btn.addEventListener("click",()=>approveEmployee(btn.dataset.uid,btn)));
   target.querySelectorAll(".employee-delete-btn").forEach(btn=>btn.addEventListener("click",()=>deletePendingEmployee(btn.dataset.employeeId)));
@@ -2993,7 +3116,7 @@ function navigate(view){
   document.getElementById("goalForm").addEventListener("submit",saveGoal);
   document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
   document.getElementById("goalRealizedManual").addEventListener("change",refreshGoalRealizedAuto);
-  loadGoalForMonth();loadGoalHistory();
+  loadGoalForMonth();loadGoalHistory();bindTipsAdmin();
  }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("shiftList").addEventListener("click",event=>{handleWhatsappClick(event);const e=event.target.closest("[data-edit-shift]");if(e)startShiftEdit(e.dataset.editShift);const c=event.target.closest("[data-cancel-shift]");if(c)cancelShift(c.dataset.cancelShift);});document.getElementById("shiftDate").addEventListener("change",updateShiftSelectionUI);document.getElementById("repeatLastWeek").addEventListener("click",repeatLastWeekShifts);shiftMode="day";shiftMonthKey="";shiftMonthDates=new Set();document.querySelectorAll("[data-shift-mode]").forEach(b=>b.addEventListener("click",()=>{if(editingShiftId)stopShiftEdit();setShiftMode(b.dataset.shiftMode);}));document.getElementById("shiftMonthField").addEventListener("click",handleShiftMonthClick);document.getElementById("cancelShiftEdit").addEventListener("click",()=>{stopShiftEdit();document.getElementById("shiftError").textContent="";});document.getElementById("shiftNotify").addEventListener("click",handleWhatsappClick);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
  }else if(view==="reservations"){renderReservationsPage(content);
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
