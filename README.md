@@ -39,6 +39,10 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 - **Sugestões e reclamações:** canal anônimo da equipe (nome e e-mail não são gravados com a mensagem), com consulta restrita à administração.
 - **Painel inicial:** indicadores de equipe, captação, metas, indisponibilidades, aniversários e pendências, além do botão **Exportar dados (backup)**, que baixa um .json com todas as coleções (use de vez em quando, pois cada documento conta como uma leitura).
 
+## App no celular (PWA)
+- O RH Città pode ser instalado na tela inicial (Android: Chrome › Instalar app; iPhone: Safari › Compartilhar › Adicionar à Tela de Início). Passo a passo em `docs/INSTALAR-APP.md`; detalhes técnicos em `docs/PLANO-PWA.md`.
+- `sw.js` guarda só arquivos públicos (nunca Firestore, login ou APIs do Google). Ao alterar o `sw.js`, troque `SW_VERSION`.
+
 ## Tecnologia
 - HTML, CSS e JavaScript ES modules, hospedados no GitHub Pages.
 - Firebase Authentication (Google) e Cloud Firestore.
