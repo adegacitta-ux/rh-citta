@@ -2,7 +2,7 @@ import { auth, db } from "./firebase.js";
 import { renderReservationsPage } from "./reservations.js?v=20261210-nomes1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey } from "./payroll.mjs";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
-import { buildShiftWhatsAppMessage, shiftWhatsAppLink } from "./whatsapp.mjs";
+import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink } from "./whatsapp.mjs?v=20261211-whats2";
 import { buildDashboard } from "./dashboard.mjs?v=20261210-painel2";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -1614,15 +1614,43 @@ function shiftWhatsAppButton(shift,employee){
  const sent=whatsappNotifiedIds().has(shift.id);
  return `<a class="btn btn-outline btn-small whatsapp-btn${sent?" is-sent":""}" href="${escapeHtml(link)}" target="_blank" rel="noopener" data-whatsapp-shift="${escapeHtml(shift.id)}">${sent?"✓ Avisado • reenviar":"Avisar no WhatsApp"}</a>`;
 }
+// "Avisar todos": cada toque abre a próxima conversa ainda não avisada (o navegador só deixa abrir uma por toque).
+function whatsappQueueLabel(container){
+ const all=[...container.querySelectorAll("[data-whatsapp-shift]")],pending=all.filter(a=>!a.classList.contains("is-sent"));
+ if(!pending.length)return "✓ Todos avisados";
+ const name=pending[0].closest("[data-whatsapp-name]")?.dataset.whatsappName||"";
+ return "Avisar todos • próximo: "+name.split(" ")[0]+" ("+(all.length-pending.length+1)+" de "+all.length+")";
+}
+function refreshWhatsappQueues(){document.querySelectorAll("[data-whatsapp-queue]").forEach(button=>{const box=button.closest("[data-whatsapp-group]");if(box)button.textContent=whatsappQueueLabel(box);});}
+function whatsappDayActions(date,dayShifts,employeesById){
+ const active=dayShifts.filter(s=>s.status!=="cancelled"&&(s.responseStatus||"pending")!=="declined");
+ if(!active.length||date==="sem-data"||date<todayKey())return "";
+ const people=active.slice().sort((a,b)=>(a.start||"").localeCompare(b.start||"")).map(s=>({name:employeesById.get(s.uid)?.fullName||"Freelancer",start:s.start,end:s.end,role:s.role}));
+ const groupLink=groupWhatsAppLink(buildDayGroupWhatsAppMessage({date,people,appUrl:location.origin+location.pathname}));
+ return `<div class="whatsapp-day-actions"><button type="button" class="btn btn-small whatsapp-btn whatsapp-all" data-whatsapp-queue>Avisar todos</button><a class="btn btn-outline btn-small whatsapp-btn" href="${escapeHtml(groupLink)}" target="_blank" rel="noopener">📣 Mandar no grupo</a></div>`;
+}
 function handleWhatsappClick(event){
+ const queue=event.target.closest("[data-whatsapp-queue]");
+ if(queue){
+  const box=queue.closest("[data-whatsapp-group]");
+  const next=box&&[...box.querySelectorAll("[data-whatsapp-shift]")].find(a=>!a.classList.contains("is-sent"));
+  if(!next){queue.textContent="✓ Todos avisados";return;}
+  window.open(next.href,"_blank","noopener");
+  markWhatsappNotified(next.dataset.whatsappShift);
+  document.querySelectorAll('[data-whatsapp-shift="'+CSS.escape(next.dataset.whatsappShift)+'"]').forEach(b=>{b.classList.add("is-sent");b.textContent="✓ Avisado • reenviar";});
+  refreshWhatsappQueues();
+  return;
+ }
  const button=event.target.closest("[data-whatsapp-shift]");if(!button)return;
  markWhatsappNotified(button.dataset.whatsappShift);
  document.querySelectorAll('[data-whatsapp-shift="'+CSS.escape(button.dataset.whatsappShift)+'"]').forEach(b=>{b.classList.add("is-sent");b.textContent="✓ Avisado • reenviar";});
+ refreshWhatsappQueues();
 }
 function renderShiftNotify(created){
  const target=document.getElementById("shiftNotify");if(!target)return;
  if(!created.length){target.innerHTML="";return;}
- target.innerHTML=`<div class="shift-notify-box"><b>Avise quem foi escalado</b><small class="muted">Cada botão abre o WhatsApp com a mensagem pronta. É só tocar em Enviar.</small>${created.map(({shift,employee})=>`<div class="shift-notify-row"><span>${escapeHtml(employee?.fullName||"Freelancer")}</span>${shiftWhatsAppButton(shift,employee)}</div>`).join("")}</div>`;
+ target.innerHTML=`<div class="shift-notify-box" data-whatsapp-group><b>Avise quem foi escalado</b><small class="muted">Cada botão abre o WhatsApp com a mensagem pronta. É só tocar em Enviar e voltar aqui.</small>${created.length>1?'<button type="button" class="btn btn-small whatsapp-btn whatsapp-all" data-whatsapp-queue>Avisar todos</button>':""}${created.map(({shift,employee})=>`<div class="shift-notify-row" data-whatsapp-name="${escapeHtml(employee?.fullName||"")}"><span>${escapeHtml(employee?.fullName||"Freelancer")}</span>${shiftWhatsAppButton(shift,employee)}</div>`).join("")}</div>`;
+ refreshWhatsappQueues();
 }
 
 async function loadActiveAgenda(){
@@ -1657,15 +1685,16 @@ async function loadActiveAgenda(){
    return groups;
   },{});
   list.innerHTML=shiftRows.length?Object.entries(shiftsByDate).map(([date,dayShifts])=>`
-   <section class="shift-day-group">
-    <div class="shift-day-heading"><b>${date==="sem-data"?"Data não definida":dateLabel(date)}</b><span>${dayShifts.length} ${dayShifts.length===1?"pessoa escalada":"pessoas escaladas"}</span></div>
+   <section class="shift-day-group" data-whatsapp-group>
+    <div class="shift-day-heading"><b>${date==="sem-data"?"Data não definida":dateLabel(date)}</b><span>${dayShifts.length} ${dayShifts.length===1?"pessoa escalada":"pessoas escaladas"}</span>${whatsappDayActions(date,dayShifts,employeesById)}</div>
     <div class="shift-day-people">${dayShifts.map(s=>{
      const response=s.responseStatus||"pending";
      const responseLabel=response==="confirmed"?"Confirmado":response==="declined"?"Recusado":"Pendente";
      const responseClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
-     return `<article class="agenda-row"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span>${response==="pending"||response==="confirmed"?shiftWhatsAppButton(s,employeesById.get(s.uid)):""}${s.status!=="cancelled"&&(s.date||"")>=todayKey()?`<span class="shift-row-actions"><button type="button" class="text-button" data-edit-shift="${escapeHtml(s.id)}">Editar</button><button type="button" class="text-button shift-cancel" data-cancel-shift="${escapeHtml(s.id)}">Cancelar</button></span>`:""}</div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
+     return `<article class="agenda-row" data-whatsapp-name="${escapeHtml(names[s.uid]||"")}"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span>${response==="pending"||response==="confirmed"?shiftWhatsAppButton(s,employeesById.get(s.uid)):""}${s.status!=="cancelled"&&(s.date||"")>=todayKey()?`<span class="shift-row-actions"><button type="button" class="text-button" data-edit-shift="${escapeHtml(s.id)}">Editar</button><button type="button" class="text-button shift-cancel" data-cancel-shift="${escapeHtml(s.id)}">Cancelar</button></span>`:""}</div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
     }).join("")}</div>
    </section>`).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
+  refreshWhatsappQueues();
   const unavailableList=document.getElementById("unavailableList");
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   unavailableList.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)} • ${escapeHtml(names[u.uid]||"Freelancer")}</b><small>${escapeHtml(u.reason||"Sem observação")}</small></div><div class="agenda-row-actions"><span class="agenda-tag unavailable-tag">Indisponível</span><button type="button" class="text-button agenda-action" data-remove-availability="${escapeHtml(u.id)}">Remover</button></div></article>`).join(""):'<p class="muted">Nenhuma indisponibilidade informada.</p>';

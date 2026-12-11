@@ -32,3 +32,17 @@ test("link is empty without a valid phone and encodes the text", () => {
   assert.equal(shiftWhatsAppLink("123", "oi"), "");
   assert.equal(shiftWhatsAppLink("(19) 99999-8888", "oi & tchau"), "https://wa.me/5519999998888?text=oi%20%26%20tchau");
 });
+
+import { buildDayGroupWhatsAppMessage, groupWhatsAppLink } from "./whatsapp.mjs";
+
+test("group message lists everyone of the day", () => {
+  const text = buildDayGroupWhatsAppMessage({ date: "2026-12-12", people: [
+    { name: "Maria Souza", start: "18:00", end: "02:00", role: "salão" },
+    { name: "João", start: "", end: "" },
+  ], appUrl: "https://x.test/" });
+  assert.match(text, /^📣 Escala do Città — sábado, 12\/12/);
+  assert.match(text, /• Maria Souza — 18:00 às 02:00 \(dia seguinte\) — salão/);
+  assert.match(text, /• João — horário a combinar/);
+  assert.match(text, /https:\/\/x\.test\//);
+  assert.equal(groupWhatsAppLink("a b"), "https://wa.me/?text=a%20b");
+});
