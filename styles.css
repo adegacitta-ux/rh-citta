@@ -744,3 +744,12 @@ body{background:var(--paper);color:var(--ink)}
 .cal-day.selected{background:#6543c5;border-color:#6543c5;color:#fff}
 .cal-day:disabled{opacity:.35;cursor:default}
 .shift-month-field[hidden],#shiftDateField[hidden]{display:none}
+/* Taxa: % para a equipe e quem recebe */
+.service-percent-chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px;max-width:760px}
+.service-percent-chips .employee-choice{flex:0 1 auto;min-width:64px;padding:9px 14px}
+.service-team-hint{margin:-4px 0 10px;font-size:12px}
+.employee-choice small{font-weight:500;opacity:.75}
+.employee-choice:not(.selected)[data-service-recipient]{background:#fff;color:#8a93a3;text-decoration:line-through}
+.service-add-person{display:flex;flex-direction:column;gap:6px;margin:12px 0 0;max-width:360px;font-size:13px;color:#606b7b}
+.service-add-person select{min-height:42px}
+@media(max-width:700px){.service-percent-chips .employee-choice{flex:1 1 56px;min-width:0}}

@@ -4,7 +4,8 @@ import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, 
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage } from "./whatsapp.mjs?v=20261211-mes1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate } from "./escala-mes.mjs?v=20261211-mes1";
-import { buildDashboard } from "./dashboard.mjs?v=20261210-painel2";
+import { buildDashboard } from "./dashboard.mjs?v=20261211-taxa1";
+import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
 const GOOGLE_CALENDAR_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
@@ -30,7 +31,7 @@ let timeClockAdminUnsubscribe=null;
 let timeClockAdminKnownIds=null;
 let timeClockAdminRows=[];
 let payScreenRows=[];
-let serviceDayWorkers=[],serviceNightExisting=null,serviceNightLocked=false,serviceOpenShifts=[],pendingExitFixId=null;
+let serviceDayWorkers=[],serviceRecipients=[],serviceAddedRecipients=[],serviceDefaultPercent=null,serviceNightExisting=null,serviceNightLocked=false,serviceOpenShifts=[],pendingExitFixId=null;
 let employeeClockReminderTimer=null;
 
 function escapeHtml(value=""){
@@ -1170,7 +1171,7 @@ const SERVICE_FEE_RATE=0.10;
 async function serviceRevenueForMonth(month){
  const last=addDaysKey(addDaysKey(month+"-01",32).slice(0,8)+"01",-1);
  const snap=await getDocs(query(collection(db,"service_nights"),where("date",">=",month+"-01"),where("date","<=",last)));
- const fee=snap.docs.reduce((sum,d)=>sum+(Number(d.data().totalAmount)||0),0);
+ const fee=snap.docs.reduce((sum,d)=>sum+serviceNightCollected(d.data()),0); // taxa cheia, não só a parte paga à equipe
  return {fee:Number(fee.toFixed(2)),revenue:Number((fee/SERVICE_FEE_RATE).toFixed(2)),nights:snap.size};
 }
 function goalPublicPayload(month,targetAmount,realizedAmount,extra={}){
@@ -2290,8 +2291,12 @@ function legacyPayrollMarkup(){
  <form id="serviceForm" class="goal-form"><div class="goal-fields service-fields">
  <label>Data da noite<input id="serviceDate" type="date" required></label>
  <label>Total captado em 10% (R$)<input id="serviceAmount" type="number" min="0.01" step="0.01" placeholder="0,00" required></label>
- </div><div class="service-team-heading"><b>Freelancers que trabalharam nesta data</b><span id="serviceSelectedCount">Carregando...</span></div>
+ <label>Quanto da taxa vai para a equipe (%)<input id="servicePercent" type="number" min="1" max="100" step="0.1" inputmode="decimal" placeholder="Ex.: 30" required></label>
+ </div><div class="service-percent-chips" id="servicePercentChips" aria-label="Atalhos de percentual">${PAYOUT_PERCENT_OPTIONS.map(v=>`<button class="employee-choice" type="button" data-service-percent="${v}">${v}%</button>`).join("")}</div>
+ <div class="service-team-heading"><b>Quem recebe a taxa</b><span id="serviceSelectedCount">Carregando...</span></div>
+ <p class="muted service-team-hint">Já vem marcado quem bateu ponto nesta data. Toque no nome para tirar ou colocar.</p>
  <div id="serviceOpenWarning" class="service-open-warning" role="alert"></div><div id="serviceTeamButtons" class="employee-choice-buttons"><p class="muted">Carregando registros de trabalho...</p></div>
+ <label class="service-add-person">Adicionar quem não bateu ponto<select id="serviceAddPerson"><option value="">Escolher pessoa...</option></select></label>
  <div id="serviceCorrectionNote"></div>
  <div class="service-preview" id="servicePreview"><p class="muted">Informe o valor e confirme os registros de trabalho desta data para visualizar o rateio.</p></div>
  <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit" disabled>Salvar fechamento da noite</button></form></div>
@@ -2527,7 +2532,47 @@ function downloadClockReportCsv(rows,from,to){
  const blob=new Blob(["\ufeff"+lines.map(line=>line.map(cell).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
  a.href=url;a.download=`ponto-${from}-a-${to}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
-function selectedServiceWorkers(){return serviceDayWorkers;}
+function selectedServiceWorkers(){return serviceRecipients.filter(r=>r.selected);}
+function servicePercentValue(){return normalizePayoutPercent(document.getElementById("servicePercent")?.value);}
+// Percentual padrão = o da última noite lançada (noites antigas = 100%). Uma leitura só.
+async function loadDefaultServicePercent(){
+ if(serviceDefaultPercent!==null)return serviceDefaultPercent;
+ try{const snap=await getDocs(query(collection(db,"service_nights"),orderBy("date","desc"),limit(1)));serviceDefaultPercent=snap.empty?100:serviceNightPercent(snap.docs[0].data());}
+ catch(error){console.warn("RH Città - percentual padrão da taxa:",error);serviceDefaultPercent=100;}
+ return serviceDefaultPercent;
+}
+async function ensureServiceTeam(){
+ if(serviceTeam.length)return serviceTeam;
+ try{const snap=await getDocs(collection(db,"employees"));serviceTeam=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(p=>p.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));}
+ catch(error){console.warn("RH Città - equipe para a taxa:",error);}
+ return serviceTeam;
+}
+function syncServicePercentChips(){
+ const value=servicePercentValue();
+ document.querySelectorAll("[data-service-percent]").forEach(b=>{const on=Number(b.dataset.servicePercent)===value;b.classList.toggle("selected",on);b.setAttribute("aria-pressed",String(on));b.disabled=serviceNightLocked;});
+}
+function renderServiceRecipients(){
+ const target=document.getElementById("serviceTeamButtons");if(!target)return;
+ target.innerHTML=serviceRecipients.length?serviceRecipients.map(r=>`<button type="button" class="employee-choice ${r.selected?"selected":""}" data-service-recipient="${escapeHtml(r.uid)}" aria-pressed="${r.selected}" ${serviceNightLocked?"disabled":""}>${r.selected?"✓ ":""}${escapeHtml(r.name)}${r.worked?"":' <small>(sem ponto)</small>'}</button>`).join(""):'<p class="muted">Ninguém com ponto fechado nesta data. Se alguém deve receber, adicione abaixo.</p>';
+ const select=document.getElementById("serviceAddPerson");
+ if(select){const have=new Set(serviceRecipients.map(r=>r.uid)),options=serviceTeam.filter(p=>!have.has(p.uid));select.innerHTML='<option value="">Escolher pessoa...</option>'+options.map(p=>`<option value="${escapeHtml(p.uid)}">${escapeHtml(p.fullName||"Freelancer")}</option>`).join("");select.disabled=serviceNightLocked||!options.length;}
+ const button=document.getElementById("saveServiceBtn");if(button)button.disabled=serviceNightLocked||!selectedServiceWorkers().length;
+ const percentInput=document.getElementById("servicePercent");if(percentInput)percentInput.disabled=serviceNightLocked;
+ updateServicePreview();
+}
+function toggleServiceRecipient(uid){
+ if(serviceNightLocked)return;
+ const r=serviceRecipients.find(x=>x.uid===uid);if(!r)return;
+ r.selected=!r.selected;renderServiceRecipients();
+}
+function addServiceRecipient(uid){
+ if(!uid||serviceNightLocked)return;
+ const person=serviceTeam.find(p=>p.uid===uid);if(!person)return;
+ const existing=serviceRecipients.find(r=>r.uid===uid);
+ if(existing)existing.selected=true;
+ else{const added={uid,name:person.fullName||"Freelancer"};serviceAddedRecipients.push(added);serviceRecipients.push({...added,worked:false,selected:true});serviceRecipients.sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));}
+ renderServiceRecipients();
+}
 function renderServiceOpenWarning(date){
  const box=document.getElementById("serviceOpenWarning");if(!box)return;
  if(!serviceOpenShifts.length){box.innerHTML="";return;}
@@ -2539,17 +2584,19 @@ function openExitFix(entryId,date){
  const filter=document.getElementById("clockDayFilter");if(filter&&date){filter.value=date;loadTimeClockAdmin();}
 }
 function updateServicePreview(){
- const amount=Number(document.getElementById("serviceAmount")?.value)||0,workers=selectedServiceWorkers(),preview=document.getElementById("servicePreview"),count=document.getElementById("serviceSelectedCount");
- if(!preview)return;if(count)count.textContent=workers.length+` selecionado${workers.length===1?"":"s"}`;
- if(!amount||!workers.length){preview.innerHTML='<p class="muted">Informe o valor e confirme os registros de trabalho desta data para visualizar o rateio.</p>';return;}
- const shares=buildDailyServiceShares(amount,workers),share=shares.reduce((sum,item)=>sum+item.amount,0)/shares.length;
- preview.innerHTML=`<div class="service-total"><span>Total captado em taxa de serviço</span><b>${money(amount)}</b></div><div class="service-total"><span>${workers.length} pessoas com trabalho registrado • rateio igualitário</span><b>${money(share)}</b></div><div class="service-shares">${shares.map(w=>`<div><span>${escapeHtml(w.name)}</span><b>${money(w.amount)}</b></div>`).join("")}</div>`;
+ const amount=Number(document.getElementById("serviceAmount")?.value)||0,percent=servicePercentValue(),workers=selectedServiceWorkers(),preview=document.getElementById("servicePreview"),count=document.getElementById("serviceSelectedCount");
+ syncServicePercentChips();
+ if(!preview)return;if(count)count.textContent=workers.length+` de ${serviceRecipients.length} recebe${workers.length===1?"":"m"}`;
+ const payout=servicePayoutAmount(amount,percent);
+ if(!amount||!percent||!workers.length||payout<=0){preview.innerHTML=`<p class="muted">${!percent&&amount?"Escolha quanto da taxa vai para a equipe (1 a 100%).":!workers.length&&amount?"Marque pelo menos uma pessoa para receber.":"Informe o valor e o percentual para ver quanto cada um recebe."}</p>`;return;}
+ const shares=buildDailyServiceShares(payout,workers),share=payout/shares.length;
+ preview.innerHTML=`<div class="service-total"><span>Taxa captada na noite (10%)</span><b>${money(amount)}</b></div><div class="service-total"><span>Para a equipe (${percent.toLocaleString("pt-BR")}%)</span><b>${money(payout)}</b></div>${percent<100?`<div class="service-total"><span>Fica com a casa</span><b>${money(amount-payout)}</b></div>`:""}<div class="service-total"><span>${workers.length} ${workers.length===1?"pessoa":"pessoas"} • divisão igual</span><b>${money(share)} cada</b></div><div class="service-shares">${shares.map(w=>`<div><span>${escapeHtml(w.name)}</span><b>${money(w.amount)}</b></div>`).join("")}</div>`;
 }
 async function loadServiceTeamForDate(){
  const target=document.getElementById("serviceTeamButtons"),date=document.getElementById("serviceDate")?.value;if(!target||!date)return;
  target.innerHTML='<p class="muted">Consultando registros de trabalho...</p>';serviceDayWorkers=[];serviceOpenShifts=[];renderServiceOpenWarning(date);
  try{
-  const [clockSnap,payrollSnap,existingSnap]=await Promise.all([getDocs(clockEntriesRangeQuery(date,date)),getDocs(query(collection(db,"payroll_entries"),where("date","==",date))),getDocs(query(collection(db,"service_nights"),where("date","==",date)))]);
+  const [clockSnap,payrollSnap,existingSnap,defaultPercent]=await Promise.all([getDocs(clockEntriesRangeQuery(date,date)),getDocs(query(collection(db,"payroll_entries"),where("date","==",date))),getDocs(query(collection(db,"service_nights"),where("date","==",date))),loadDefaultServicePercent(),ensureServiceTeam()]);
   const workers=new Map();
   clockSnap.docs.forEach(d=>{const x=d.data();if(x.entryAt&&x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId)workers.set(x.employeeId,{uid:x.employeeId,name:x.employeeName||"Freelancer"});});
   // Quem está com a saída em aberto não entra no rateio: avisa em vez de deixar a pessoa de fora calada.
@@ -2561,43 +2608,49 @@ async function loadServiceTeamForDate(){
   let paidNames=[];
   if(serviceNightExisting){const uids=new Set([...(serviceNightExisting.participants||[]).map(p=>p.uid),...serviceDayWorkers.map(p=>p.uid)]);const paySnap=await getDocs(query(collection(db,"daily_payments"),where("date","==",date)));paidNames=paySnap.docs.map(d=>d.data()).filter(x=>x.status==="paid"&&uids.has(x.employeeId)).map(x=>x.employeeName||"Freelancer");}
   serviceNightLocked=paidNames.length>0;
-  target.innerHTML=serviceDayWorkers.length?serviceDayWorkers.map(p=>`<span class="employee-choice selected" aria-label="Incluído no rateio">${escapeHtml(p.name)}</span>`).join(""):'<p class="muted">Nenhum freelancer com ponto fechado ou horas aprovadas nesta data.</p>';
+  serviceRecipients=buildRecipientChoices({workers:serviceDayWorkers,existing:serviceNightExisting,added:serviceAddedRecipients});
+  const percentInput=document.getElementById("servicePercent");
+  if(percentInput&&(serviceNightExisting||!percentInput.value))percentInput.value=serviceNightExisting?serviceNightPercent(serviceNightExisting):defaultPercent;
   const note=document.getElementById("serviceCorrectionNote");
-  if(note)note.innerHTML=!serviceNightExisting?"":serviceNightLocked?`<p class="muted">Taxa desta data já salva (${money(serviceNightExisting.totalAmount)}). Não dá para corrigir porque já foi pago: ${escapeHtml(paidNames.join(", "))}. Para corrigir, desfaça o pagamento em Pagar.</p>`:`<p class="muted">Taxa desta data já salva (${money(serviceNightExisting.totalAmount)}). Ninguém recebeu ainda, então você pode corrigir o valor. Quem entra no rateio vem do ponto do dia; a versão anterior fica no histórico.</p>`;
-  const amountInput=document.getElementById("serviceAmount");if(serviceNightExisting&&amountInput&&!amountInput.value)amountInput.value=Number(serviceNightExisting.totalAmount||0).toFixed(2);
-  const button=document.getElementById("saveServiceBtn");if(button){button.disabled=serviceNightLocked||!serviceDayWorkers.length;button.textContent=!serviceNightExisting?"Salvar fechamento da noite":serviceNightLocked?"Taxa desta data já paga":"Corrigir taxa desta data";}
-  updateServicePreview();
- }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível consultar quem trabalhou nesta data.</p>';serviceDayWorkers=[];updateServicePreview();}
+  if(note)note.innerHTML=!serviceNightExisting?"":serviceNightLocked?`<p class="muted">Taxa desta data já salva (${money(serviceNightCollected(serviceNightExisting))}, ${serviceNightPercent(serviceNightExisting).toLocaleString("pt-BR")}% para a equipe). Não dá para corrigir porque já foi pago: ${escapeHtml(paidNames.join(", "))}. Para corrigir, desfaça o pagamento em Pagar.</p>`:`<p class="muted">Taxa desta data já salva (${money(serviceNightCollected(serviceNightExisting))}, ${serviceNightPercent(serviceNightExisting).toLocaleString("pt-BR")}% para a equipe). Ninguém recebeu ainda, então você pode corrigir o valor, o percentual e quem recebe. A versão anterior fica no histórico.</p>`;
+  const amountInput=document.getElementById("serviceAmount");if(serviceNightExisting&&amountInput&&!amountInput.value)amountInput.value=Number(serviceNightCollected(serviceNightExisting)).toFixed(2);
+  const button=document.getElementById("saveServiceBtn");if(button){button.textContent=!serviceNightExisting?"Salvar fechamento da noite":serviceNightLocked?"Taxa desta data já paga":"Corrigir taxa desta data";}
+  renderServiceRecipients();
+ }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível consultar quem trabalhou nesta data.</p>';serviceDayWorkers=[];serviceRecipients=[];updateServicePreview();}
 }
 async function saveServiceNight(event){
- event.preventDefault();const button=document.getElementById("saveServiceBtn"),error=document.getElementById("serviceError"),date=document.getElementById("serviceDate").value,amount=Number(document.getElementById("serviceAmount").value),workers=selectedServiceWorkers();
+ event.preventDefault();const button=document.getElementById("saveServiceBtn"),error=document.getElementById("serviceError"),date=document.getElementById("serviceDate").value,amount=Number(document.getElementById("serviceAmount").value),percent=servicePercentValue(),workers=selectedServiceWorkers();
  error.textContent="";
- if(!date||!Number.isFinite(amount)||amount<=0||!workers.length){error.textContent="Informe a data, um valor maior que zero e confirme quem trabalhou no ponto do dia.";return;}
+ if(!date||!Number.isFinite(amount)||amount<=0){error.textContent="Informe a data e o valor da taxa captada.";return;}
+ if(!percent){error.textContent="Informe quanto da taxa vai para a equipe (de 1 a 100%).";return;}
+ if(!workers.length){error.textContent="Marque pelo menos uma pessoa para receber a taxa.";return;}
+ const payout=servicePayoutAmount(amount,percent);
+ if(payout<=0){error.textContent="O valor para a equipe ficou zerado. Confira o valor e o percentual.";return;}
  const correcting=Boolean(serviceNightExisting&&serviceNightExisting.date===date);
  if(serviceOpenShifts.length&&!confirm("Atenção: "+serviceOpenShifts.map(x=>x.name).join(", ")+(serviceOpenShifts.length===1?" está":" estão")+" com a saída em aberto e vai ficar FORA do rateio.\n\nO melhor é registrar a saída antes. Salvar mesmo assim?"))return;
  if(correcting&&!confirm("Corrigir a taxa desta data? A versão anterior fica guardada no histórico."))return;
  button.disabled=true;button.textContent="Salvando...";
  try{
   if((await getDoc(doc(db,"payroll_closures",date.slice(0,7)))).exists())throw new Error("Esta competência já foi fechada. O snapshot histórico foi preservado.");
-  const shares=buildDailyServiceShares(amount,workers),ref=doc(db,"service_nights",correcting&&serviceNightExisting.id?serviceNightExisting.id:date),total=Number(shares.reduce((sum,item)=>sum+item.amount,0).toFixed(2));
+  const shares=buildDailyServiceShares(payout,workers),ref=doc(db,"service_nights",correcting&&serviceNightExisting.id?serviceNightExisting.id:date),total=Number(shares.reduce((sum,item)=>sum+item.amount,0).toFixed(2));
   if(!correcting){
    const old=await getDocs(query(collection(db,"service_nights"),where("date","==",date)));
    if(!old.empty)throw new Error("O fechamento da taxa de serviço desta data já existe. Recarregue a data para corrigir.");
-   const payload={date,totalAmount:total,distributionMethod:"equal",participantCount:workers.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
+   const payload={date,totalAmount:total,collectedAmount:Number(amount.toFixed(2)),payoutPercent:percent,distributionMethod:"equal",participantCount:workers.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
    await runTransaction(db,async transaction=>{const prior=await transaction.get(ref);if(prior.exists())throw new Error("O fechamento desta data já existe e foi preservado.");transaction.set(ref,payload);shares.forEach(share=>transaction.set(doc(db,"service_shares",serviceShareId(date,share.uid)),serviceSharePayload(date,share)));});
   }else{
    const paySnap=await getDocs(query(collection(db,"daily_payments"),where("date","==",date)));
    const prior=(await getDoc(ref)).data()||serviceNightExisting,uids=new Set([...(prior.participants||[]).map(p=>p.uid),...shares.map(p=>p.uid)]);
    const paid=paySnap.docs.map(d=>d.data()).filter(x=>x.status==="paid"&&uids.has(x.employeeId));
    if(paid.length)throw new Error("Já foi pago para "+paid.map(x=>x.employeeName||"Freelancer").join(", ")+". Desfaça o pagamento antes de corrigir a taxa.");
-   const history=[...(Array.isArray(prior.history)?prior.history:[]),{totalAmount:Number(prior.totalAmount)||0,participantCount:prior.participantCount||(prior.participants||[]).length,participants:prior.participants||[],changedAt:new Date().toISOString(),changedBy:auth.currentUser.uid}];
+   const history=[...(Array.isArray(prior.history)?prior.history:[]),{totalAmount:Number(prior.totalAmount)||0,collectedAmount:serviceNightCollected(prior),payoutPercent:serviceNightPercent(prior),participantCount:prior.participantCount||(prior.participants||[]).length,participants:prior.participants||[],changedAt:new Date().toISOString(),changedBy:auth.currentUser.uid}];
    const keep=new Set(shares.map(p=>p.uid)),batch=writeBatch(db);
-   batch.set(ref,{date,totalAmount:total,distributionMethod:"equal",participantCount:workers.length,participants:shares,history,createdAt:prior.createdAt||serverTimestamp(),createdBy:prior.createdBy||auth.currentUser.uid,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
+   batch.set(ref,{date,totalAmount:total,collectedAmount:Number(amount.toFixed(2)),payoutPercent:percent,distributionMethod:"equal",participantCount:workers.length,participants:shares,history,createdAt:prior.createdAt||serverTimestamp(),createdBy:prior.createdBy||auth.currentUser.uid,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
    shares.forEach(share=>batch.set(doc(db,"service_shares",serviceShareId(date,share.uid)),serviceSharePayload(date,share)));
    (prior.participants||[]).forEach(p=>{if(p?.uid&&!keep.has(p.uid))batch.delete(doc(db,"service_shares",serviceShareId(date,p.uid)));});
    await batch.commit();
   }
-  document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";updateServicePreview();await loadServiceHistory();
+  document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";document.getElementById("servicePercent").value=percent;serviceDefaultPercent=percent;serviceAddedRecipients=[];updateServicePreview();await loadServiceHistory();
   await syncGoalRealizedFromService(date.slice(0,7));
   if(document.getElementById("payList"))loadPayScreen();
  }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
@@ -2619,7 +2672,7 @@ async function backfillServiceShares(nights){
 async function loadServiceHistory(){
  const target=document.getElementById("serviceHistory");if(!target)return;
  try{const snap=await getDocs(collection(db,"service_nights"));const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));backfillServiceShares(rows);
- target.innerHTML=rows.length?rows.map(n=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(n.date)}</b><small>${n.participantCount||n.participants?.length||0} participantes • Rateio igualitário${n.history?.length?` • corrigida ${n.history.length}x`:""}</small></div><strong>${money(n.totalAmount)}</strong></div><div class="service-shares">${(n.participants||[]).map(p=>`<div><span>${escapeHtml(p.name)}</span><b>${money(p.amount)}</b></div>`).join("")}</div>${n.history?.length?`<details class="service-history-old"><summary>Versões anteriores</summary>${n.history.slice().reverse().map(h=>`<p class="muted">Até ${escapeHtml(new Date(h.changedAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}))}: ${money(h.totalAmount)} para ${h.participantCount||0} pessoas (${escapeHtml((h.participants||[]).map(p=>p.name).join(", "))})</p>`).join("")}</details>`:""}</article>`).join(""):'<p class="muted">Nenhum fechamento registrado ainda.</p>';
+ target.innerHTML=rows.length?rows.map(n=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(n.date)}</b><small>Taxa ${money(serviceNightCollected(n))} • ${serviceNightPercent(n).toLocaleString("pt-BR")}% para ${n.participantCount||n.participants?.length||0} ${(n.participantCount||n.participants?.length||0)===1?"pessoa":"pessoas"}${n.history?.length?` • corrigida ${n.history.length}x`:""}</small></div><strong>${money(n.totalAmount)}</strong></div><div class="service-shares">${(n.participants||[]).map(p=>`<div><span>${escapeHtml(p.name)}</span><b>${money(p.amount)}</b></div>`).join("")}</div>${n.history?.length?`<details class="service-history-old"><summary>Versões anteriores</summary>${n.history.slice().reverse().map(h=>`<p class="muted">Até ${escapeHtml(new Date(h.changedAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}))}: taxa ${money(serviceNightCollected(h))}, ${serviceNightPercent(h).toLocaleString("pt-BR")}% = ${money(h.totalAmount)} para ${h.participantCount||0} pessoas (${escapeHtml((h.participants||[]).map(p=>p.name).join(", "))})</p>`).join("")}</details>`:""}</article>`).join(""):'<p class="muted">Nenhum fechamento registrado ainda.</p>';
  }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar o histórico.</p>';}
 }
 async function loadPayrollRates(){
@@ -2675,7 +2728,11 @@ function bindPaymentsPage(){
 }
 function bindServiceForm(){
  document.getElementById("serviceDate").value=workDayKeyAt();
- document.getElementById("serviceDate").addEventListener("change",()=>{document.getElementById("serviceAmount").value="";loadServiceTeamForDate();});
+ document.getElementById("serviceDate").addEventListener("change",()=>{document.getElementById("serviceAmount").value="";document.getElementById("servicePercent").value="";serviceAddedRecipients=[];loadServiceTeamForDate();});
+ document.getElementById("servicePercent").addEventListener("input",updateServicePreview);
+ document.getElementById("servicePercentChips").addEventListener("click",event=>{const b=event.target.closest("[data-service-percent]");if(!b||serviceNightLocked)return;document.getElementById("servicePercent").value=b.dataset.servicePercent;updateServicePreview();});
+ document.getElementById("serviceTeamButtons").addEventListener("click",event=>{const b=event.target.closest("[data-service-recipient]");if(b)toggleServiceRecipient(b.dataset.serviceRecipient);});
+ document.getElementById("serviceAddPerson").addEventListener("change",event=>{addServiceRecipient(event.target.value);event.target.value="";});
  document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
  document.getElementById("serviceOpenWarning").addEventListener("click",event=>{const b=event.target.closest("[data-fix-open-exit]");if(b)openExitFix(b.dataset.fixOpenExit,b.dataset.fixDate);});
  document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);

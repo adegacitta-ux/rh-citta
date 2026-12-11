@@ -1,6 +1,7 @@
 // Dashboard do período: junta horas, pagamentos e taxa de serviço num resumo.
 // Usa a saída de buildPayDays (os mesmos números da tela Pagar), sem leituras extras.
 import { roundMoney } from "./payroll.mjs";
+import { serviceNightCollected } from "./taxa.mjs";
 
 const WEEKDAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
@@ -43,7 +44,7 @@ export function buildDashboard({ people = [], nights = [], feeRate = 0.1 } = {})
 
   for (const night of nights) {
     if (!night?.date) continue;
-    const fee = Number(night.totalAmount) || (night.participants || []).reduce((s, x) => s + (Number(x.amount) || 0), 0);
+    const fee = serviceNightCollected(night); // taxa cheia (10%), não só a parte paga à equipe
     const n = nightFor(night.date);
     n.fee = roundMoney(n.fee + fee);
     totals.fee += fee;
