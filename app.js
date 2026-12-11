@@ -1458,6 +1458,13 @@ function gmStepsMarkup(stageId){
  const order=BONUS_STEPS.map(s=>s.id),at=order.indexOf(stageId);
  return '<ol class="gm-steps">'+BONUS_STEPS.map((s,i)=>`<li class="${i<at?"is-done":i===at?"is-current":""}"><i aria-hidden="true">${i<at||(i===at&&stageId==="aprovado")?"✓":""}</i><span>${escapeHtml(s.label)}</span></li>`).join("")+'</ol>';
 }
+function employeeGoalsEligible(profile){
+  if(profile?.goalsManualOverride===true)return true;
+  const admission=profile?.admissionDate;
+  if(!admission||!/^\d{4}-\d{2}-\d{2}$/.test(admission))return false;
+  const eligible=calculateGoalsEligibleAt(admission);
+  return !!eligible&&new Date()>=eligible;
+}
 function bonusStartLabel(profile){
  const key=goalsEligibleDateKey(profile?.admissionDate);if(!key)return "";
  const label=monthNameLabel(key.slice(0,7)).toLowerCase();
@@ -1550,7 +1557,11 @@ function gmParticles(){return '<span class="gm-particles" aria-hidden="true">'+[
 async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
   const target=document.getElementById("employeeGoalSummary");if(!target)return;
   const lockedStage=(icon,title,text)=>`<div class="gm-reward-head"><span class="gm-reward-kicker">🏆 Nossa meta</span></div><div class="gm-stage gm-tier-locked"><span class="gm-halo" aria-hidden="true"></span><div class="gm-gift">${GM_GIFT_SVG}</div></div><div class="emp-empty gm-reward-empty"><span>${icon}</span><b>${title}</b><p class="muted">${text}</p></div>`;
-  // D3: toda a equipe ativa acompanha a meta coletiva. Só os valores do bônus dependem da elegibilidade.
+  // Meta coletiva só depois de 6 meses de casa ou com liberação manual (as regras do Firestore também exigem).
+  if(!employeeGoalsEligible(profile)){
+    target.innerHTML=lockedStage("🔒","Ainda não liberada","Libera após 6 meses de casa.");
+    return;
+  }
   const month=currentMonthKey();
   try{
     const snap=await getDoc(doc(db,"goal_public",month));

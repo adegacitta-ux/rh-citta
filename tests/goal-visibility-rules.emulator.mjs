@@ -1,5 +1,5 @@
-// Decisão D3: toda a equipe ativa vê o progresso da meta (goal_public, só %),
-// valores do bônus (goal_bonus_rules) só para RH e elegíveis naquele mês.
+// Meta coletiva (goal_public, só %) só para RH e quem tem 6 meses de casa ou liberação manual
+// (Ronan, 11/12, revendo a D3). Valores do bônus (goal_bonus_rules) só para RH e elegíveis naquele mês.
 // Uso: node tests/goal-visibility-rules.emulator.mjs firestore.rules (emulador em 127.0.0.1:8080)
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
 import { doc, getDoc, getDocs, setDoc, updateDoc, deleteField, collection, Timestamp } from "firebase/firestore";
@@ -29,9 +29,11 @@ const results = [];
 async function check(name, p) { try { await p; results.push(["OK ", name]); } catch (e) { results.push(["FAIL", name + " → " + e.message]); } }
 
 // goal_public: toda a equipe ativa
-await check("novato (menos de 6 meses) lê o progresso do mês", assertSucceeds(getDoc(doc(novo, "goal_public/2026-12"))));
-await check("novato lista o histórico (álbum)", assertSucceeds(getDocs(collection(novo, "goal_public"))));
-await check("pessoa sem data de admissão lê o progresso", assertSucceeds(getDoc(doc(semdata, "goal_public/2026-12"))));
+await check("novato (menos de 6 meses) NÃO lê o progresso do mês", assertFails(getDoc(doc(novo, "goal_public/2026-12"))));
+await check("novato NÃO lista o histórico (álbum)", assertFails(getDocs(collection(novo, "goal_public"))));
+await check("pessoa sem data de admissão NÃO lê o progresso", assertFails(getDoc(doc(semdata, "goal_public/2026-12"))));
+await check("liberação manual lê o progresso", assertSucceeds(getDoc(doc(liberado, "goal_public/2026-12"))));
+await check("veterano lista o histórico (álbum)", assertSucceeds(getDocs(collection(antigo, "goal_public"))));
 await check("veterano lê o progresso", assertSucceeds(getDoc(doc(antigo, "goal_public/2026-12"))));
 await check("desligado NÃO lê o progresso", assertFails(getDoc(doc(saiu, "goal_public/2026-12"))));
 await check("conta sem cadastro NÃO lê o progresso", assertFails(getDoc(doc(estranho, "goal_public/2026-12"))));
