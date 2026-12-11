@@ -4,7 +4,7 @@ import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, 
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage } from "./whatsapp.mjs?v=20261211-mes1";
-import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate } from "./escala-mes.mjs?v=20261211-mes1";
+import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay } from "./escala-mes.mjs?v=20261211-passados1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-taxa1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin } from "./checklist.js?v=20261211-check1";
@@ -2059,7 +2059,9 @@ async function loadActiveAgenda(){
   const alerts=document.getElementById("shiftConfirmationAlerts");
   if(alerts){
    const now=Date.now(),deadlineMs=24*60*60*1000;
+   const night=workDayKeyAt();
    const overdue=shiftRows.filter(s=>{
+    if((s.date||"")&&s.date<night)return false;
     if(s.status==="cancelled"||(s.responseStatus||"pending")!=="pending"||!s.createdAt)return false;
     const created=s.createdAt?.toDate?s.createdAt.toDate().getTime():new Date(s.createdAt).getTime();
     return Number.isFinite(created)&&now-created>=deadlineMs;
@@ -2069,12 +2071,13 @@ async function loadActiveAgenda(){
     : '<p class="muted" style="margin:12px 0">Nenhuma convocação pendente há mais de 24 horas.</p>';
   }
   const list=document.getElementById("shiftList");
-  const shiftsByDate=shiftRows.reduce((groups,shift)=>{
+  const groupByDate=rows=>rows.reduce((groups,shift)=>{
    const key=shift.date||"sem-data";
    (groups[key]||(groups[key]=[])).push(shift);
    return groups;
   },{});
-  list.innerHTML=shiftRows.length?Object.entries(shiftsByDate).map(([date,dayShifts])=>`
+  const {upcoming:upcomingShifts,past:pastShifts}=splitShiftsByDay(shiftRows,workDayKeyAt());
+  const renderShiftDays=rows=>Object.entries(groupByDate(rows)).map(([date,dayShifts])=>`
    <section class="shift-day-group" data-whatsapp-group>
     <div class="shift-day-heading"><b>${date==="sem-data"?"Data não definida":dateLabel(date)}</b><span>${dayShifts.length} ${dayShifts.length===1?"pessoa escalada":"pessoas escaladas"}</span>${whatsappDayActions(date,dayShifts,employeesById)}</div>
     <div class="shift-day-people">${dayShifts.map(s=>{
@@ -2083,7 +2086,12 @@ async function loadActiveAgenda(){
      const responseClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
      return `<article class="agenda-row" data-whatsapp-name="${escapeHtml(names[s.uid]||"")}"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span>${response==="pending"||response==="confirmed"?shiftWhatsAppButton(s,employeesById.get(s.uid)):""}${s.status!=="cancelled"&&(s.date||"")>=todayKey()?`<span class="shift-row-actions"><button type="button" class="text-button" data-edit-shift="${escapeHtml(s.id)}">Editar</button><button type="button" class="text-button shift-cancel" data-cancel-shift="${escapeHtml(s.id)}">Cancelar</button></span>`:""}</div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
     }).join("")}</div>
-   </section>`).join(""):'<p class="muted">Nenhuma escala cadastrada ainda.</p>';
+   </section>`).join("");
+  const pastDays=new Set(pastShifts.map(s=>s.date)).size;
+  list.innerHTML=shiftRows.length
+   ? (upcomingShifts.length?renderShiftDays(upcomingShifts):'<p class="muted">Nenhuma escala de hoje em diante.</p>')
+     +(pastShifts.length?`<details class="past-shift-days"><summary>Ver dias anteriores (${pastDays} ${pastDays===1?"dia":"dias"})</summary>${renderShiftDays(pastShifts)}</details>`:"")
+   : '<p class="muted">Nenhuma escala cadastrada ainda.</p>';
   refreshWhatsappQueues();
   const unavailableList=document.getElementById("unavailableList");
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>(a.date||"").localeCompare(b.date||""));
