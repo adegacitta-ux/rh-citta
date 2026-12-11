@@ -71,3 +71,20 @@ XP, níveis, ranking e premiação **não existem** nesta fase. A base comporta:
 - O briefing cita Google Calendar/reservas: não foram tocados.
 - Funções: o cadastro do colaborador não tinha função. Foi adicionado `employees.roles`
   (só o admin grava; o colaborador não consegue alterar).
+
+## Fase 1.1 — recompensa animada (visual)
+
+- Card de recompensa protagonista na aba Meta: presente em SVG inline (sem imagem externa),
+  flutuando com halo pulsante, moedas e brilhos. A intensidade sobe por faixa
+  (`gmTierClass`: start < 50 ≤ mid < 80 ≤ close < 100 ≤ done): mais partículas, halo mais forte e
+  o presente balança perto de 100%.
+- Percentual com contador animado (`counterValueAt`, termina sempre no valor real de `goal_public`)
+  e barra dourada com brilho percorrendo.
+- 100%: a tampa abre, raios de luz e confete (CSS, ~36 peças, removidas em 3,2 s). A comemoração
+  roda **uma vez por pessoa e mês** (`localStorage` `rhCittaGoalCelebrated:{employeeId}:{mês}`);
+  depois o presente já aparece aberto. Tocar no presente aberto repete o confete.
+- Dica de hoje: entrada animada do cartão, ícone em medalha dourada, troca com deslizar em
+  "Outra dica" sem recarregar.
+- Só `transform`/`opacity` nas animações. Com "reduzir movimento" no aparelho: sem animação,
+  sem confete, contador direto no valor final.
+- Nenhuma regra do Firestore, cálculo ou dado novo.
