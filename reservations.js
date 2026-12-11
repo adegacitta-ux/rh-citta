@@ -1,4 +1,5 @@
 import { auth, db } from "./firebase.js";
+import { parseReservationGuests } from "./reservas-parse.mjs?v=20261211-reslista2";
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, serverTimestamp, query, where
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
@@ -90,19 +91,6 @@ function parsePeople(event) {
   const descriptionCounts = collect(description);
   const counts = descriptionCounts.length ? descriptionCounts : collect(summary);
   return counts.length ? counts.reduce((sum, value) => sum + value, 0) : null;
-}
-function effectiveStatus(item, date) {
-  if (item.status === "arrived") return "arrived";
-  if (item.status === "released" || item.status === "cancelled") return item.status;
-  if (date < todayInSaoPaulo()) return "released";
-  if (date === todayInSaoPaulo()) {
-    const parts = new Intl.DateTimeFormat("en-GB", {
-      timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-    }).formatToParts(new Date());
-    const hour = Number(parts.find(part => part.type === "hour").value);
-    if (hour >= 20) return "released";
-  }
-  return "pending";
 }
 function setStatus(message, isError) {
   const el = document.getElementById("reservationSyncStatus");
@@ -275,18 +263,12 @@ async function loadMonthlyData() {
 function monthDaySummary(date) {
   const records = monthlyReservations.filter(item => item.date === date && item.status !== "cancelled");
   const settings = monthlySettings.find(item => item.date === date) || {};
-  let booked = 0, arrived = 0, missing = 0;
+  let booked = 0, missing = 0;
   records.forEach(item => {
-    const status = effectiveStatus(item, date);
     if (item.people == null || !Number.isFinite(Number(item.people)) || Number(item.people) <= 0) missing++;
-    else {
-      if (status === "pending" || status === "arrived") booked += Number(item.people);
-      if (status === "arrived") arrived += Number(item.actualPeople == null ? item.people : item.actualPeople);
-    }
+    else booked += reservationPeople(item);
   });
-  const afterRelease = date < todayInSaoPaulo() ||
-    (date === todayInSaoPaulo() && effectiveStatus({ status: "pending" }, date) === "released");
-  return { reservations: records.length, missing, people: (afterRelease ? arrived : booked) + Math.max(0, Number(settings.walkIns) || 0) };
+  return { reservations: records.length, missing, people: booked + Math.max(0, Number(settings.walkIns) || 0) };
 }
 function monthDayStaffSummary(date) {
   const shifts = monthlyShifts.filter(item => item.date === date);
@@ -355,22 +337,25 @@ function scheduleReleaseRefresh() {
     releaseRefreshTimer = setTimeout(() => renderReservationData(), minutesUntilRelease * 60000 + 500);
   }
 }
+// A lista é só de leitura: todas as reservas contam a noite toda (sem corte das 20h).
+// Reservas antigas marcadas como "arrived"/"released" pelos botões removidos continuam respeitadas.
+function reservationPeople(item) {
+  if (item.status === "released" || item.status === "cancelled") return 0;
+  const people = Number(item.people);
+  if (!Number.isFinite(people) || people <= 0) return 0;
+  if (item.status === "arrived" && item.actualPeople != null && Number.isFinite(Number(item.actualPeople))) return Number(item.actualPeople);
+  return people;
+}
 function reservationCounts() {
-  let booked = 0, arrived = 0, missingCount = 0, activeReservations = 0;
+  let booked = 0, missingCount = 0, activeReservations = 0;
   currentReservations.forEach(item => {
-    const status = effectiveStatus(item, currentDate);
-    if (status === "cancelled") return;
+    if (item.status === "cancelled") return;
     activeReservations++;
     const people = Number(item.people);
     if (item.people == null || !Number.isFinite(people) || people <= 0) missingCount++;
-    else {
-      if (status === "pending" || status === "arrived") booked += people;
-      if (status === "arrived") arrived += Number(item.actualPeople == null ? people : item.actualPeople);
-    }
+    else booked += reservationPeople(item);
   });
-  const afterRelease = currentDate < todayInSaoPaulo() ||
-    (currentDate === todayInSaoPaulo() && effectiveStatus({ status: "pending" }, currentDate) === "released");
-  return { booked, arrived, missingCount, activeReservations, afterRelease };
+  return { booked, missingCount, activeReservations };
 }
 function staffingMarkup(people) {
   return STAFFING.map(role => {
@@ -392,42 +377,51 @@ function renderReservationData() {
   const staffing = document.getElementById("reservationStaffing");
   if (!list || !stats || !walkInsInput || !staffing) return;
   const counts = reservationCounts();
-  const basePeople = counts.afterRelease ? counts.arrived : counts.booked;
+  const basePeople = counts.booked;
   const walkIns = Math.max(0, Number(daySettings.walkIns) || 0);
   const expected = basePeople + walkIns;
   stats.innerHTML = [
     '<article class="stat-card"><div class="stat-top"><span>Reservas no dia</span><span>▦</span></div><strong>' + counts.activeReservations + '</strong><small>Registros encontrados</small></article>',
-    '<article class="stat-card"><div class="stat-top"><span>Pessoas reservadas</span><span>♙</span></div><strong>' + counts.booked + '</strong><small>Reservas ainda protegidas</small></article>',
-    '<article class="stat-card"><div class="stat-top"><span>Pessoas que chegaram</span><span>✓</span></div><strong>' + counts.arrived + '</strong><small>Chegadas confirmadas</small></article>',
-    '<article class="stat-card"><div class="stat-top"><span>Público usado no cálculo</span><span>◎</span></div><strong>' + expected + '</strong><small>' + (counts.afterRelease ? "Chegadas + clientes sem reserva" : "Reservas + clientes sem reserva estimados") + '</small></article>'
+    '<article class="stat-card"><div class="stat-top"><span>Pessoas reservadas</span><span>♙</span></div><strong>' + counts.booked + '</strong><small>Soma das reservas do dia</small></article>',
+    '<article class="stat-card"><div class="stat-top"><span>Clientes sem reserva</span><span>+</span></div><strong>' + walkIns + '</strong><small>Estimativa informada</small></article>',
+    '<article class="stat-card"><div class="stat-top"><span>Público usado no cálculo</span><span>◎</span></div><strong>' + expected + '</strong><small>Reservas + clientes sem reserva estimados</small></article>'
   ].join("");
   walkInsInput.value = walkIns;
   staffing.innerHTML = '<div class="reservation-staff-summary"><div><span class="eyebrow">PÚBLICO DE REFERÊNCIA</span><strong>' + expected + ' pessoas</strong><small>' +
-    (counts.afterRelease ? "Após as 20h, considera somente reservas com chegada confirmada." : "Antes das 20h, considera todas as reservas com quantidade informada.") +
+    "Considera todas as reservas com quantidade informada + clientes sem reserva." +
     '</small></div><span class="reservation-provisional">Parâmetros iniciais</span></div><div class="reservation-staff-grid">' +
-    staffingMarkup(expected) + '</div><div id="staffingEmployeePicker" class="staffing-employee-picker" hidden></div><p class="muted reservation-note">A previsão considera 100% das pessoas reservadas até as 20h. Clientes sem reserva devem ser estimados manualmente. O ERP ainda não aplica uma taxa histórica de comparecimento.</p><div class="reservation-scale-action"><button class="btn btn-dark" id="scheduleTeamForDate" type="button">Escalar equipe para este dia</button><small>Abre a agenda de freelancers com a data já preenchida.</small></div>';
+    staffingMarkup(expected) + '</div><div id="staffingEmployeePicker" class="staffing-employee-picker" hidden></div><p class="muted reservation-note">A previsão considera 100% das pessoas reservadas. Clientes sem reserva devem ser estimados manualmente. O ERP ainda não aplica uma taxa histórica de comparecimento.</p><div class="reservation-scale-action"><button class="btn btn-dark" id="scheduleTeamForDate" type="button">Escalar equipe para este dia</button><small>Abre a agenda de freelancers com a data já preenchida.</small></div>';
   if (!currentReservations.length) {
     list.innerHTML = '<p class="muted">Nenhuma reserva importada para esta data. Conecte a agenda e clique em “Importar / atualizar reservas”.</p>';
     return;
   }
-  const missingNotice = counts.missingCount ? "<div class=\"reservation-missing-note\">" + counts.missingCount + " reserva(s) sem quantidade de pessoas. Preencha os campos abaixo para que entrem no dimensionamento.</div>" : "";
+  const missingNotice = counts.missingCount ? "<div class=\"reservation-missing-note\">" + counts.missingCount + " reserva(s) sem quantidade de pessoas. Informe a quantidade abaixo para que entrem no dimensionamento.</div>" : "";
   list.innerHTML = missingNotice + currentReservations.map(item => {
-    const status = effectiveStatus(item, currentDate);
-    const statusLabels = { pending: "Aguardando", arrived: "Chegou", released: "Liberada", cancelled: "Cancelada" };
-    const statusClass = { pending: "warning", arrived: "success", released: "muted", cancelled: "muted" };
-    const people = item.people == null ? "" : item.people;
-    const actions = '<button class="btn btn-outline btn-small" type="button" data-save-reservation="' + escapeHtml(item.id) + '">Salvar pessoas</button>' +
-      '<button class="btn btn-dark btn-small" type="button" data-arrive-reservation="' + escapeHtml(item.id) + '">Confirmar chegada</button>' +
-      '<button class="text-button" type="button" data-release-reservation="' + escapeHtml(item.id) + '">Liberar mesa</button>';
+    const cancelled = item.status === "cancelled" || item.status === "released";
+    const peopleNumber = Number(item.people);
+    const hasPeople = item.people != null && Number.isFinite(peopleNumber) && peopleNumber > 0;
+    const badge = cancelled
+      ? '<span class="reservation-state muted">' + (item.status === "cancelled" ? "Cancelada" : "Liberada") + '</span>'
+      : hasPeople
+        ? '<span class="reservation-people">' + reservationPeople(item) + ' pessoas</span>'
+        : '<span class="reservation-state warning">Sem quantidade</span>';
+    // Só pede a quantidade quando não foi possível ler da agenda.
+    const missingControl = !cancelled && !hasPeople
+      ? '<div class="reservation-row-controls"><label>Quantidade de pessoas<input type="number" min="1" max="300" step="1" data-people-input="' + escapeHtml(item.id) + '" placeholder="Informar quantidade"></label>' +
+        '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-save-reservation="' + escapeHtml(item.id) + '">Salvar</button></div></div>'
+      : "";
+    // Uma linha por grupo quando a descrição traz "Nome - N pessoas".
+    const guests = parseReservationGuests(item.description);
+    const details = guests.length
+      ? '<ul class="reservation-guests">' + guests.map(guest =>
+          '<li><span><b>' + escapeHtml(guest.name || "Sem nome") + '</b>' + (guest.note ? '<small>' + escapeHtml(guest.note) + '</small>' : '') + '</span>' +
+          (guest.people ? '<strong>' + guest.people + '</strong>' : '') + '</li>').join("") + '</ul>'
+      : '<small>' + escapeHtml((item.description || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180) || "Sem observações") + '</small>';
     return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
-      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b><small>' +
-      escapeHtml((item.description || "").replace(/\s+/g, " ").slice(0, 180) || "Sem observações") +
-      '</small></div><span class="reservation-state ' + (statusClass[status] || "muted") + '">' + statusLabels[status] + '</span></div>' +
-      '<div class="reservation-row-controls"><label>Quantidade de pessoas<input type="number" min="1" max="300" step="1" data-people-input="' + escapeHtml(item.id) + '" value="' + people + '" placeholder="Informar quantidade"></label>' +
-      '<div class="reservation-row-actions">' + actions + '</div></div></article>';
+      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b></div>' + badge + '</div>' + details + missingControl + '</article>';
   }).join("");
 }
-async function saveReservationCount(id, markArrived) {
+async function saveReservationCount(id) {
   const input = document.querySelector('[data-people-input="' + CSS.escape(id) + '"]');
   const value = input ? Number(input.value) : NaN;
   if (!Number.isInteger(value) || value < 1 || value > 300) {
@@ -435,22 +429,9 @@ async function saveReservationCount(id, markArrived) {
     return;
   }
   const patch = { people: value, peopleOverride: true, updatedAt: serverTimestamp() };
-  const current = currentReservations.find(item => item.id === id);
-  if (markArrived) {
-    patch.status = "arrived";
-    patch.actualPeople = value;
-    patch.arrivedAt = serverTimestamp();
-  } else if (current && effectiveStatus(current, currentDate) === "arrived") {
-    patch.actualPeople = value;
-  }
   await updateDoc(doc(db, "reservations", id), patch);
   await loadSavedData();
-  setStatus(markArrived ? "Chegada registrada. A quantidade real foi considerada no planejamento." : "Quantidade de pessoas atualizada.", false);
-}
-async function releaseReservation(id) {
-  await updateDoc(doc(db, "reservations", id), { status: "released", releasedAt: serverTimestamp(), updatedAt: serverTimestamp() });
-  await loadSavedData();
-  setStatus("Reserva liberada para atendimento sem reserva.", false);
+  setStatus("Quantidade de pessoas atualizada.", false);
 }
 async function saveWalkIns() {
   const input = document.getElementById("walkInEstimate");
@@ -472,7 +453,7 @@ export async function renderReservationsPage(container) {
     '<div class="reservation-view-switch"><button type="button" class="btn btn-outline active" id="showDailyReservations">Visão diária</button><button type="button" class="btn btn-outline" id="showMonthlyReservations">Visão mensal</button></div>' +
     '<section id="reservationDailyView">' +
     '<div class="stats-grid" id="reservationStats"><article class="stat-card"><div class="stat-top"><span>Reservas no dia</span></div><strong>—</strong></article></div>' +
-    '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">LISTA DO DIA</div><h2>Reservas importadas</h2></div><span class="muted">Reservas não ocupadas saem da previsão às 20h</span></div><div id="reservationList"><p class="muted">Carregando...</p></div></div>' +
+    '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">LISTA DO DIA</div><h2>Reservas importadas</h2></div></div><div id="reservationList"><p class="muted">Carregando...</p></div></div>' +
     '<div class="panel reservation-planning-panel"><div><div class="eyebrow">PREVISÃO DE MOVIMENTO</div><h2>Clientes sem reserva</h2><p class="muted">Informe uma estimativa adicional para clientes que chegam sem reserva. Esse número será somado ao público previsto.</p></div><div class="reservation-walkin-control"><label>Clientes adicionais estimados<input id="walkInEstimate" type="number" min="0" max="1000" step="1" value="0"></label><button class="btn btn-outline" id="saveWalkIns" type="button">Salvar estimativa</button></div><div class="eyebrow">DIMENSIONAMENTO DE FREELANCERS</div><div id="reservationStaffing"><p class="muted">Calculando...</p></div></div></section>' +
     '<section id="reservationMonthlyView" hidden><div class="panel reservation-month-panel"><div class="reservation-month-toolbar"><div><div class="eyebrow">PLANEJAMENTO DO MÊS</div><h2 id="reservationMonthLabel">Mês</h2></div><div class="reservation-month-actions"><input id="reservationMonth" type="month"><button class="btn btn-dark" id="syncReservationsMonth" type="button">Importar mês</button></div></div><div class="reservation-month-summary" id="reservationMonthSummary"></div><div class="reservation-month-grid" id="reservationMonthlyCalendar"></div><p class="muted reservation-month-note">Selecione qualquer dia para abrir sua visão diária. A previsão mensal soma o público estimado de cada dia; não representa pessoas únicas.</p></div></section>';
   currentDate = todayInSaoPaulo();
@@ -548,12 +529,8 @@ export async function renderReservationsPage(container) {
   });
   document.getElementById("reservationList").addEventListener("click", async event => {
     const save = event.target.closest("[data-save-reservation]");
-    const arrive = event.target.closest("[data-arrive-reservation]");
-    const release = event.target.closest("[data-release-reservation]");
     try {
-      if (save) await saveReservationCount(save.dataset.saveReservation, false);
-      if (arrive) await saveReservationCount(arrive.dataset.arriveReservation, true);
-      if (release) await releaseReservation(release.dataset.releaseReservation);
+      if (save) await saveReservationCount(save.dataset.saveReservation);
     } catch (error) {
       console.error(error);
       setStatus("Não foi possível atualizar a reserva: " + error.message, true);
