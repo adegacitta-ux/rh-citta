@@ -101,10 +101,10 @@ export function pickTip(tips, { dateKey, seed = "", offset = 0 } = {}) {
 // Mensagem motivacional da meta coletiva (faixas do briefing).
 export function goalMessage(percent) {
   const p = Number(percent) || 0;
-  if (p >= 100) return { tone: "done", status: "Meta alcançada", text: "Meta alcançada! Parabéns, equipe Città!" };
+  if (p >= 100) return { tone: "done", status: "Meta alcançada", text: "CONQUISTA DESBLOQUEADA! Parabéns, equipe Città!" };
   if (p >= 80) return { tone: "close", status: "Quase lá", text: "Estamos quase lá! Falta pouco para desbloquear nossa conquista." };
   if (p >= 50) return { tone: "mid", status: "Em andamento", text: "Estamos avançando! Continue fazendo a diferença." };
-  return { tone: "start", status: "Em andamento", text: "Ainda temos um caminho pela frente. Cada atendimento faz diferença!" };
+  return { tone: "start", status: "Em andamento", text: "Nossa jornada começou! Cada atitude conta." };
 }
 
 // Etapas do bônus mostradas ao colaborador. Refletem o processo real do sistema:
@@ -166,3 +166,18 @@ export const STARTER_TIPS = [
   { emoji: "♻️", title: "Evite desperdício", description: "Frite na quantidade do pedido. Sobra fria não volta para a mesa.", category: "desperdicio", targetRoles: ["fritadeira"] },
   { emoji: "📣", title: "Avise quando algo estiver acabando", description: "Avisar cedo dá tempo de repor e ninguém precisa dizer \"acabou\" ao cliente.", category: "equipe", targetRoles: ["fritadeira"] },
 ];
+
+// Comemoração da meta batida: uma vez por pessoa e por mês (guardado no próprio aparelho).
+export function celebrationKey(employeeId, monthKey) {
+  return "rhCittaGoalCelebrated:" + String(employeeId || "") + ":" + String(monthKey || "");
+}
+export function shouldCelebrate(percent, alreadyCelebrated) {
+  return (Number(percent) || 0) >= 100 && !alreadyCelebrated;
+}
+// Contador animado do percentual: valor mostrado em cada instante (0 → real), com desaceleração.
+export function counterValueAt(target, progress) {
+  const t = Math.min(1, Math.max(0, Number(progress) || 0));
+  const eased = 1 - Math.pow(1 - t, 3);
+  const value = (Number(target) || 0) * eased;
+  return t >= 1 ? Number(target) || 0 : Math.round(value * 10) / 10;
+}
