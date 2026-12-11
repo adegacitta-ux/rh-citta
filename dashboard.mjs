@@ -28,7 +28,9 @@ export function buildDashboard({ people = [], nights = [], feeRate = 0.1 } = {})
       const minutes = Number(shown.minutes) || 0;
       const hourAmount = Number(shown.hourAmount) || 0;
       const serviceAmount = Number(shown.serviceAmount) || 0;
-      const total = Number(shown.totalAmount) || 0;
+      // Custo da equipe = horas + taxa. Gorjeta (dinheiro do cliente) e desconto (mercadoria)
+      // ficam fora, para o dashboard não mudar quando eles são lançados.
+      const total = roundMoney(hourAmount + serviceAmount);
       row.minutes += minutes; row.hourAmount += hourAmount; row.serviceAmount += serviceAmount; row.total += total;
       if (minutes > 0 || serviceAmount > 0) row.nights += 1;
       if (d.paid) totals.paid += total; else totals.open += total;

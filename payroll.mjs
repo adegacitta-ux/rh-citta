@@ -136,7 +136,9 @@ export function calculateShiftHours(startDate, startTime, endDate, endTime) {
 // payments: [{date, employeeId, status, totalAmount?, hourAmount?, serviceAmount?, ...}]
 // specialDay: (date) -> "sunday" | "holiday" | null. Nesses dias vale o valor-hora
 // de domingo/feriado de cada pessoa (quando cadastrado). Dia pago não muda (snapshot).
-export function buildPayDays({ shifts = [], nights = [], payments = [], employees = [], specialDay = () => null } = {}) {
+// adjustments: [{id, date, employeeId, kind: "tip" | "deduction", amount, note}] — gorjeta soma
+// e desconto (mercadoria, porção) subtrai do valor do dia. Também ficam no snapshot ao pagar.
+export function buildPayDays({ shifts = [], nights = [], payments = [], employees = [], specialDay = () => null, adjustments = [] } = {}) {
   const people = new Map(employees.map((e) => [e.id, e]));
   const paymentByKey = new Map(payments.map((p) => [p.date + "_" + p.employeeId, p]));
   const serviceByKey = new Map();
@@ -148,6 +150,14 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
       const key = night.date + "_" + part.uid;
       serviceByKey.set(key, { amount: roundMoney((serviceByKey.get(key)?.amount || 0) + (Number(part.amount) || 0)), name: part.name });
     }
+  }
+  const adjByKey = new Map();
+  for (const adj of adjustments) {
+    const item = normalizeAdjustment(adj);
+    if (!item) continue;
+    const key = item.date + "_" + item.employeeId;
+    if (!adjByKey.has(key)) adjByKey.set(key, []);
+    adjByKey.get(key).push(item);
   }
   const days = new Map();
   const dayFor = (date, employeeId, name) => {
@@ -165,6 +175,7 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
     const [date, employeeId] = [key.slice(0, 10), key.slice(11)];
     dayFor(date, employeeId, service.name);
   }
+  for (const [key, list] of adjByKey) dayFor(key.slice(0, 10), key.slice(11), list[0].employeeName);
   for (const payment of payments) {
     if (payment?.status === "paid" && payment.date && payment.employeeId) dayFor(payment.date, payment.employeeId, payment.employeeName);
   }
@@ -178,14 +189,20 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
     const hourAmount = hourlyRate ? calculateHourlyAmount(hours, hourlyRate) : 0;
     const payment = paymentByKey.get(day.key);
     const paid = payment?.status === "paid";
+    const dayAdjustments = (adjByKey.get(day.key) || []).sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+    const tipAmount = sumAdjustments(dayAdjustments, "tip");
+    const deductionAmount = sumAdjustments(dayAdjustments, "deduction");
     const live = {
       minutes: day.minutes, hours, hourlyRate: hourlyRate || null, hourAmount, serviceAmount,
-      totalAmount: roundMoney(hourAmount + serviceAmount),
+      tipAmount, deductionAmount, adjustments: dayAdjustments,
+      totalAmount: roundMoney(hourAmount + serviceAmount + tipAmount - deductionAmount),
       dayType, specialRate,
     };
+    const paidAdjustments = paid && Array.isArray(payment.adjustments) ? payment.adjustments.map((a) => normalizeAdjustment({ date: day.date, employeeId: day.employeeId, ...a })).filter(Boolean) : [];
     const snapshot = paid && Number.isFinite(Number(payment.totalAmount)) ? {
       minutes: Number(payment.minutes) || 0, hours: Number(payment.hours) || 0, hourlyRate: Number(payment.hourlyRate) || null,
       hourAmount: Number(payment.hourAmount) || 0, serviceAmount: Number(payment.serviceAmount) || 0, totalAmount: Number(payment.totalAmount) || 0,
+      tipAmount: Number(payment.tipAmount) || 0, deductionAmount: Number(payment.deductionAmount) || 0, adjustments: paidAdjustments,
       dayType: payment.dayType || null, specialRate: payment.specialRate === true,
     } : null;
     const problems = [];
@@ -196,8 +213,10 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
       shifts: day.shifts, openShifts: day.openShifts, paid, ...live,
       paidSnapshot: snapshot,
       changedAfterPayment: !!snapshot && Math.abs(snapshot.totalAmount - live.totalAmount) >= 0.01,
-      serviceMissing: !nightDates.has(day.date),
-      problems, payable: !paid && !problems.length && live.totalAmount > 0,
+      // Dia só com gorjeta/desconto (sem turno) não precisa de taxa lançada.
+      serviceMissing: !nightDates.has(day.date) && (day.shifts > 0 || day.openShifts > 0),
+      // Dia com desconto pode ficar negativo: entra no "Marcar pago" da pessoa e abate dos outros dias.
+      problems, payable: !paid && !problems.length && (live.totalAmount > 0 || (dayAdjustments.length > 0 && live.totalAmount !== 0)),
     };
     if (!byPerson.has(day.employeeId)) byPerson.set(day.employeeId, { employeeId: day.employeeId, name: row.name, pixKey: person?.pixKey || "", days: [] });
     byPerson.get(day.employeeId).days.push(row);
@@ -215,6 +234,31 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
       paidTotal: roundMoney(p.days.filter((d) => d.paid).reduce((s, d) => s + (d.paidSnapshot?.totalAmount ?? d.totalAmount), 0)),
     };
   }).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+}
+
+// ---- Gorjeta e desconto (pay_adjustments) ----
+export const ADJUSTMENT_KINDS = ["tip", "deduction"];
+export const ADJUSTMENT_MAX = 10000;
+
+// Valida um lançamento de gorjeta/desconto. Retorna null quando não é válido.
+export function normalizeAdjustment(adj) {
+  if (!adj || !DATE_KEY.test(adj.date || "") || !adj.employeeId || !ADJUSTMENT_KINDS.includes(adj.kind)) return null;
+  const amount = roundMoney(Number(adj.amount));
+  if (!Number.isFinite(amount) || amount <= 0 || amount > ADJUSTMENT_MAX) return null;
+  return { id: String(adj.id || ""), date: adj.date, employeeId: adj.employeeId, employeeName: adj.employeeName || "", kind: adj.kind, amount, note: String(adj.note || "").slice(0, 80) };
+}
+
+function sumAdjustments(list, kind) {
+  return roundMoney(list.filter((a) => a.kind === kind).reduce((s, a) => s + a.amount, 0));
+}
+
+// Lê o valor digitado ("12,50", "R$ 12.50", "1.234,56") em número. NaN quando inválido.
+export function parseMoneyInput(text) {
+  let t = String(text ?? "").replace(/[R$\s]/g, "");
+  if (!t) return NaN;
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return NaN;
+  return roundMoney(Number(t));
 }
 
 // ---- Bônus da meta coletiva (pago uma vez por mês, separado da diária) ----
@@ -335,10 +379,12 @@ export function buildPayPeople(people = []) {
       dueMinutes: due.reduce((s, d) => s + (d.minutes || 0), 0),
       dueHourAmount: roundMoney(due.reduce((s, d) => s + (d.hourAmount || 0), 0)),
       dueServiceAmount: roundMoney(due.reduce((s, d) => s + (d.serviceAmount || 0), 0)),
+      dueTipAmount: roundMoney(due.reduce((s, d) => s + (d.tipAmount || 0), 0)),
+      dueDeductionAmount: roundMoney(due.reduce((s, d) => s + (d.deductionAmount || 0), 0)),
       dueDays: p.dueDays, dueTotal: roundMoney(p.dueTotal),
       payableDays: p.payableDays, payableTotal, payable: payableTotal > 0,
       problemDays: due.filter((d) => d.problems.length).length,
       paidTotal: p.paidTotal,
     };
-  }).sort((a, b) => (b.dueTotal > 0) - (a.dueTotal > 0) || a.name.localeCompare(b.name, "pt-BR"));
+  }).sort((a, b) => (b.dueTotal !== 0) - (a.dueTotal !== 0) || a.name.localeCompare(b.name, "pt-BR"));
 }
