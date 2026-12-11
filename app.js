@@ -319,11 +319,11 @@ function employeeEarningsDayRow(day){
  const shown=day.paid&&day.paidSnapshot?day.paidSnapshot:day;
  const parts=[];
  if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+empMoney(shown.hourlyRate):""));
- if(shown.serviceAmount>0)parts.push("taxa "+empMoney(shown.serviceAmount));
+ if(shown.serviceAmount>0)parts.push("Taxa de serviço "+empMoney(shown.serviceAmount));
  let note="";
  if(day.problems.includes("open-shift"))note="Saída em aberto";
  else if(day.problems.includes("missing-rate"))note="Valor da hora a definir";
- else if(!day.paid&&day.serviceMissing)note="Taxa ainda não lançada";
+ else if(!day.paid&&day.serviceMissing)note="Taxa de serviço ainda não lançada";
  const working=day.openShifts>0&&!shown.minutes;
  return `<li class="emp-earn-row"><div><b>${clockShortDateLabel(new Date(day.date+"T12:00:00"))}</b>${working?"":`<small>${parts.join(" + ")||"—"}</small>`}${note?`<small class="emp-earn-note">${working?"Turno em andamento":note}</small>`:""}</div><strong>${working?"…":empMoney(shown.totalAmount)}</strong></li>`;
 }
@@ -362,7 +362,7 @@ async function loadEmployeeEarnings(profile,employeeId){
     <strong>${empMoney(dueTotal)}</strong>
     <span>${dueDays?dueDays+(dueDays===1?" dia":" dias")+" · "+clockFormatMinutes(dueMinutes):due.length?"Turno em andamento":"Tudo pago 👍"}</span>
    </div>
-   ${partial?'<p class="emp-earn-warning">Pagamentos e taxa ainda não aparecem aqui. Avise o RH.</p>':""}
+   ${partial?'<p class="emp-earn-warning">Pagamentos e taxa de serviço ainda não aparecem aqui. Avise o RH.</p>':""}
    ${due.length?`<div class="emp-card"><h3>Dias em aberto</h3><ul class="emp-earn-list">${due.map(employeeEarningsDayRow).join("")}</ul></div>`:""}
    <details class="emp-card emp-collapse"><summary><span>Recebido em ${new Intl.DateTimeFormat("pt-BR",{month:"long"}).format(new Date())}</span><b>${empMoney(paidTotal)}</b></summary>
     ${paidMonth.length?`<ul class="emp-earn-list">${paidMonth.map(employeeEarningsDayRow).join("")}</ul>`:'<p class="muted">Nenhum pagamento neste mês.</p>'}
