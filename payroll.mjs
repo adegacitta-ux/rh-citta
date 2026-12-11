@@ -10,23 +10,39 @@ export function calculateHourlyAmount(hours, hourlyRate) {
   return roundMoney(parsedHours * parsedRate);
 }
 
-export function getHourlyRateForDate(employee, workDate) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate || "")) return null;
+function positiveRate(value) {
+  const rate = Number(value);
+  return Number.isFinite(rate) && rate > 0 ? roundMoney(rate) : null;
+}
+
+// Valor-hora da data. Com special = true (domingo ou feriado), usa o valor
+// "domingo/feriado" (specialRate) vigente na mesma data; se a pessoa não tiver
+// esse valor, cai no valor normal.
+export function getHourlyRateForDate(employee, workDate, special = false) {
+  return getPayRateForDate(employee, workDate, special).rate;
+}
+
+// {rate, special}: special diz se o valor de domingo/feriado foi de fato usado.
+export function getPayRateForDate(employee, workDate, special = false) {
+  const none = { rate: null, special: false };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate || "")) return none;
   const history = Array.isArray(employee?.hourlyRateHistory) ? employee.hourlyRateHistory : [];
   const applicable = history
     .filter((item) => /^\d{4}-\d{2}-\d{2}$/.test(item.effectiveFrom || "") && item.effectiveFrom <= workDate)
     .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
-  if (applicable.length) {
-    const rate = Number(applicable[0].hourlyRate);
-    return Number.isFinite(rate) && rate > 0 ? roundMoney(rate) : null;
-  }
+  const pick = (base, extra) => {
+    const normal = positiveRate(base);
+    const higher = special ? positiveRate(extra) : null;
+    if (!normal && !higher) return none;
+    return higher ? { rate: higher, special: true } : { rate: normal, special: false };
+  };
+  if (applicable.length) return pick(applicable[0].hourlyRate, applicable[0].specialRate);
   if (!history.length && /^\d{4}-\d{2}-\d{2}$/.test(employee?.hourlyRateEffectiveFrom || "") && employee.hourlyRateEffectiveFrom <= workDate) {
-    const legacyRate = Number(employee.hourlyRate);
-    return Number.isFinite(legacyRate) && legacyRate > 0 ? roundMoney(legacyRate) : null;
+    return pick(employee.hourlyRate, employee.specialHourlyRate);
   }
   // Older employee records have no reliable effective date. Do not apply their
   // current rate retroactively to a shift whose date predates the first snapshot.
-  return null;
+  return none;
 }
 
 export function buildDailyServiceShares(totalAmount, workers) {
@@ -118,7 +134,9 @@ export function calculateShiftHours(startDate, startTime, endDate, endTime) {
 // valor-hora vigente, parte da taxa de serviço e o status pago/a pagar.
 // shifts: [{employeeId, name, day, minutes}] onde minutes === null indica turno em aberto.
 // payments: [{date, employeeId, status, totalAmount?, hourAmount?, serviceAmount?, ...}]
-export function buildPayDays({ shifts = [], nights = [], payments = [], employees = [] } = {}) {
+// specialDay: (date) -> "sunday" | "holiday" | null. Nesses dias vale o valor-hora
+// de domingo/feriado de cada pessoa (quando cadastrado). Dia pago não muda (snapshot).
+export function buildPayDays({ shifts = [], nights = [], payments = [], employees = [], specialDay = () => null } = {}) {
   const people = new Map(employees.map((e) => [e.id, e]));
   const paymentByKey = new Map(payments.map((p) => [p.date + "_" + p.employeeId, p]));
   const serviceByKey = new Map();
@@ -154,7 +172,8 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
   for (const day of days.values()) {
     const person = people.get(day.employeeId);
     const hours = Number((day.minutes / 60).toFixed(2));
-    const hourlyRate = getHourlyRateForDate(person, day.date);
+    const dayType = specialDay(day.date) || null;
+    const { rate: hourlyRate, special: specialRate } = getPayRateForDate(person, day.date, !!dayType);
     const serviceAmount = serviceByKey.get(day.key)?.amount || 0;
     const hourAmount = hourlyRate ? calculateHourlyAmount(hours, hourlyRate) : 0;
     const payment = paymentByKey.get(day.key);
@@ -162,10 +181,12 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
     const live = {
       minutes: day.minutes, hours, hourlyRate: hourlyRate || null, hourAmount, serviceAmount,
       totalAmount: roundMoney(hourAmount + serviceAmount),
+      dayType, specialRate,
     };
     const snapshot = paid && Number.isFinite(Number(payment.totalAmount)) ? {
       minutes: Number(payment.minutes) || 0, hours: Number(payment.hours) || 0, hourlyRate: Number(payment.hourlyRate) || null,
       hourAmount: Number(payment.hourAmount) || 0, serviceAmount: Number(payment.serviceAmount) || 0, totalAmount: Number(payment.totalAmount) || 0,
+      dayType: payment.dayType || null, specialRate: payment.specialRate === true,
     } : null;
     const problems = [];
     if (day.openShifts) problems.push("open-shift");

@@ -207,7 +207,7 @@ body{background:var(--paper);color:var(--ink)}
 @media(max-width:700px){.service-fields{grid-template-columns:1fr}.service-team-heading{align-items:flex-start;flex-direction:column}.service-total{align-items:flex-start}.service-history-top{align-items:flex-start}}
 
 /* RH Città — lançamentos manuais de ponto e remuneração */
-.payroll-rate-row{display:grid;grid-template-columns:minmax(130px,1fr) minmax(135px,180px) minmax(150px,180px) auto;gap:14px;align-items:end;padding:14px 0;border-bottom:1px solid var(--border,#e8e8ee)}
+.payroll-rate-row{display:grid;grid-template-columns:minmax(130px,1fr) minmax(120px,160px) minmax(120px,160px) minmax(150px,180px) auto;gap:14px;align-items:end;padding:14px 0;border-bottom:1px solid var(--border,#e8e8ee)}
 .payroll-rate-row:last-child{border-bottom:0}
 .payroll-rate-row>b{padding-bottom:10px}
 .payroll-rate-row>small{grid-column:1/-1}
@@ -888,3 +888,16 @@ button.gm-stage{cursor:pointer}
  .gm-p{opacity:.85}.gm-confetti{display:none}
 }
 .emp-view[data-emp-view="meta"]{overflow-x:clip}
+
+/* Domingos e feriados (aba Valor da hora) */
+.holiday-box{margin-top:22px;padding-top:18px;border-top:1px solid var(--border,#e8e8ee)}
+.holiday-box h3{margin:4px 0 6px}
+.holiday-year{display:flex;align-items:center;gap:12px;margin:10px 0}
+.holiday-year .btn{padding:6px 14px}
+.holiday-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.holiday-item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border,#f0f0f4)}
+.holiday-item.is-removed span{opacity:.5;text-decoration:line-through}
+.holiday-add{display:grid;grid-template-columns:minmax(140px,180px) 1fr auto;gap:10px;align-items:end;margin-top:14px}
+.holiday-add label{display:grid;gap:6px;font-size:13px;color:var(--muted,#666)}
+.holiday-add input{width:100%;min-width:0;padding:10px 12px;border:1px solid var(--border,#ddd);border-radius:8px;font:inherit;background:#fff}
+@media(max-width:640px){.holiday-add{grid-template-columns:1fr}}
