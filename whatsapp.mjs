@@ -58,3 +58,18 @@ export function buildDayGroupWhatsAppMessage({ date, people = [], appUrl } = {})
 export function groupWhatsAppLink(message) {
   return "https://wa.me/?text=" + encodeURIComponent(message);
 }
+
+// Freelancer fixo: uma mensagem só com todos os dias do mês em que a pessoa foi escalada.
+export function buildMultiShiftWhatsAppMessage({ name, dates = [], start, end, role, appUrl } = {}) {
+  const firstName = String(name || "").trim().split(/\s+/)[0];
+  const lines = [
+    (firstName ? "Oi, " + firstName + "!" : "Oi!") + " Você foi escalado(a) para trabalhar no Città nestes dias:",
+    "",
+  ];
+  for (const date of [...dates].sort()) lines.push("📅 " + shiftDateText(date));
+  if (start && end) { lines.push(""); lines.push("🕒 " + start + " às " + end + (end < start ? " (termina no dia seguinte)" : "")); }
+  if (role) lines.push("📍 " + String(role).trim());
+  lines.push("");
+  lines.push("Confirme cada dia no app tocando em Vou ou Não vou" + (appUrl ? ": " + appUrl : "."));
+  return lines.join("\n");
+}

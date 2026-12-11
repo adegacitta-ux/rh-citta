@@ -169,7 +169,7 @@ body{background:var(--paper);color:var(--ink)}
 .candidate-card-bottom select{max-width:190px;padding:8px;min-height:36px;font-size:12px}
 .candidate-empty{grid-column:1/-1;padding:28px;text-align:center}
 .candidate-empty b{font-size:15px}
-[hidden]{display:none!important}
+.shift-month-field[hidden],#shiftDateField[hidden]{display:none}
 @media(max-width:900px){.recruitment-summary{grid-template-columns:repeat(3,1fr)}.candidate-grid{grid-template-columns:1fr}}
 @media(max-width:700px){.recruitment-toolbar{grid-template-columns:1fr}.recruitment-summary{grid-template-columns:repeat(2,1fr)}.candidate-card{padding:15px}.candidate-card-bottom{align-items:flex-start}.candidate-card-bottom label{flex-direction:column;align-items:flex-start}.candidate-card-bottom select{max-width:none;width:100%}}
 
@@ -729,3 +729,18 @@ body{background:var(--paper);color:var(--ink)}
 .whatsapp-all:hover{background:#1fb457}
 .shift-notify-box .whatsapp-all{align-self:flex-start;margin-top:0}
 .breadcrumb-home{color:inherit;text-decoration:none;cursor:pointer;padding:10px 4px;margin:-10px -4px}.breadcrumb-home:hover{text-decoration:underline}
+/* Freelancer fixo: vários dias do mês */
+.shift-mode{display:flex;gap:6px;background:#f1eff8;border-radius:10px;padding:4px;grid-column:1/-1}
+.shift-mode-btn{flex:1;appearance:none;border:0;background:transparent;border-radius:8px;padding:10px 12px;min-height:42px;font:600 14px "DM Sans",Arial,sans-serif;color:#596273;cursor:pointer}
+.shift-mode-btn.selected{background:#fff;color:#5133a8;box-shadow:0 1px 3px #1d1a2e22}
+.shift-month-field{display:flex;flex-direction:column;gap:8px;grid-column:1/-1}
+.shift-month-field .field-label{font-size:13px;font-weight:600;color:#596273}
+.shift-chip-row{display:flex;flex-wrap:wrap;gap:7px}
+.shift-chip-row .employee-choice{flex:1 1 auto;padding:9px 10px;min-height:40px;text-align:center}
+.shift-weekdays .employee-choice{flex:1 1 0;min-width:40px;padding:9px 4px}
+.shift-month-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;max-width:420px}
+.shift-month-cal .cal-head{text-align:center;font-size:11px;font-weight:700;color:#8a91a0}
+.cal-day{appearance:none;border:1px solid #e3e6ee;background:#fff;border-radius:8px;min-height:38px;font:600 13px "DM Sans",Arial,sans-serif;color:#414b5c;cursor:pointer}
+.cal-day.selected{background:#6543c5;border-color:#6543c5;color:#fff}
+.cal-day:disabled{opacity:.35;cursor:default}
+.shift-month-field[hidden],#shiftDateField[hidden]{display:none}

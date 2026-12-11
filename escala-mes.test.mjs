@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate } from "./escala-mes.mjs";
+
+test("weekday of a date key", () => {
+  assert.equal(weekdayOf("2026-12-03"), 4); // quinta
+  assert.equal(weekdayOf("2026-12-06"), 0); // domingo
+});
+
+test("month options roll into next year", () => {
+  assert.deepEqual(monthOptions("2026-12-11"), [
+    { key: "2026-12", label: "Dezembro" },
+    { key: "2027-01", label: "Janeiro 2027" },
+    { key: "2027-02", label: "Fevereiro 2027" },
+  ]);
+});
+
+test("month days handle February and 31-day months", () => {
+  assert.equal(monthDays("2027-02").length, 28);
+  assert.equal(monthDays("2028-02").length, 29);
+  assert.equal(monthDays("2026-12").at(-1), "2026-12-31");
+});
+
+test("all Thursdays of December 2026, skipping past days", () => {
+  assert.deepEqual(datesForWeekdays("2026-12", [4]), ["2026-12-03", "2026-12-10", "2026-12-17", "2026-12-24", "2026-12-31"]);
+  assert.deepEqual(datesForWeekdays("2026-12", [4], "2026-12-11"), ["2026-12-17", "2026-12-24", "2026-12-31"]);
+  assert.deepEqual(datesForWeekdays("2026-12", [5, 6], "2026-12-25"), ["2026-12-25", "2026-12-26"]);
+});
+
+test("weekday shortcut is marked only when all its future days are chosen", () => {
+  const thursdays = datesForWeekdays("2026-12", [4], "2026-12-11");
+  assert.deepEqual(fullWeekdays("2026-12", thursdays, "2026-12-11"), [4]);
+  assert.deepEqual(fullWeekdays("2026-12", thursdays.slice(1), "2026-12-11"), []);
+});
+
+test("plan skips people who can't or are already scheduled", () => {
+  const plan = planMonthShifts({
+    employeeIds: ["julia", "ana"],
+    dates: ["2026-12-24", "2026-12-17", "2026-12-17"],
+    busy: d => new Set(d === "2026-12-17" ? ["ana"] : []),
+    off: d => new Set(d === "2026-12-24" ? ["julia"] : []),
+  });
+  assert.deepEqual(plan.create, [{ uid: "julia", date: "2026-12-17" }, { uid: "ana", date: "2026-12-24" }]);
+  assert.deepEqual(plan.skipped, [{ uid: "julia", date: "2026-12-24", reason: "não pode" }, { uid: "ana", date: "2026-12-17", reason: "já escalado" }]);
+});
+
+test("short date", () => { assert.equal(shortDate("2026-12-03"), "03/12"); });
