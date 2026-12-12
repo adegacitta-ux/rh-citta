@@ -59,11 +59,23 @@ function renderLogin(message="Entre com sua conta Google para continuar."){
       <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
       <div class="eyebrow">ACESSO SEGURO</div><h1>RH Città</h1>
       <p class="muted" id="authMessage">${escapeHtml(message)}</p>
-      <button class="btn btn-dark auth-submit" type="button" id="googleBtn">Continuar com Google</button>
+      ${iosInstalledApp()?`<div class="auth-ios-note" id="iosLoginNote"><b>No iPhone, entre pelo Safari.</b><span>Pelo ícone da tela inicial o login do Google fica com a tela preta. Toque abaixo para abrir no Safari e entre por lá.</span><a class="btn btn-dark auth-submit" href="${escapeHtml(safariAppLink())}">Abrir no Safari</a><small>Se não abrir: abra o Safari e digite <b>${escapeHtml(location.host+location.pathname)}</b></small></div>`:""}
+      <button class="${iosInstalledApp()?"text-button":"btn btn-dark auth-submit"}" type="button" id="googleBtn">${iosInstalledApp()?"Tentar entrar aqui mesmo":"Continuar com Google"}</button>
       <p class="auth-foot">Primeiro acesso? Faça login com sua conta Google e complete seu cadastro. A liberação depende da aprovação administrativa.</p>
     </section></main>`;
   document.getElementById("googleBtn").addEventListener("click",googleSignIn);
 }
+// iPhone/iPad com o app aberto pelo ícone da tela inicial (modo "standalone"): a janela do login
+// do Google (signInWithPopup) abre preta e não volta. Ali o login é feito pelo Safari.
+function iosInstalledApp(){
+  const ua=navigator.userAgent||"";
+  const ios=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+  let standalone=window.navigator.standalone===true;
+  try{standalone=standalone||window.matchMedia("(display-mode: standalone)").matches;}catch(e){}
+  return ios&&standalone;
+}
+// x-safari-https:// abre o link no Safari (iOS 17 ou mais novo).
+function safariAppLink(){return "x-safari-https://"+location.host+location.pathname;}
 async function googleSignIn(event){
   const button=event.currentTarget;
   button.disabled=true;
