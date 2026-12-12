@@ -650,6 +650,26 @@ service cloud.firestore {
         && getAfter(xpProfilePath(emp)).data.lastEventId == eventId;
     }
 
+    // Reconhecimento: o RH envia XP quando alguém ajuda além do combinado. Só positivo (1 a 50),
+    // com motivo, quem enviou registrado e o saldo somado no mesmo lote.
+    function adminCreatesRecognitionEvent(eventId) {
+      let d = request.resource.data;
+      return isAdmin()
+        && d.keys().hasOnly(['employeeId','eventType','sourceType','sourceId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
+        && d.keys().hasAll(['employeeId','eventType','sourceType','sourceId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
+        && d.eventType == 'recognition' && d.sourceType == 'admin'
+        && d.employeeId is string && d.sourceId is string
+        && eventId == d.employeeId + '_recognition_admin_' + d.sourceId
+        && d.idempotencyKey == eventId
+        && d.points is int && d.points >= 1 && d.points <= 50
+        && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 120
+        && d.createdBy == request.auth.uid && d.validatedBy == request.auth.uid
+        && d.createdAt == request.time
+        && d.status == 'active'
+        && exists(/databases/$(database)/documents/employees/$(d.employeeId))
+        && getAfter(xpProfilePath(d.employeeId)).data.lastEventId == eventId;
+    }
+
     // Eventos de XP: imutáveis (ninguém edita nem apaga). Id = chave de idempotência.
     // "task_completed": só o RH, ao aprovar a tarefa (awaiting_review → confirmed), com os pontos
     // gravados nela, no mesmo lote em que o saldo é somado. O colaborador não cria XP.
@@ -689,7 +709,8 @@ service cloud.firestore {
           && request.resource.data.validatedBy == request.auth.uid
           && request.resource.data.status == 'active'
           && getAfter(xpProfilePath(request.resource.data.employeeId)).data.lastEventId == eventId)
-        || employeeCreatesPunctualityEvent(eventId);
+        || employeeCreatesPunctualityEvent(eventId)
+        || adminCreatesRecognitionEvent(eventId);
       allow update, delete: if false;
     }
 

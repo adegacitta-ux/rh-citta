@@ -11,7 +11,7 @@ import {
   STARTER_TEMPLATES, isDeclaredDone, MISSING_STATUS, cleanMissingName, approvalGain, reviewQueue
 } from "./checklist.mjs?v=20261212-aprova1";
 import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=20261211-conq3";
-import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, LEVELS } from "./xp.mjs?v=20261212-pontual1";
+import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, RECOGNITION_POINTS, RECOGNITION_REASONS, LEVELS } from "./xp.mjs?v=20261212-reconhece1";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261211-check1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 
@@ -77,6 +77,7 @@ export function mountEmployeeChecklist({ employeeId, profile }) {
   root.addEventListener("click", onEmployeeClick);
   root.addEventListener("submit", onEmployeeSubmit);
   refreshEmployeeChecklist(true);
+  showRecognitions();
 }
 
 // Chamado ao abrir a aba: recarrega no máximo a cada 20 s (economiza leituras).
@@ -280,11 +281,12 @@ export async function refreshEmployeeDevelopment(force = false) {
         </div>
       </div>
       <details class="emp-card ck-history" open><summary>⭐ Histórico de XP</summary>
-        ${events.length ? events.slice(0, 50).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste do RH: " + (e.reason || "") : e.eventType === "punctuality" ? "⏰ Pontualidade" : e.reason || "Tarefa")}</span><b class="${e.points < 0 ? "is-neg" : "is-pos"}">${e.points > 0 ? "+" : ""}${e.points} XP</b></div><small class="ck-hist-pend">${esc(dateTimeLabel(e.createdAt))}</small>`).join("") : '<p class="muted">Conclua tarefas do Checklist para ganhar seus primeiros XP.</p>'}
+        ${events.length ? events.slice(0, 50).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste do RH: " + (e.reason || "") : e.eventType === "punctuality" ? "⏰ Pontualidade" : e.eventType === "recognition" ? "🎁 Reconhecimento: " + (e.reason || "") : e.reason || "Tarefa")}</span><b class="${e.points < 0 ? "is-neg" : "is-pos"}">${e.points > 0 ? "+" : ""}${e.points} XP</b></div><small class="ck-hist-pend">${esc(dateTimeLabel(e.createdAt))}</small>`).join("") : '<p class="muted">Conclua tarefas do Checklist para ganhar seus primeiros XP.</p>'}
       </details>
       ${help("Sobre o XP", [
         "Você ganha XP quando o RH aprova as tarefas que você marcou no Checklist. Cada tarefa vale uma vez por turno.",
         "Chegou no horário? Bater a entrada até 19h10 (terça a sábado) vale +1 XP de pontualidade, uma vez por noite.",
+        "Ajudou além do combinado? Os chefes podem te enviar XP de reconhecimento.",
         "Ninguém perde XP por atraso ou tarefa pendente. Só o RH pode corrigir, sempre com justificativa.",
         "XP é reconhecimento: não muda pagamento, diária, taxa de serviço, bônus nem presença. Só você vê o seu.",
       ])}`;
@@ -359,6 +361,22 @@ function overlay(inner, label) {
   el.addEventListener("click", (e) => { if (e.target === el || e.target.closest("[data-ck-close]")) el.remove(); });
   document.querySelector(".emp-app")?.append(el);
   el.querySelector("[data-ck-close]")?.focus();
+}
+// Aviso de reconhecimento: mostra uma vez por envio (guardado no aparelho), só dos últimos 14 dias.
+async function showRecognitions() {
+  const key = "rhCittaRecognitionSeen:" + me.employeeId;
+  let seen = [];
+  try { seen = JSON.parse(localStorage.getItem(key) || "[]"); } catch (e) {}
+  try {
+    const snap = await getDocs(query(collection(db, EVENTS), where("employeeId", "==", me.employeeId), where("eventType", "==", "recognition")));
+    const list = unseenRecognitions(snap.docs.map((d) => d.data()), seen);
+    if (!list.length) return;
+    try { localStorage.setItem(key, JSON.stringify([...seen, ...list.map((e) => e.idempotencyKey)].slice(-100))); } catch (e) {}
+    const total = list.reduce((s, e) => s + (Number(e.points) || 0), 0);
+    const first = me.name ? esc(me.name.split(" ")[0]) + ", v" : "V";
+    overlay(`<div class="ck-celebrate-card">${confetti()}<div class="ck-trophy" aria-hidden="true">🎁</div><h3>${first}ocê recebeu +${total} XP!</h3>${list.map((e) => `<p class="ck-recog-reason">“${esc(e.reason)}”</p>`).join("")}<p>Valeu pela força! Isso é padrão Città! 🍷</p><button type="button" class="btn btn-dark emp-btn" data-ck-close>Valeu!</button></div>`, "XP de reconhecimento");
+    devLoadedAt = 0;
+  } catch (e) { console.warn("RH Città - reconhecimentos", e); }
 }
 function celebrateTurn() {
   const key = celebrationKeyFor(me.employeeId, me.turn);
@@ -813,9 +831,36 @@ async function renderXpAdmin() {
     const people = activeEmployees().map((p) => ({ ...p, xp: totals.get(p.id) || 0 }));
     body.innerHTML = `<div class="panel ck-admin-panel"><div class="eyebrow">SÓ PARA O RH</div><h2>XP e nível de cada colaborador</h2>
       <p class="muted">A equipe vê só o próprio XP (sem ranking). XP não tem valor em dinheiro.</p>
+      ${recognitionForm(people)}
       ${people.map((p) => { const l = levelFor(p.xp); return `<details class="ck-row ck-xp-row" data-ck-xp-emp="${esc(p.id)}"><summary><span class="ck-row-name"><span class="ck-xp-mini">${capivaraSVG(l.level, { size: 34 })}</span>${esc(p.fullName || "Sem nome")}<small>Nível ${l.level} · ${esc(l.name)}</small></span><span class="ck-mini"><i style="width:${levelProgress(p.xp).percent}%"></i></span><b>${p.xp} XP</b></summary><div class="ck-xp-detail"><p class="muted">Carregando…</p></div></details>`; }).join("") || '<p class="muted">Nenhum colaborador ativo.</p>'}
     </div>`;
   } catch (e) { console.error(e); body.innerHTML = missingRulesMessage(e); }
+}
+// "Enviar XP": reconhecimento rápido quando alguém ajuda além do combinado.
+function recognitionForm(people) {
+  if (!people.length) return "";
+  return `<form class="emp-card ck-send-xp" id="ckSendXp">
+    <h3>🎁 Enviar XP</h3>
+    <p class="muted">Para quem ajudou além do combinado. A pessoa recebe um aviso de parabéns.</p>
+    <label>Para quem<select name="employeeId" required><option value="">Escolha…</option>${people.map((p) => `<option value="${esc(p.id)}">${esc(p.fullName || "Sem nome")}</option>`).join("")}</select></label>
+    <div class="ck-chips" role="radiogroup" aria-label="Quanto XP">${RECOGNITION_POINTS.map((n, i) => `<label class="ck-chip"><input type="radio" name="points" value="${n}"${i === 1 ? " checked" : ""}><span>+${n} XP</span></label>`).join("")}</div>
+    <div class="ck-chips ck-chips-reason">${RECOGNITION_REASONS.map((r) => `<button type="button" class="ck-chip-btn" data-ck-reason="${esc(r)}">${esc(r)}</button>`).join("")}</div>
+    <input name="reason" maxlength="120" minlength="5" required placeholder="Motivo (toque num acima ou escreva)" aria-label="Motivo">
+    <button class="btn btn-dark" type="submit">Enviar XP</button>
+    <p class="ck-send-msg" role="status" hidden></p>
+  </form>`;
+}
+async function sendRecognition(employeeId, points, reason) {
+  const ev = recognitionEvent({ employeeId, points, reason, actorUid: auth.currentUser?.uid, nonce: Date.now().toString(36) });
+  if (!ev) throw Object.assign(new Error("inválido"), { code: "invalid" });
+  await runTransaction(db, async (tx) => {
+    const profRef = doc(db, PROFILES, employeeId);
+    const prof = await tx.get(profRef);
+    const prev = prof.exists() ? Number(prof.data().totalXp) || 0 : 0;
+    tx.set(doc(db, EVENTS, ev.id), { ...ev.data, createdAt: serverTimestamp() });
+    tx.set(profRef, { employeeId, totalXp: prev + ev.data.points, lastEventId: ev.id, updatedAt: serverTimestamp() });
+  });
+  return ev.data;
 }
 async function loadXpDetail(box) {
   const id = box.dataset.ckXpEmp;
@@ -823,7 +868,7 @@ async function loadXpDetail(box) {
   try {
     const snap = await getDocs(query(collection(db, EVENTS), where("employeeId", "==", id)));
     const list = snap.docs.map((d) => d.data()).sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
-    out.innerHTML = (list.slice(0, 30).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste: " + e.reason : e.reason)}</span><small>${e.points > 0 ? "+" : ""}${e.points} XP · ${esc(dateTimeLabel(e.createdAt))}</small></div>`).join("") || '<p class="muted">Sem XP ainda.</p>')
+    out.innerHTML = (list.slice(0, 30).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste: " + e.reason : e.eventType === "recognition" ? "🎁 " + e.reason : e.reason)}</span><small>${e.points > 0 ? "+" : ""}${e.points} XP · ${esc(dateTimeLabel(e.createdAt))}</small></div>`).join("") || '<p class="muted">Sem XP ainda.</p>')
       + `<form class="ck-reason ck-adjust" data-ck-adjust="${esc(id)}"><input name="points" type="number" min="-${XP_ADJUST_MAX}" max="${XP_ADJUST_MAX}" required placeholder="+/- XP" aria-label="Pontos"><input name="reason" maxlength="200" required minlength="5" placeholder="Justificativa da correção"><button class="btn btn-dark" type="submit">Corrigir XP</button></form>`;
   } catch (e) { console.error(e); out.innerHTML = missingRulesMessage(e); }
 }
@@ -896,6 +941,8 @@ async function onAdminClick(event) {
   const ok = t.closest("[data-ck-approve]"); if (ok) { ok.disabled = true; return run(() => approveItem(ok.dataset.ckApprove).catch((e) => { if (e?.code !== "changed") throw e; }), renderToday); }
   const no = t.closest("[data-ck-reject]"); if (no) return run(() => correctItem(no.dataset.ckReject, "reject"), renderToday);
   const miss = t.closest("[data-ck-miss]"); if (miss) { miss.disabled = true; return run(() => setMissingStatus(miss.dataset.ckMiss, miss.dataset.status), async () => { refreshMissingCount(); await renderMissing(); }); }
+  const chip = t.closest("[data-ck-reason]");
+  if (chip) { const f = chip.closest("form"); f.elements.reason.value = chip.dataset.ckReason; f.querySelectorAll("[data-ck-reason]").forEach((b) => b.classList.toggle("is-on", b === chip)); return; }
   const xpSum = t.closest(".ck-xp-row > summary");
   if (xpSum) { const box = xpSum.parentElement; setTimeout(() => { if (box.open) loadXpDetail(box); }, 0); }
 }
@@ -903,6 +950,27 @@ async function onAdminSubmit(event) {
   event.preventDefault();
   const form = event.target;
   if (form.id === "ckTplForm") return saveTemplate(form);
+  if (form.id === "ckSendXp") {
+    const employeeId = form.elements.employeeId.value;
+    const points = Number(form.elements.points.value);
+    const reason = form.elements.reason.value.trim();
+    const msg = form.querySelector(".ck-send-msg");
+    if (!employeeId) { form.elements.employeeId.focus(); return; }
+    if (reason.length < 5) { form.elements.reason.focus(); return; }
+    const btn = form.querySelector("button[type=submit]");
+    btn.disabled = true; btn.textContent = "Enviando…";
+    try {
+      await sendRecognition(employeeId, points, reason);
+      await renderXpAdmin();
+      const m = document.querySelector("#ckSendXp .ck-send-msg");
+      if (m) { m.textContent = `✓ +${points} XP enviados para ${empName(employeeId)}.`; m.hidden = false; }
+    } catch (e) {
+      console.error(e);
+      btn.disabled = false; btn.textContent = "Enviar XP";
+      msg.textContent = failMessage(e); msg.hidden = false; msg.classList.add("is-error");
+    }
+    return;
+  }
   if (form.dataset.ckAdjust) {
     const points = Math.round(Number(form.elements.points.value));
     const reason = form.elements.reason.value.trim();
