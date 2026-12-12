@@ -128,3 +128,10 @@ Pedido do Ronan: "Tem como eu avaliar antes de já liberar os pontos?"
 - O colaborador vê um aviso "🎁 Você recebeu +N XP!" com o motivo ao abrir o app (uma vez por envio neste aparelho, só dos últimos 14 dias; `localStorage rhCittaRecognitionSeen:{emp}`). No histórico aparece "🎁 Reconhecimento: motivo".
 - Para tirar XP continua o "Corrigir XP" (com justificativa).
 - Testes: `node --test` 154/154; emulador do checklist 143/143 (13 novos).
+
+## Lista de compras da equipe (12/12/2026)
+- Colaborador: Mais › Lista de compras (para todos os ativos, sem a trava de 6 meses). Anota o que falta; vê a mesma lista da equipe (evita pedido repetido; o app avisa "já está na lista"); tira o próprio item no ✕ enquanto está "Novo".
+- RH: menu "🛒 Lista de compras" (e atalho no Hoje com a contagem; a antiga aba "Faltantes" do Checklists leva para lá). ✓ Comprado, Remover (status `cancelled`, fica no histórico), Desfazer, Copiar lista (texto para WhatsApp/notas).
+- Usa a mesma coleção `missing_items` dos itens faltantes da cozinha (`turnSource: "compras"` para os pedidos da lista). Status: open (Novo), aware (RH viu/Ciente), provided (Comprado), cancelled (Removido).
+- Regras: leitura para todo colaborador ativo; colaborador só cria em nome próprio e só pode passar o próprio item de open → cancelled. Ninguém apaga. Sem índice novo (consultas `status in` e `workDay in`).
+- Lógica pura em compras.mjs (compras.test.mjs); tela em compras.js. Testes de regra em tests/checklist-rules.emulator.mjs.

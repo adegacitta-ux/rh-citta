@@ -754,10 +754,12 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Itens faltantes da cozinha: o colaborador registra (nome, dia, turno); o RH marca
-    // "Ciente" ou "Providenciado". Ninguém apaga (histórico). Não é controle de estoque.
+    // Lista de compras da equipe (+ itens faltantes da cozinha): o colaborador registra (nome, dia);
+    // toda a equipe ativa vê a mesma lista (evita pedido repetido); o RH marca "Ciente", "Comprado"
+    // ou "Removido". Quem pediu pode tirar o próprio item enquanto ainda está "Novo".
+    // Ninguém apaga (histórico). Não é controle de estoque.
     match /missing_items/{missingId} {
-      allow get, list: if isAdmin() || (isActiveEmployee() && resource.data.employeeId == employeeIdForAuth());
+      allow get, list: if isAdmin() || isActiveEmployee();
       allow create: if isActiveEmployee()
         && request.resource.data.keys().hasOnly(['employeeId','employeeName','name','workDay','turnSource','turnId','itemId','status','createdAt','createdBy'])
         && request.resource.data.employeeId == employeeIdForAuth()
@@ -767,9 +769,16 @@ service cloud.firestore {
         && request.resource.data.status == 'open'
         && request.resource.data.createdAt == request.time
         && request.resource.data.createdBy == request.auth.uid;
-      allow update: if isAdmin()
-        && request.resource.data.status in ['open', 'aware', 'provided']
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','statusAt','statusBy','log','updatedAt']);
+      allow update: if (isAdmin()
+          && request.resource.data.status in ['open', 'aware', 'provided', 'cancelled']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','statusAt','statusBy','log','updatedAt']))
+        || (isActiveEmployee()
+          && resource.data.employeeId == employeeIdForAuth()
+          && resource.data.status == 'open'
+          && request.resource.data.status == 'cancelled'
+          && request.resource.data.statusBy == request.auth.uid
+          && request.resource.data.statusAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','statusAt','statusBy','log','updatedAt']));
       allow delete: if false;
     }
 

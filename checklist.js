@@ -9,7 +9,7 @@ import {
   CHECKLIST_MOMENTS, momentLabel, cleanTemplate, templateErrors, rolesLabel, pickTurn, planInstances, currentItems, groupItems,
   progressOf, shiftComplete, celebrationKeyFor, cheerFor, headerMessage, adminDayRows, historyByDay, historyByRole, lastDays,
   STARTER_TEMPLATES, isDeclaredDone, MISSING_STATUS, cleanMissingName, approvalGain, reviewQueue
-} from "./checklist.mjs?v=20261212-aprova1";
+} from "./checklist.mjs?v=20261212-compras1";
 import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=20261211-conq3";
 import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, RECOGNITION_POINTS, RECOGNITION_REASONS, XP_RECOGNITION_MAX, LEVELS } from "./xp.mjs?v=20261212-reconhece1";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261211-check1";
@@ -510,7 +510,7 @@ export async function renderChecklistAdmin(content) {
   content.innerHTML = `<div class="welcome-row"><div><div class="eyebrow">PADRÃO DE OPERAÇÃO</div><h1>Checklists</h1><p class="muted">Tarefas de cada turno por função. A equipe marca no celular, na aba Checklist, e ganha XP quando você aprova.</p></div></div>
     <nav class="ck-admin-tabs" role="tablist">
       <button type="button" data-ck-tab="hoje" class="is-active">Hoje</button>
-      <button type="button" data-ck-tab="faltantes">Faltantes <i id="ckMissingCount" hidden></i></button>
+      <button type="button" data-view="compras">🛒 Compras <i id="ckMissingCount" hidden></i></button>
       <button type="button" data-ck-tab="tarefas">Tarefas</button>
       <button type="button" data-ck-tab="xp">XP e níveis</button>
       <button type="button" data-ck-tab="historico">Histórico</button>

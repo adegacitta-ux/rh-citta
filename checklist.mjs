@@ -346,7 +346,7 @@ export const STARTER_TEMPLATES = [
 ];
 
 // Itens faltantes da cozinha (só um registro do que falta; não é controle de estoque).
-export const MISSING_STATUS = { open: "Novo", aware: "Ciente", provided: "Providenciado" };
+export const MISSING_STATUS = { open: "Novo", aware: "Ciente", provided: "Comprado", cancelled: "Removido" };
 export function cleanMissingName(value) {
   return String(value || "").trim().replace(/\s+/g, " ").slice(0, 80);
 }
