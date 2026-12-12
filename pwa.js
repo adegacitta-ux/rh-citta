@@ -133,7 +133,9 @@
     try { if (navigator.userAgentData && navigator.userAgentData.mobile) return true; } catch (e) {}
     return false;
   }
-  function canInstall() { return !isStandalone() && isMobileDevice() && (deferredPrompt || isIOS()); }
+  // iPhone/iPad: convite desligado (12/12). No app da tela inicial o login do Google fica com a tela preta;
+  // no iPhone o RH Città é usado pelo Safari até o login dentro do app funcionar.
+  function canInstall() { return !isStandalone() && isMobileDevice() && !isIOS() && !!deferredPrompt; }
   function offerInstall() {
     if (!canInstall() || recentlyDismissed() || statusBarVisible()) return;
     show("install", "Instale o RH Città no celular e abra direto pela tela inicial.", { label: "Instalar app", onClick: installApp });
