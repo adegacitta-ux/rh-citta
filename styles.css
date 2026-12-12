@@ -1272,3 +1272,15 @@ button.gm-stage{cursor:pointer}
 .shift-fixed-check span{display:flex;flex-direction:column;gap:2px}.shift-fixed-check b{font-size:14px}.shift-fixed-check small{font-size:12px}
 /* Login no iPhone pelo app da tela inicial: orienta a entrar pelo Safari (o popup do Google fica preto ali). */
 .auth-ios-note{margin-top:16px;padding:14px;border:1px solid #e7ddc8;background:#f4f0e6;border-radius:10px;color:#4f483b;font-size:13px;line-height:1.5}.auth-ios-note b{display:block;color:#713c36;font-size:14px}.auth-ios-note span{display:block;margin-top:4px}.auth-ios-note a.auth-submit{display:block;text-align:center;text-decoration:none;background:#713c36;font-size:14px;margin-top:12px}.auth-ios-note small{display:block;margin-top:10px;color:#77776f;font-size:12px;overflow-wrap:anywhere}.auth-ios-note small b{display:inline;color:inherit;font-size:inherit}.auth-ios-note+#googleBtn{display:block;margin:12px auto 0;font-size:12px;color:#713c36}
+/* Histórico de pagamentos (Pagamentos › Histórico) */
+.pay-hist-person{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--muted)}.pay-hist-person select{flex:1;min-height:42px;border:1px solid #dedbd2;border-radius:8px;padding:8px;font:14px "DM Sans",Arial,sans-serif;background:#fff;color:var(--ink)}
+.pay-history .pay-summary{grid-template-columns:1fr}
+.pay-hist-people{border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:#fff}.pay-hist-people>summary{cursor:pointer;font-size:13px;font-weight:600;list-style:none}.pay-hist-people>summary::-webkit-details-marker{display:none}.pay-hist-people>summary::before{content:"▸ "}.pay-hist-people[open]>summary::before{content:"▾ "}
+.pay-hist-people ul{list-style:none;margin:8px 0 0;padding:0}.pay-hist-people li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.pay-hist-people li:first-child{border-top:0}.pay-hist-people .text-button{padding:0;font-size:14px;text-align:left}
+.pay-hist-list{display:grid;gap:14px;margin-top:6px}
+.pay-hist-day h3{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 6px;font:600 12px "DM Sans",Arial,sans-serif;color:var(--muted);text-transform:none}.pay-hist-day h3 b{color:var(--ink);font-size:13px}
+.pay-hist-day ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.pay-hist-item{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:#fff}
+.pay-hist-row{display:flex;align-items:center;gap:12px}.pay-hist-row .pay-who small{white-space:normal}.pay-hist-row .pay-card-total strong{font-size:18px}
+.pay-hist-help{margin-top:12px}.pay-hist-help p{font-size:12px;margin:6px 0 0}
+.emp-earn-row small.emp-earn-paid{color:#53724e}
