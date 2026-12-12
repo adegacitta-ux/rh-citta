@@ -1267,3 +1267,6 @@ button.gm-stage{cursor:pointer}
 .emp-cal-legend .is-confirmed::before{background:#2e9b6e}.emp-cal-legend .is-pending::before{background:#e3a72f}.emp-cal-legend .is-declined::before{background:#fbeceb;border:1px solid #a13b35}
 .emp-cal-count{margin:8px 0 0;text-align:center;font-size:12px;color:#6b7280}
 .employee-shift-row.is-flash{background:#f3effc;transition:background .3s}
+.goal-fields .shift-fixed-check,.shift-fixed-check{display:flex;font-size:13px;color:var(--ink);gap:10px;align-items:flex-start;margin-top:10px;padding:10px 12px;border:1px solid #d9eee4;background:#f1faf5;border-radius:12px;cursor:pointer}
+.goal-fields .shift-fixed-check input,.shift-fixed-check input{display:inline-block;width:20px;height:20px;padding:0;margin:2px 0 0;flex-shrink:0;accent-color:#2e9b6e}
+.shift-fixed-check span{display:flex;flex-direction:column;gap:2px}.shift-fixed-check b{font-size:14px}.shift-fixed-check small{font-size:12px}

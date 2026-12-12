@@ -99,10 +99,12 @@ export function monthNoticePeople(shifts = [], monthKey, today) {
 
 // Agenda do colaborador: depois de responder, mostra só o status e esconde
 // a troca de resposta em "Mudar resposta" (um botão, a resposta oposta).
-export function shiftResponseView(responseStatus){
+export function shiftResponseView(responseStatus, autoConfirmed = false){
   const response=responseStatus==="confirmed"||responseStatus==="declined"?responseStatus:"pending";
-  if(response==="confirmed")return {response,answered:true,label:"Presença confirmada",cls:"is-confirmed",actions:[{response:"declined",label:"Não vou mais",primary:false}]};
-  if(response==="declined")return {response,answered:true,label:"Não poderá comparecer",cls:"is-declined",actions:[{response:"confirmed",label:"Vou, sim",primary:true}]};
+  // Escala fixa (já nasce confirmada): a pessoa só mexe se não puder vir.
+  if(response==="confirmed"&&autoConfirmed)return {response,answered:true,fixed:true,label:"Escala fixa • confirmada",cls:"is-confirmed",changeLabel:"Não vou poder ir",actions:[{response:"declined",label:"Confirmar que não vou",primary:false}]};
+  if(response==="confirmed")return {response,answered:true,label:"Presença confirmada",cls:"is-confirmed",changeLabel:"Mudar resposta",actions:[{response:"declined",label:"Não vou mais",primary:false}]};
+  if(response==="declined")return {response,answered:true,label:"Não poderá comparecer",cls:"is-declined",changeLabel:"Mudar resposta",actions:[{response:"confirmed",label:"Vou, sim",primary:true}]};
   return {response,answered:false,label:"Aguardando sua resposta",cls:"is-pending",actions:[{response:"confirmed",label:"Vou",primary:true},{response:"declined",label:"Não vou",primary:false}]};
 }
 

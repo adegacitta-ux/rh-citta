@@ -3,8 +3,8 @@ import { renderReservationsPage } from "./reservations.js?v=20261211-reslista2";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261211-gorjeta1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
-import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage } from "./whatsapp.mjs?v=20261211-avisomes1";
-import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths } from "./escala-mes.mjs?v=20261212-cal1";
+import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage } from "./whatsapp.mjs?v=20261212-fixo1";
+import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths } from "./escala-mes.mjs?v=20261212-fixo1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-gorjeta1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin } from "./checklist.js?v=20261211-check1";
@@ -1798,7 +1798,7 @@ function activeAgendaTemplate(){
  <form id="shiftForm" class="goal-form"><div class="goal-fields">
  <div class="shift-mode" role="group" aria-label="Como escalar"><button type="button" class="shift-mode-btn selected" data-shift-mode="day" aria-pressed="true">Um dia</button><button type="button" class="shift-mode-btn" data-shift-mode="month" aria-pressed="false">📅 Fixo no mês</button></div>
  <label id="shiftDateField">Data<input id="shiftDate" type="date" required><button type="button" class="text-button shift-repeat" id="repeatLastWeek">↻ Repetir a escala de 7 dias antes</button></label>
- <div id="shiftMonthField" class="shift-month-field" hidden><span class="field-label">Mês</span><div id="shiftMonthChips" class="shift-chip-row"></div><span class="field-label">Toque no dia da semana (ou nos dias do calendário)</span><div id="shiftWeekdayChips" class="shift-chip-row shift-weekdays"></div><div id="shiftMonthCalendar" class="shift-month-cal"></div><small id="shiftMonthCount" class="shift-selection-count" aria-live="polite"></small></div>
+ <div id="shiftMonthField" class="shift-month-field" hidden><span class="field-label">Mês</span><div id="shiftMonthChips" class="shift-chip-row"></div><span class="field-label">Toque no dia da semana (ou nos dias do calendário)</span><div id="shiftWeekdayChips" class="shift-chip-row shift-weekdays"></div><div id="shiftMonthCalendar" class="shift-month-cal"></div><small id="shiftMonthCount" class="shift-selection-count" aria-live="polite"></small><label class="shift-fixed-check"><input type="checkbox" id="shiftMonthConfirmed" checked> <span><b>Já confirmado (freelancer fixo)</b><small class="muted">Não precisa aprovar. Se não puder vir, ele marca no app.</small></span></label></div>
  <div class="shift-employee-field"><span class="field-label">Escolha um ou mais freelancers</span><input type="hidden" id="shiftEmployee" name="shiftEmployee"><div class="shift-selection-actions"><button type="button" class="text-button" id="selectAllShiftEmployees">Selecionar todos</button><button type="button" class="text-button" id="clearShiftEmployees">Limpar seleção</button><span id="shiftSelectionCount" class="shift-selection-count" aria-live="polite">Carregando equipe...</span></div><div id="shiftEmployeeButtons" class="employee-choice-buttons"><p class="muted">Carregando equipe...</p></div></div>
  <label>Horário de início (opcional)<input id="shiftStart" type="time"></label>
  <label>Horário de término (opcional)<input id="shiftEnd" type="time"><small class="muted">Se for menor que o início, conta como dia seguinte.</small></label>
@@ -2232,7 +2232,7 @@ async function saveShiftEdit(employeeIds,date,start,end,role){
  button.disabled=true;button.textContent="Salvando...";
  try{
   const patch={date,start,end,role,updatedAt:serverTimestamp()};
-  if(changedTime){patch.responseStatus="pending";patch.responseAt=null;}
+  if(changedTime){patch.responseStatus="pending";patch.responseAt=null;patch.autoConfirmed=false;}
   await updateDoc(doc(db,"shifts",s.id),patch);
   const employee=agendaEmployeesById.get(s.uid);
   stopShiftEdit();
@@ -2315,6 +2315,7 @@ function handleShiftMonthClick(event){
 async function saveShiftMonth(form){
  const err=document.getElementById("shiftError"),button=document.getElementById("saveShiftBtn");
  const employeeIds=[...selectedShiftEmployees],start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
+ const fixed=document.getElementById("shiftMonthConfirmed")?.checked!==false;
  const dates=[...shiftMonthDates].filter(d=>d>=todayKey()).sort();
  if(!employeeIds.length||!dates.length){err.textContent="Escolha o freelancer e pelo menos um dia (toque no dia da semana ou nos dias do calendário).";return;}
  if((start&&!end)||(!start&&end)||(start&&end&&end===start)){err.textContent="Os dois horários são opcionais, mas, se preencher um, informe também o outro. Se o turno passa da meia-noite, informe o término do dia seguinte (ex.: 18:00 às 02:00).";return;}
@@ -2323,7 +2324,7 @@ async function saveShiftMonth(form){
  const skippedText=plan.skipped.map(x=>nameOf(x.uid).split(" ")[0]+" "+shortDate(x.date)+" ("+x.reason+")").join(", ");
  if(!plan.create.length){err.textContent="Nada para agendar: "+skippedText+".";return;}
  const summary=employeeIds.map(uid=>{const ds=plan.create.filter(x=>x.uid===uid).map(x=>shortDate(x.date));return ds.length?"• "+nameOf(uid)+": "+ds.join(", "):"";}).filter(Boolean).join("\n");
- if(!confirm("Agendar "+plan.create.length+" escala(s)"+(start&&end?" das "+start+" às "+end:"")+"?\n\n"+summary+(skippedText?"\n\nFica de fora: "+skippedText:"")))return;
+ if(!confirm("Agendar "+plan.create.length+" escala(s)"+(fixed?" já confirmada(s)":"")+(start&&end?" das "+start+" às "+end:"")+"?\n\n"+summary+(skippedText?"\n\nFica de fora: "+skippedText:"")))return;
  button.disabled=true;button.textContent="Salvando...";
  try{
   const employees=await Promise.all(employeeIds.map(uid=>getDoc(doc(db,"employees",uid))));
@@ -2333,25 +2334,25 @@ async function saveShiftMonth(form){
   for(const uid of employeeIds){
    const mine=plan.create.filter(x=>x.uid===uid);if(!mine.length)continue;
    const batch=writeBatch(db),ids=[];
-   mine.forEach(({date})=>{const ref=doc(collection(db,"shifts"));ids.push(ref.id);batch.set(ref,{uid,date,start,end,role,status:"scheduled",responseStatus:"pending",responseAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});});
+   mine.forEach(({date})=>{const ref=doc(collection(db,"shifts"));ids.push(ref.id);batch.set(ref,{uid,date,start,end,role,status:"scheduled",responseStatus:fixed?"confirmed":"pending",responseAt:fixed?serverTimestamp():null,...(fixed?{autoConfirmed:true}:{}),createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});});
    await batch.commit();
    createdByPerson.push({employee:byId.get(uid),dates:mine.map(x=>x.date),ids});
   }
-  renderShiftMonthNotify(createdByPerson,{start,end,role});
+  renderShiftMonthNotify(createdByPerson,{start,end,role,confirmed:fixed});
   form.reset();selectedShiftEmployees.clear();shiftMonthDates=new Set();renderShiftMonthPicker();
-  err.textContent=plan.create.length+" escala(s) agendada(s) como pendentes."+(skippedText?" Fora: "+skippedText+".":"")+(googleCalendarToken?" A sincronização com o Google Agenda será atualizada agora.":"");
+  err.textContent=plan.create.length+" escala(s) agendada(s) "+(fixed?"já confirmadas.":"como pendentes.")+(skippedText?" Fora: "+skippedText+".":"")+(googleCalendarToken?" A sincronização com o Google Agenda será atualizada agora.":"");
   await loadActiveAgenda();
   if(googleCalendarToken)await runGoogleCalendarSync();
  }catch(error){console.error(error);err.textContent=error.message||"Não foi possível salvar as escalas. Confira as regras do Firestore.";}
  finally{button.disabled=false;button.textContent=shiftMode==="month"?"Agendar os dias escolhidos":"Adicionar à agenda";}
 }
 // Uma mensagem por pessoa com todos os dias do mês.
-function renderShiftMonthNotify(people,{start,end,role}){
+function renderShiftMonthNotify(people,{start,end,role,confirmed=false}){
  const target=document.getElementById("shiftNotify");if(!target)return;
  if(!people.length){target.innerHTML="";return;}
  const appUrl=location.origin+location.pathname;
  const rows=people.map(({employee,dates,ids})=>{
-  const link=shiftWhatsAppLink(employee?.phone,buildMultiShiftWhatsAppMessage({name:employee?.fullName,dates,start,end,role,appUrl}));
+  const link=shiftWhatsAppLink(employee?.phone,buildMultiShiftWhatsAppMessage({name:employee?.fullName,dates,start,end,role,appUrl,confirmed}));
   const key="mes:"+ids[0],sent=whatsappNotifiedIds().has(key);
   const btn=link?`<a class="btn btn-outline btn-small whatsapp-btn${sent?" is-sent":""}" href="${escapeHtml(link)}" target="_blank" rel="noopener" data-whatsapp-shift="${escapeHtml(key)}">${sent?"✓ Avisado • reenviar":"Avisar no WhatsApp"}</a>`:'<small class="whatsapp-missing">Sem celular válido no cadastro</small>';
   return `<div class="shift-notify-row" data-whatsapp-name="${escapeHtml(employee?.fullName||"")}"><span>${escapeHtml(employee?.fullName||"Freelancer")} <small class="muted">${dates.length} dia(s)</small></span>${btn}</div>`;
@@ -2426,9 +2427,9 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
   if(!shiftCalendarState.month)shiftCalendarState.month=today.slice(0,7);
   renderShiftCalendar();
   shiftsTarget.innerHTML=future.length?future.map(s=>{
-   const view=shiftResponseView(s.responseStatus);
+   const view=shiftResponseView(s.responseStatus,s.autoConfirmed===true);
    const buttons=`<div class="shift-response-actions">${view.actions.map(a=>`<button type="button" class="btn ${a.primary?"btn-dark":"btn-outline"}" data-respond-shift="${escapeHtml(s.id)}" data-response="${a.response}">${a.label}</button>`).join("")}</div>`;
-   return `<article class="agenda-row employee-shift-row${view.answered?" is-answered":""}" data-shift-date="${escapeHtml(s.date)}"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${view.cls}">${view.label}</span></div>${view.answered?`<details class="shift-change"><summary>Mudar resposta</summary>${buttons}</details>`:buttons}</article>`;
+   return `<article class="agenda-row employee-shift-row${view.answered?" is-answered":""}" data-shift-date="${escapeHtml(s.date)}"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${view.cls}">${view.label}</span></div>${view.answered?`<details class="shift-change"><summary>${view.changeLabel}</summary>${buttons}</details>`:buttons}</article>`;
   }).join(""):'<p class="muted">Nenhuma escala marcada.</p>';
   const badge=document.getElementById("employeeAgendaBadge");
   if(badge){const pending=future.filter(s=>!s.responseStatus||s.responseStatus==="pending").length;badge.hidden=!pending;badge.textContent=pending?String(pending):"";}
