@@ -6,9 +6,23 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken } from "https
 import { getAuth } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
+// iPhone/iPad com o app aberto pelo ícone da tela inicial: a janela (popup) do login do Google fica
+// preta e não volta. Ali o login é por redirecionamento, com a página de retorno no próprio domínio
+// do app (repositório adegacitta-ux.github.io, pasta __/auth, cópia dos arquivos do Firebase).
+// Mesmo domínio = o iPhone não bloqueia o retorno do login. Nos demais aparelhos nada muda.
+function isIOSInstalledApp() {
+  if (typeof navigator === "undefined" || typeof window === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  const ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  let standalone = window.navigator.standalone === true;
+  try { standalone = standalone || window.matchMedia("(display-mode: standalone)").matches; } catch (e) {}
+  return ios && standalone;
+}
+export const iosAppRedirectLogin = isIOSInstalledApp() && typeof location !== "undefined" && location.hostname === "adegacitta-ux.github.io";
+
 const firebaseConfig = {
   apiKey: "AIzaSyBhb7aZ0czjamI3R1xX7BcHPMUCZMxJY80",
-  authDomain: "rh-citta.firebaseapp.com",
+  authDomain: iosAppRedirectLogin ? "adegacitta-ux.github.io" : "rh-citta.firebaseapp.com",
   projectId: "rh-citta",
   storageBucket: "rh-citta.firebasestorage.app",
   messagingSenderId: "530429354017",

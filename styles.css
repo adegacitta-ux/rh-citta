@@ -1291,3 +1291,4 @@ button.gm-stage{cursor:pointer}
 .pay-hist-row .pay-card-total strong{font-size:17px;white-space:nowrap}
 .pay-hist-day h3{gap:10px}
 @media(max-width:420px){.pay-hist-item{padding:10px 12px}.pay-hist-row{gap:10px}.pay-hist-row .pay-avatar{flex-basis:34px;height:34px;font-size:12px}}
+.auth-ios-alt{text-align:center;font-size:12px}.auth-ios-alt a{color:#713c36;font-weight:600}

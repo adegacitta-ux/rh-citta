@@ -1,4 +1,4 @@
-import { auth, db } from "./firebase.js";
+import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { renderReservationsPage } from "./reservations.js?v=20261211-reslista2";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261212-hist1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
@@ -19,7 +19,7 @@ const GOOGLE_CALENDAR_CONSENT_KEY = "rhCittaGoogleCalendarConsent";
 let googleCalendarToken = null;
 let googleTokenClient = null;
 import {
-  GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
+  GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
   collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, arrayUnion, writeBatch, serverTimestamp, Timestamp, query, where, orderBy, limit, runTransaction, onSnapshot
@@ -60,8 +60,9 @@ function renderLogin(message="Entre com sua conta Google para continuar."){
       <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
       <div class="eyebrow">ACESSO SEGURO</div><h1>RH Città</h1>
       <p class="muted" id="authMessage">${escapeHtml(message)}</p>
-      ${iosInstalledApp()?`<div class="auth-ios-note" id="iosLoginNote"><b>No iPhone, entre pelo Safari.</b><span>Pelo ícone da tela inicial o login do Google fica com a tela preta. Toque abaixo para abrir no Safari e entre por lá.</span><a class="btn btn-dark auth-submit" href="${escapeHtml(safariAppLink())}">Abrir no Safari</a><small>Se não abrir: abra o Safari e digite <b>${escapeHtml(location.host+location.pathname)}</b></small></div>`:""}
-      <button class="${iosInstalledApp()?"text-button":"btn btn-dark auth-submit"}" type="button" id="googleBtn">${iosInstalledApp()?"Tentar entrar aqui mesmo":"Continuar com Google"}</button>
+      ${iosAppRedirectLogin?"":iosInstalledApp()?`<div class="auth-ios-note" id="iosLoginNote"><b>No iPhone, entre pelo Safari.</b><span>Pelo ícone da tela inicial o login do Google fica com a tela preta. Toque abaixo para abrir no Safari e entre por lá.</span><a class="btn btn-dark auth-submit" href="${escapeHtml(safariAppLink())}">Abrir no Safari</a><small>Se não abrir: abra o Safari e digite <b>${escapeHtml(location.host+location.pathname)}</b></small></div>`:""}
+      ${iosAppRedirectLogin||!iosInstalledApp()?`<button class="btn btn-dark auth-submit" type="button" id="googleBtn">Continuar com Google</button>`:`<button class="text-button" type="button" id="googleBtn">Tentar entrar aqui mesmo</button>`}
+      ${iosAppRedirectLogin?`<p class="auth-foot auth-ios-alt">Não deu certo? <a href="${escapeHtml(safariAppLink())}">Abrir no Safari</a></p>`:""}
       <p class="auth-foot">Primeiro acesso? Faça login com sua conta Google e complete seu cadastro. A liberação depende da aprovação administrativa.</p>
     </section></main>`;
   document.getElementById("googleBtn").addEventListener("click",googleSignIn);
@@ -82,7 +83,11 @@ async function googleSignIn(event){
   button.disabled=true;
   const message=document.getElementById("authMessage");
   message.textContent="Abrindo o login do Google...";
-  try{await signInWithPopup(auth,new GoogleAuthProvider());}
+  try{
+    // iPhone com app instalado: login na mesma tela (redirecionamento); a página volta sozinha para o app.
+    if(iosAppRedirectLogin){await signInWithRedirect(auth,new GoogleAuthProvider());return;}
+    await signInWithPopup(auth,new GoogleAuthProvider());
+  }
   catch(error){
     console.error("RH Città - erro no login Google:",error);
     message.textContent=authError(error);
@@ -3775,4 +3780,6 @@ window.rhCittaOpenScaleForDate = function(date, role, employeeIds=[]){
 };
 function handleNavigation(event){const target=event.target.closest("[data-view]");if(target){event.preventDefault();navigate(target.dataset.view);}}
 function closeMenu(){document.getElementById("sidebar")?.classList.remove("open");document.getElementById("mobileOverlay")?.classList.remove("show");}
+// Volta do login por redirecionamento (iPhone com app instalado): mostra o erro, se houver.
+if(iosAppRedirectLogin){getRedirectResult(auth).catch(error=>{console.error("RH Città - erro no login Google (redirecionamento):",error);renderLogin(authError(error));});}
 onAuthStateChanged(auth,user=>{if(!user){currentAdmin=false;renderLogin();return;}checkAccess(user);});
