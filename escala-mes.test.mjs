@@ -87,3 +87,32 @@ test("shiftResponseView: respondido mostra só status e a resposta oposta", () =
   assert.equal(d.label, "Não poderá comparecer");
   assert.deepEqual(d.actions.map(a => a.response), ["confirmed"]);
 });
+
+import { buildShiftCalendar, addMonths } from "./escala-mes.mjs";
+test("addMonths vira o ano", () => {
+  assert.equal(addMonths("2026-12", 1), "2027-01");
+  assert.equal(addMonths("2027-01", -1), "2026-12");
+});
+test("buildShiftCalendar marca os dias e alinha o dia 1 na semana", () => {
+  const cal = buildShiftCalendar([
+    { date: "2026-12-11", responseStatus: "confirmed" },
+    { date: "2026-12-13", responseStatus: "confirmed" },
+    { date: "2026-12-14", responseStatus: "declined" },
+    { date: "2026-12-16" },
+    { date: "2026-12-16", responseStatus: "confirmed" },
+    { date: "2026-12-20", status: "cancelled" },
+    { date: "2027-01-02" }
+  ], "2026-12", "2026-12-12");
+  assert.equal(cal.label, "Dezembro 2026");
+  assert.equal(cal.cells.length % 7, 0);
+  assert.equal(cal.cells[0], null); // 1/12/2026 é terça
+  assert.equal(cal.cells[2].day, 1);
+  const byDate = Object.fromEntries(cal.cells.filter(Boolean).map(c => [c.date, c]));
+  assert.equal(byDate["2026-12-11"].status, "past");
+  assert.equal(byDate["2026-12-12"].isToday, true);
+  assert.equal(byDate["2026-12-13"].status, "confirmed");
+  assert.equal(byDate["2026-12-14"].status, "declined");
+  assert.equal(byDate["2026-12-16"].status, "pending");
+  assert.equal(byDate["2026-12-20"].status, "");
+  assert.equal(cal.count, 2);
+});
