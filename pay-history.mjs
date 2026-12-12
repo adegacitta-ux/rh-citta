@@ -1,7 +1,7 @@
 // Histórico de pagamentos (12/12/2026): quanto foi pago a cada pessoa e quando.
 // Lê o que já existe: daily_payments (dias pagos na tela Pagar) e goal_bonus_payments
 // (bônus da meta). Um "Marcar pago" grava todos os dias com o mesmo paidAt, então
-// dias da mesma pessoa pagos no mesmo minuto viram um único pagamento.
+// os dias da mesma pessoa com o mesmo paidAt (exato) viram um único pagamento.
 
 const round = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
@@ -24,8 +24,7 @@ export function saoPauloParts(ms) {
 export function buildPayHistory({ payments = [], bonuses = [], employeeId = "", names = {} } = {}) {
   const groups = new Map();
   const add = (kind, item, ms) => {
-    const minute = Math.floor(ms / 60000);
-    const key = `${kind}|${item.employeeId}|${minute}`;
+    const key = `${kind}|${item.employeeId}|${ms}`;
     let g = groups.get(key);
     if (!g) {
       const { date, time } = saoPauloParts(ms);

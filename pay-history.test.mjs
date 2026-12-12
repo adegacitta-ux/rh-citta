@@ -58,3 +58,12 @@ test("períodos rápidos", () => {
   assert.deepEqual(historyRange("last", "2026-12-12"), { from: "2026-11-01", to: "2026-11-30" });
   assert.deepEqual(historyRange("last", "2026-01-05"), { from: "2025-12-01", to: "2025-12-31" });
 });
+
+test("dois pagamentos separados no mesmo minuto continuam separados", () => {
+  const h = buildPayHistory({ payments: [
+    { employeeId: "a", status: "paid", date: "2026-12-08", totalAmount: 10, paidAt: ts("2026-12-12T06:40:05Z") },
+    { employeeId: "a", status: "paid", date: "2026-12-09", totalAmount: 20, paidAt: ts("2026-12-12T06:40:40Z") },
+  ] });
+  assert.equal(h.count, 2);
+  assert.equal(h.total, 30);
+});
