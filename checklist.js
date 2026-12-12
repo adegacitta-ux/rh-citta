@@ -11,7 +11,7 @@ import {
   STARTER_TEMPLATES, isDeclaredDone, MISSING_STATUS, cleanMissingName, approvalGain, reviewQueue
 } from "./checklist.mjs?v=20261212-aprova1";
 import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=20261211-conq3";
-import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, LEVELS } from "./xp.mjs?v=20261212-aprova1";
+import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, LEVELS } from "./xp.mjs?v=20261212-pontual1";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261211-check1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 
@@ -280,10 +280,11 @@ export async function refreshEmployeeDevelopment(force = false) {
         </div>
       </div>
       <details class="emp-card ck-history" open><summary>⭐ Histórico de XP</summary>
-        ${events.length ? events.slice(0, 50).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste do RH: " + (e.reason || "") : e.reason || "Tarefa")}</span><b class="${e.points < 0 ? "is-neg" : "is-pos"}">${e.points > 0 ? "+" : ""}${e.points} XP</b></div><small class="ck-hist-pend">${esc(dateTimeLabel(e.createdAt))}</small>`).join("") : '<p class="muted">Conclua tarefas do Checklist para ganhar seus primeiros XP.</p>'}
+        ${events.length ? events.slice(0, 50).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste do RH: " + (e.reason || "") : e.eventType === "punctuality" ? "⏰ Pontualidade" : e.reason || "Tarefa")}</span><b class="${e.points < 0 ? "is-neg" : "is-pos"}">${e.points > 0 ? "+" : ""}${e.points} XP</b></div><small class="ck-hist-pend">${esc(dateTimeLabel(e.createdAt))}</small>`).join("") : '<p class="muted">Conclua tarefas do Checklist para ganhar seus primeiros XP.</p>'}
       </details>
       ${help("Sobre o XP", [
         "Você ganha XP quando o RH aprova as tarefas que você marcou no Checklist. Cada tarefa vale uma vez por turno.",
+        "Chegou no horário? Bater a entrada até 19h10 (terça a sábado) vale +1 XP de pontualidade, uma vez por noite.",
         "Ninguém perde XP por atraso ou tarefa pendente. Só o RH pode corrigir, sempre com justificativa.",
         "XP é reconhecimento: não muda pagamento, diária, taxa de serviço, bônus nem presença. Só você vê o seu.",
       ])}`;
@@ -294,6 +295,36 @@ export async function refreshEmployeeDevelopment(force = false) {
     console.error(e);
     root.innerHTML = '<div class="emp-card"><p class="form-error">Não foi possível carregar seu desenvolvimento.</p></div>';
   } finally { devLoading = false; }
+}
+
+// Pontualidade: +1 XP ao bater a entrada no horário (ter–sáb até 19h10). Chamado pelo Ponto logo
+// depois da entrada (e de novo ao abrir o Ponto com a entrada aberta, se a 1ª tentativa falhou).
+// Evento com id fixo pela noite: se já existe, não soma de novo. As regras conferem o horário do
+// servidor gravado na entrada. Devolve true só quando ESTA chamada deu o XP.
+export async function awardPunctualityXp(employeeId, entry) {
+  if (!entry || entry.source !== "employee") return false;
+  const ev = punctualityEvent({ employeeId, entryId: entry.id, entryAt: entry.entryAt, actorUid: auth.currentUser?.uid || null });
+  if (!ev) return false;
+  const key = "rhCittaPontual:" + ev.id;
+  try { if (localStorage.getItem(key)) return false; } catch (e) {}
+  try {
+    const gave = await runTransaction(db, async (tx) => {
+      const evRef = doc(db, EVENTS, ev.id);
+      if ((await tx.get(evRef)).exists()) return false;
+      const profRef = doc(db, PROFILES, employeeId);
+      const prof = await tx.get(profRef);
+      const prev = prof.exists() ? Number(prof.data().totalXp) || 0 : 0;
+      tx.set(evRef, { ...ev.data, createdAt: serverTimestamp() });
+      tx.set(profRef, { employeeId, totalXp: prev + ev.data.points, lastEventId: ev.id, updatedAt: serverTimestamp() });
+      return true;
+    });
+    try { localStorage.setItem(key, String(Date.now())); } catch (e) {}
+    if (gave && me.employeeId === employeeId) { me.totalXp = (Number(me.totalXp) || 0) + ev.data.points; devLoadedAt = 0; }
+    return gave;
+  } catch (e) {
+    console.warn("RH Città - XP de pontualidade não registrado", e);
+    return false;
+  }
 }
 
 function toast(text) {

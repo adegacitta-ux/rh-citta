@@ -615,6 +615,41 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Pontualidade: +1 XP automático, criado pelo próprio colaborador logo depois de bater a entrada.
+    // Tudo é conferido aqui com o horário do SERVIDOR gravado na entrada (não precisa de aprovação):
+    // entrada dele, feita pelo celular, de terça a sábado entre 12h e 19h10 (Brasília, UTC-3).
+    // Id fixo pela noite ({emp}_punctuality_punctuality_{AAAA-MM-DD}) = no máximo 1 XP por noite.
+    function employeeCreatesPunctualityEvent(eventId) {
+      let d = request.resource.data;
+      let emp = employeeIdForAuth();
+      let e = get(/databases/$(database)/documents/time_entries/$(d.timeEntryId)).data;
+      let local = e.entryAt - duration.value(3, 'h');
+      let mins = local.hours() * 60 + local.minutes();
+      let day = string(local.year()) + '-' + (local.month() < 10 ? '0' : '') + string(local.month())
+        + '-' + (local.day() < 10 ? '0' : '') + string(local.day());
+      return isActiveEmployee()
+        && d.keys().hasOnly(['employeeId','eventType','sourceType','sourceId','timeEntryId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
+        && d.keys().hasAll(['employeeId','eventType','sourceType','sourceId','timeEntryId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
+        && d.employeeId == emp
+        && d.eventType == 'punctuality' && d.sourceType == 'punctuality'
+        && d.points == 1
+        && d.reason == 'Pontualidade'
+        && d.status == 'active'
+        && d.createdBy == request.auth.uid
+        && d.validatedBy == null
+        && d.createdAt == request.time
+        && d.timeEntryId is string
+        && e.employeeId == emp
+        && e.source == 'employee'
+        && e.entryAt is timestamp
+        && local.dayOfWeek() in [2, 3, 4, 5, 6]
+        && mins >= 720 && mins <= 1150
+        && d.sourceId == day
+        && eventId == emp + '_punctuality_punctuality_' + day
+        && d.idempotencyKey == eventId
+        && getAfter(xpProfilePath(emp)).data.lastEventId == eventId;
+    }
+
     // Eventos de XP: imutáveis (ninguém edita nem apaga). Id = chave de idempotência.
     // "task_completed": só o RH, ao aprovar a tarefa (awaiting_review → confirmed), com os pontos
     // gravados nela, no mesmo lote em que o saldo é somado. O colaborador não cria XP.
@@ -653,7 +688,8 @@ service cloud.firestore {
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.validatedBy == request.auth.uid
           && request.resource.data.status == 'active'
-          && getAfter(xpProfilePath(request.resource.data.employeeId)).data.lastEventId == eventId);
+          && getAfter(xpProfilePath(request.resource.data.employeeId)).data.lastEventId == eventId)
+        || employeeCreatesPunctualityEvent(eventId);
       allow update, delete: if false;
     }
 

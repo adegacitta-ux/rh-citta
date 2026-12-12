@@ -113,3 +113,11 @@ Pedido do Ronan: "Tem como eu avaliar antes de já liberar os pontos?"
 2. **Índices**: nenhum novo.
 3. Abrir o app e apertar Ctrl+Shift+R (no celular, fechar e abrir).
 4. Na 1ª vez que o RH abrir Checklists, as 12 tarefas iniciais são criadas. Conferir as funções de cada pessoa em Equipe › Editar.
+
+## XP de pontualidade (12/12)
+- +1 XP automático quando o colaborador bate a **entrada** pelo celular de **terça a sábado entre 12h e 19h10** (Brasília, UTC-3; turno às 19h com 10 min de tolerância, igual ao selo "Pontualidade" da Meta). Aviso dourado no Ponto: "⏰ Parabéns por ser pontual! … Você ganhou +1 XP."
+- Evento `gamificationEvents/{emp}_punctuality_punctuality_{AAAA-MM-DD}` (eventType/sourceType `punctuality`, `timeEntryId`, `validatedBy: null`) + saldo no mesmo lote. Um por noite.
+- **Sem aprovação do RH**: as regras conferem o horário do servidor gravado na entrada (`entryAt`), o dono, `source == 'employee'`, dia da semana e a data do id. Entradas lançadas pelo RH não dão XP sozinhas (RH pode usar "Corrigir XP").
+- Se a 1ª tentativa falhar (internet), tenta de novo ao abrir o Ponto com a entrada aberta; `localStorage rhCittaPontual:{id}` evita leituras repetidas.
+- Horário fixo 19h (não usa o horário da escala). Constantes em `PUNCTUALITY` (xp.mjs) e na função `employeeCreatesPunctualityEvent` das regras: mudar nos dois.
+- Testes: `node --test` 152/152; emulador do checklist 130/130 (19 novos de pontualidade).

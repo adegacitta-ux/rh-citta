@@ -206,6 +206,51 @@ await check("ninguém apaga item faltante", assertFails(deleteDoc(doc(admin, "mi
 await check("colaborador continua sem ler service_nights", assertFails(getDoc(doc(emp, "service_nights/2026-12-10"))));
 await check("RH continua lendo coleções gerais (catch-all)", assertSucceeds(getDocs(collection(admin, "service_nights"))));
 
+// 9. Pontualidade (+1 XP automático, ter–sáb, entrada até 19h10 em Brasília, 1 por noite)
+const br = (date, hhmm) => Timestamp.fromDate(new Date(date + "T" + hhmm + ":00-03:00"));
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, "employees/emp4"), { uid: "emp4", status: "active", roles: ["garcom"], email: "d@x.com" });
+  const te = (at, extra = {}) => ({ employeeId: "emp4", uid: "emp4", entryAt: at, exitAt: null, source: "employee", ...extra });
+  await setDoc(doc(db, "time_entries/P_ok"), te(br("2026-12-15", "18:55")));      // terça 18:55
+  await setDoc(doc(db, "time_entries/P_limite"), te(br("2026-12-16", "19:10")));  // quarta 19:10
+  await setDoc(doc(db, "time_entries/P_atraso"), te(br("2026-12-17", "19:11")));  // quinta 19:11
+  await setDoc(doc(db, "time_entries/P_domingo"), te(br("2026-12-13", "18:50"))); // domingo
+  await setDoc(doc(db, "time_entries/P_segunda"), te(br("2026-12-14", "18:50"))); // segunda
+  await setDoc(doc(db, "time_entries/P_cedo"), te(br("2026-12-18", "11:30")));    // sexta 11:30
+  await setDoc(doc(db, "time_entries/P_rh"), te(br("2026-12-19", "18:50"), { source: "admin" })); // lançada pelo RH
+  await setDoc(doc(db, "time_entries/P_outro"), te(br("2026-12-19", "18:50"), { employeeId: "emp2", uid: "emp2" }));
+  await setDoc(doc(db, "time_entries/P_sab"), te(br("2026-12-19", "18:59")));     // sábado 18:59
+});
+const emp4 = env.authenticatedContext("emp4", { email: "d@x.com", email_verified: true }).firestore();
+const pev = (day, entryId, extra = {}) => ({ employeeId: "emp4", eventType: "punctuality", sourceType: "punctuality", sourceId: day, timeEntryId: entryId, points: 1, reason: "Pontualidade", createdAt: serverTimestamp(), createdBy: "emp4", validatedBy: null, idempotencyKey: "emp4_punctuality_punctuality_" + day, status: "active", ...extra });
+async function punctual(db, day, entryId, { prev = 0, evExtra = {}, id = null, total = null } = {}) {
+  const evId = id || "emp4_punctuality_punctuality_" + day;
+  const b = writeBatch(db);
+  b.set(doc(db, "gamificationEvents/" + evId), pev(day, entryId, { idempotencyKey: evId, ...evExtra }));
+  b.set(doc(db, "gamificationProfiles/emp4"), { employeeId: "emp4", totalXp: total ?? prev + 1, lastEventId: evId, updatedAt: serverTimestamp() });
+  await b.commit();
+}
+await check("pontual: NÃO dá 2 XP", assertFails(punctual(emp4, "2026-12-15", "P_ok", { evExtra: { points: 2 }, total: 2 })));
+await check("pontual: NÃO aceita data diferente da entrada", assertFails(punctual(emp4, "2026-12-16", "P_ok")));
+await check("pontual: NÃO aceita 'validado pelo RH' falso", assertFails(punctual(emp4, "2026-12-15", "P_ok", { evExtra: { validatedBy: "admin" } })));
+await check("pontual: NÃO cria sem somar o saldo", assertFails(setDoc(doc(emp4, "gamificationEvents/emp4_punctuality_punctuality_2026-12-15"), pev("2026-12-15", "P_ok"))));
+await check("pontual: terça 18:55 ganha +1 XP", assertSucceeds(punctual(emp4, "2026-12-15", "P_ok")));
+await check("pontual: mesma noite NÃO ganha de novo", assertFails(punctual(emp4, "2026-12-15", "P_ok", { prev: 1 })));
+await check("pontual: quarta 19:10 (tolerância) ganha", assertSucceeds(punctual(emp4, "2026-12-16", "P_limite", { prev: 1 })));
+await check("pontual: quinta 19:11 (atrasado) NÃO ganha", assertFails(punctual(emp4, "2026-12-17", "P_atraso", { prev: 2 })));
+await check("pontual: domingo NÃO ganha", assertFails(punctual(emp4, "2026-12-13", "P_domingo", { prev: 2 })));
+await check("pontual: segunda NÃO ganha", assertFails(punctual(emp4, "2026-12-14", "P_segunda", { prev: 2 })));
+await check("pontual: antes das 12h NÃO ganha", assertFails(punctual(emp4, "2026-12-18", "P_cedo", { prev: 2 })));
+await check("pontual: entrada lançada pelo RH NÃO dá XP sozinho", assertFails(punctual(emp4, "2026-12-19", "P_rh", { prev: 2 })));
+await check("pontual: NÃO usa a entrada de outra pessoa", assertFails(punctual(emp4, "2026-12-19", "P_outro", { prev: 2 })));
+await check("pontual: NÃO cria para outra pessoa", assertFails((async () => { const b = writeBatch(emp); b.set(doc(emp, "gamificationEvents/emp4_punctuality_punctuality_2026-12-19"), pev("2026-12-19", "P_sab", { createdBy: "emp1" })); b.set(doc(emp, "gamificationProfiles/emp4"), { employeeId: "emp4", totalXp: 3, lastEventId: "emp4_punctuality_punctuality_2026-12-19", updatedAt: serverTimestamp() }); await b.commit(); })()));
+await check("pontual: NÃO aceita id fora do padrão", assertFails(punctual(emp4, "2026-12-19", "P_sab", { prev: 2, id: "emp4_punctuality_punctuality_x" })));
+await check("pontual: sábado 18:59 ganha", assertSucceeds(punctual(emp4, "2026-12-19", "P_sab", { prev: 2 })));
+await check("pontual: saldo final = 3", assertSucceeds((async () => { const s = await getDoc(doc(emp4, "gamificationProfiles/emp4")); if (s.data().totalXp !== 3) throw new Error("saldo " + s.data().totalXp); })()));
+await check("pontual: evento é imutável", assertFails(updateDoc(doc(emp4, "gamificationEvents/emp4_punctuality_punctuality_2026-12-15"), { points: 5 })));
+await check("pontual: inativo NÃO ganha", assertFails((async () => { const b = writeBatch(inactive); b.set(doc(inactive, "gamificationEvents/emp3_punctuality_punctuality_2026-12-15"), pev("2026-12-15", "P_ok", { employeeId: "emp3", createdBy: "emp3", idempotencyKey: "emp3_punctuality_punctuality_2026-12-15" })); b.set(doc(inactive, "gamificationProfiles/emp3"), { employeeId: "emp3", totalXp: 1, lastEventId: "emp3_punctuality_punctuality_2026-12-15", updatedAt: serverTimestamp() }); await b.commit(); })()));
+
 for (const [s, n] of results) console.log(s, n);
 console.log(results.filter((r) => r[0] === "OK ").length + "/" + results.length);
 await env.cleanup();
