@@ -11,7 +11,7 @@ import {
   STARTER_TEMPLATES, isDeclaredDone, MISSING_STATUS, cleanMissingName, approvalGain, reviewQueue
 } from "./checklist.mjs?v=20261212-aprova1";
 import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=20261211-conq3";
-import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, RECOGNITION_POINTS, RECOGNITION_REASONS, LEVELS } from "./xp.mjs?v=20261212-reconhece1";
+import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, RECOGNITION_POINTS, RECOGNITION_REASONS, XP_RECOGNITION_MAX, LEVELS } from "./xp.mjs?v=20261212-reconhece1";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261211-check1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 
@@ -522,6 +522,7 @@ export async function renderChecklistAdmin(content) {
   body.addEventListener("click", onAdminClick);
   body.addEventListener("submit", onAdminSubmit);
   body.addEventListener("change", onAdminChange);
+  body.addEventListener("input", (e) => { const t = e.target; if (t.name === "custom" && t.form?.id === "ckSendXp" && t.value) t.form.querySelectorAll("input[name=points]").forEach((r) => { r.checked = false; }); });
   try { adm.employees = (await getDocs(collection(db, "employees"))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) { console.warn(e); }
   await seedTemplatesOnce();
   refreshMissingCount();
@@ -843,7 +844,7 @@ function recognitionForm(people) {
     <h3>🎁 Enviar XP</h3>
     <p class="muted">Para quem ajudou além do combinado. A pessoa recebe um aviso de parabéns.</p>
     <label>Para quem<select name="employeeId" required><option value="">Escolha…</option>${people.map((p) => `<option value="${esc(p.id)}">${esc(p.fullName || "Sem nome")}</option>`).join("")}</select></label>
-    <div class="ck-chips" role="radiogroup" aria-label="Quanto XP">${RECOGNITION_POINTS.map((n, i) => `<label class="ck-chip"><input type="radio" name="points" value="${n}"${i === 1 ? " checked" : ""}><span>+${n} XP</span></label>`).join("")}</div>
+    <div class="ck-chips" role="radiogroup" aria-label="Quanto XP">${RECOGNITION_POINTS.map((n, i) => `<label class="ck-chip"><input type="radio" name="points" value="${n}"${i === 1 ? " checked" : ""}><span>+${n} XP</span></label>`).join("")}<label class="ck-chip-custom">ou<input name="custom" type="number" inputmode="numeric" min="1" max="${XP_RECOGNITION_MAX}" step="1" placeholder="outro" aria-label="Outro valor de XP (1 a ${XP_RECOGNITION_MAX})">XP</label></div>
     <div class="ck-chips ck-chips-reason">${RECOGNITION_REASONS.map((r) => `<button type="button" class="ck-chip-btn" data-ck-reason="${esc(r)}">${esc(r)}</button>`).join("")}</div>
     <input name="reason" maxlength="120" minlength="5" required placeholder="Motivo (toque num acima ou escreva)" aria-label="Motivo">
     <button class="btn btn-dark" type="submit">Enviar XP</button>
@@ -952,10 +953,14 @@ async function onAdminSubmit(event) {
   if (form.id === "ckTplForm") return saveTemplate(form);
   if (form.id === "ckSendXp") {
     const employeeId = form.elements.employeeId.value;
-    const points = Number(form.elements.points.value);
+    const custom = form.elements.custom.value.trim();
+    const points = custom ? Math.round(Number(custom)) : Number(form.elements.points.value);
     const reason = form.elements.reason.value.trim();
     const msg = form.querySelector(".ck-send-msg");
     if (!employeeId) { form.elements.employeeId.focus(); return; }
+    if (!Number.isFinite(points) || points < 1 || points > XP_RECOGNITION_MAX) {
+      msg.textContent = `Digite de 1 a ${XP_RECOGNITION_MAX} XP.`; msg.hidden = false; msg.classList.add("is-error"); form.elements.custom.focus(); return;
+    }
     if (reason.length < 5) { form.elements.reason.focus(); return; }
     const btn = form.querySelector("button[type=submit]");
     btn.disabled = true; btn.textContent = "Enviando…";
@@ -983,6 +988,7 @@ async function onAdminSubmit(event) {
 }
 async function onAdminChange(event) {
   const t = event.target;
+  if (t.form?.id === "ckSendXp" && t.name === "points") { t.form.elements.custom.value = ""; return; }
   if (t.id === "ckDay") { adm.day = t.value || workDayKeyAt(new Date()); return renderToday(); }
   if (t.id === "ckRoleFilter") { adm.roleFilter = t.value; return renderToday(); }
   if (t.id === "ckMissingFilter") { adm.missingFilter = t.value; return renderMissing(); }

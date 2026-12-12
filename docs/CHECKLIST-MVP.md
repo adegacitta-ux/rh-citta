@@ -123,7 +123,7 @@ Pedido do Ronan: "Tem como eu avaliar antes de já liberar os pontos?"
 - Testes: `node --test` 152/152; emulador do checklist 130/130 (19 novos de pontualidade).
 
 ## Enviar XP de reconhecimento (12/12)
-- RH › Checklists › XP e níveis › "🎁 Enviar XP": pessoa, +5/+10/+20 XP, motivo (atalhos ou texto, 5–120 letras). Um toque envia.
+- RH › Checklists › XP e níveis › "🎁 Enviar XP": pessoa, +5/+10/+20 XP ou digita outro valor (1 a 50), motivo (atalhos ou texto, 5–120 letras). Um toque envia.
 - Evento `gamificationEvents/{emp}_recognition_admin_{nonce}` (eventType `recognition`, sourceType `admin`, 1 a 50 XP, createdBy = validatedBy = RH) + saldo no mesmo lote. Regra `adminCreatesRecognitionEvent`.
 - O colaborador vê um aviso "🎁 Você recebeu +N XP!" com o motivo ao abrir o app (uma vez por envio neste aparelho, só dos últimos 14 dias; `localStorage rhCittaRecognitionSeen:{emp}`). No histórico aparece "🎁 Reconhecimento: motivo".
 - Para tirar XP continua o "Corrigir XP" (com justificativa).

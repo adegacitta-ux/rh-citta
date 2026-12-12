@@ -1338,3 +1338,6 @@ button.gm-stage{cursor:pointer}
 .ck-send-msg{margin:0;font-weight:700;color:#1f5c37}
 .ck-send-msg.is-error{color:#8a2b24}
 .ck-recog-reason{font-style:italic;font-weight:600;color:#713c36}
+.ck-chip-custom{display:inline-flex !important;align-items:center;gap:6px;font-weight:600;color:#713c36}
+.ck-chip-custom input{width:74px;min-height:40px;padding:6px 10px;border-radius:999px;border:1.5px solid #d4a94f;font-size:16px;font-weight:700;text-align:center;color:#713c36;box-sizing:border-box}
+.ck-chip-custom input:focus{outline:2px solid #713c36;outline-offset:1px}
