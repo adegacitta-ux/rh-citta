@@ -8,7 +8,8 @@ import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fu
 import { buildDashboard } from "./dashboard.mjs?v=20261211-gorjeta1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts } from "./pay-history.mjs?v=20261212-hist1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
-import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp } from "./checklist.js?v=20261212-reconhece2";
+import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261212-compras1";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp } from "./checklist.js?v=20261212-compras1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -25,7 +26,7 @@ import {
   collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, arrayUnion, writeBatch, serverTimestamp, Timestamp, query, where, orderBy, limit, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-const viewNames={dashboard:"Hoje",painel:"Dashboard",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",checklists:"Checklists",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
+const viewNames={dashboard:"Hoje",painel:"Dashboard",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",checklists:"Checklists",compras:"Lista de compras",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
 const shell=document.querySelector(".app-shell");
 let currentAdmin=false;
 let agendaShiftUnsubscribe=null;
@@ -177,6 +178,7 @@ const EMPLOYEE_TABS=[
  {id:"checklist",label:"Checklist",afterSixMonths:true,icon:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>'},
  {id:"ganhos",label:"Ganhos",icon:'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 15h2"/>'},
  {id:"agenda",label:"Agenda",icon:'<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/>'},
+ {id:"compras",label:"Lista de compras",more:true,icon:'<path d="M3 4h2.2l2.2 11h10.4l2-8H6.3"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/>'},
  {id:"desenvolvimento",label:"Meu Desenvolvimento",more:true,afterSixMonths:true,icon:'<path d="M4 19h16"/><path d="M7 15l3-4 3 2 4-6"/><path d="M15 7h2v2"/>'},
  {id:"academia",label:"Academia Città",more:true,afterSixMonths:true,icon:'<path d="M3 9l9-4 9 4-9 4z"/><path d="M7 11v4c0 1.5 2.5 3 5 3s5-1.5 5-3v-4"/>'},
  {id:"meta",label:"Meta",more:true,afterSixMonths:true,icon:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>'},
@@ -199,6 +201,7 @@ function showEmployeeTab(id){
  try{sessionStorage.setItem(EMPLOYEE_TAB_KEY,id);}catch(e){}
  if(id==="checklist")refreshEmployeeChecklist();
  if(id==="desenvolvimento")refreshEmployeeDevelopment();
+ if(id==="compras")refreshEmployeeShopping();
  window.scrollTo?.(0,0);
 }
 // Abas principais embaixo; as demais ficam no botão "Mais" (cabe em 360 px).
@@ -307,6 +310,12 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         ${employeeHelp("Como funciona a meta",["A meta coletiva do mês mostra quanto a equipe já alcançou. Cada atendimento e cada cuidado contam.","O acompanhamento fica disponível após 6 meses da sua data de admissão, ou antes, se o RH liberar.","Quando a meta é batida, quem trabalhou no mês entra no bônus: um valor fixo mais um adicional por hora trabalhada. O RH confere os cálculos no fechamento do mês antes de aprovar o pagamento.","A dica do dia muda todo dia e combina com a sua função. As dicas não mudam valores, horas nem o bônus."])}
       </section>
 
+      <section class="emp-view" data-emp-view="compras" hidden>
+        <h2 class="emp-title">Lista de compras</h2>
+        <div id="employeeShopping"><p class="muted">Carregando…</p></div>
+        ${employeeHelp("Como funciona a lista",["Anote aqui o que está faltando no Città: bebida, comida, limpeza, descartável. Escreva a quantidade junto, se souber (ex.: 2 kg de limão).","Toda a equipe vê a mesma lista, então confira antes para não pedir a mesma coisa duas vezes.","O RH vê na hora e marca Comprado quando comprar. Enquanto o pedido estiver como Novo, você pode tirar o que anotou errado no ✕."])}
+      </section>
+
       <section class="emp-view" data-emp-view="mensagem" hidden>
         <h2 class="emp-title">Fale com o RH</h2>
         <form id="employeeFeedbackForm" class="emp-card emp-form">
@@ -356,6 +365,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   }
   loadEmployeeAgenda(user,employeeId);
   if(goalsOpen)mountEmployeeChecklist({employeeId,profile});
+  mountEmployeeShopping({employeeId,profile});
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{
     const button=event.target.closest("[data-remove-my-availability]");
@@ -1004,6 +1014,7 @@ function renderAdmin(){
         <button class="nav-item" data-view="painel">▥　Dashboard</button>
         <button class="nav-item" data-view="availability">▦　Escala</button>
         <button class="nav-item" data-view="checklists">☑　Checklists</button>
+        <button class="nav-item" data-view="compras">🛒　Lista de compras</button>
         <button class="nav-item" data-view="timeclock">◷　Ponto</button>
         <button class="nav-item" data-view="payments">▤　Pagamentos</button>
         <button class="nav-item" data-view="employees">♙　Equipe</button>
@@ -1105,6 +1116,7 @@ function dashboardTemplate(){
  </div>
  <div id="dashApprovals"></div>
  <div id="dashChecklistReview"></div>
+ <div id="dashShopping"></div>
  <div class="dash-step"><span class="dash-step-n">1</span><div><b>Lançar a taxa de serviço da noite</b><small>Confira quem trabalhou e se alguém esqueceu de marcar a saída.</small></div></div>
  <div id="dashService"></div>
  <div class="dash-step"><span class="dash-step-n">2</span><div><b>Pagar</b><small>Copie o PIX, faça a transferência no banco e marque como pago.</small></div></div>
@@ -1128,6 +1140,14 @@ function bindDashboard(){
  bindServiceForm();bindPayScreen();loadDashboard();
 }
 // Tarefas do checklist esperando aprovação (o XP só entra quando o RH aprova). Uma consulta só.
+// Lista de compras da equipe: quantos itens esperam compra (uma consulta).
+async function loadDashShopping(){
+ const box=document.getElementById("dashShopping");if(!box)return;
+ try{
+  const n=await countShoppingOpen();
+  box.innerHTML=n?`<button type="button" class="panel dash-ck-review" data-view="compras"><span>🛒</span><div><b>${n} ${n===1?"item":"itens"} na lista de compras</b><small>A equipe anotou o que está faltando</small></div><i>›</i></button>`:"";
+ }catch(e){console.warn("RH Città - lista de compras:",e?.code||e);box.innerHTML="";}
+}
 async function loadDashChecklistReview(){
  const box=document.getElementById("dashChecklistReview");if(!box)return;
  try{
@@ -1160,7 +1180,7 @@ async function loadDashboard(){
   set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");
   const pending=people.filter(p=>p.status==="pending").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||"","pt-BR"));
   set("dashPendingCount",pending.length);
-  loadDashChecklistReview();
+  loadDashChecklistReview();loadDashShopping();
   const approvals=document.getElementById("dashApprovals");
   if(approvals)approvals.innerHTML=pending.length?`<div class="panel dash-approvals"><div class="eyebrow">CADASTROS PARA APROVAR</div>${pending.map(p=>`<div class="dash-approve-row"><div><b>${escapeHtml(p.fullName||"Sem nome")}</b><small>${escapeHtml([p.phone,p.email].filter(Boolean).join(" • "))}</small></div><button class="btn btn-dark btn-small" type="button" data-dash-approve="${escapeHtml(p.id)}">Aprovar</button></div>`).join("")}<small class="muted">Ao aprovar, o app pede o valor da hora. Para recusar ou editar, use Equipe.</small></div>`:"";
   const active=people.filter(x=>x.status==="active");
@@ -3779,6 +3799,7 @@ function navigate(view){
   loadGoalForMonth();loadGoalHistory();bindTipsAdmin();bindTeamMessageAdmin();syncGoalRealizedFromService(currentMonthKey());
  }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("shiftList").addEventListener("click",event=>{handleWhatsappClick(event);const e=event.target.closest("[data-edit-shift]");if(e)startShiftEdit(e.dataset.editShift);const c=event.target.closest("[data-cancel-shift]");if(c)cancelShift(c.dataset.cancelShift);});document.getElementById("shiftDate").addEventListener("change",updateShiftSelectionUI);document.getElementById("repeatLastWeek").addEventListener("click",repeatLastWeekShifts);shiftMode="day";shiftMonthKey="";shiftMonthDates=new Set();document.querySelectorAll("[data-shift-mode]").forEach(b=>b.addEventListener("click",()=>{if(editingShiftId)stopShiftEdit();setShiftMode(b.dataset.shiftMode);}));document.getElementById("shiftMonthField").addEventListener("click",handleShiftMonthClick);document.getElementById("cancelShiftEdit").addEventListener("click",()=>{stopShiftEdit();document.getElementById("shiftError").textContent="";});document.getElementById("shiftNotify").addEventListener("click",handleWhatsappClick);document.getElementById("monthNotice").addEventListener("click",handleMonthNoticeClick);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
  }else if(view==="checklists"){renderChecklistAdmin(content);
+ }else if(view==="compras"){renderShoppingAdmin(content);
  }else if(view==="reservations"){renderReservationsPage(content);
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();

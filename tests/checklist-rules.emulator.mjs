@@ -196,7 +196,26 @@ await check("NÃO registra já 'providenciado'", assertFails(setDoc(doc(emp2, "m
 await check("NÃO registra nome vazio", assertFails(setDoc(doc(emp2, "missing_items/M5"), miss({ name: "" }))));
 await check("colaborador NÃO marca como providenciado", assertFails(updateDoc(doc(emp2, "missing_items/M1"), { status: "provided" })));
 await check("colaborador lê os próprios faltantes", assertSucceeds(getDocs(query(collection(emp2, "missing_items"), where("employeeId", "==", "emp2")))));
-await check("colaborador NÃO lê faltantes de outra pessoa", assertFails(getDocs(query(collection(emp, "missing_items"), where("employeeId", "==", "emp2")))));
+// Lista de compras: toda a equipe ativa vê a mesma lista (evita pedido repetido).
+await check("colaborador lê a lista de compras de todos (status em aberto)", assertSucceeds(getDocs(query(collection(emp, "missing_items"), where("status", "in", ["open", "aware"])))));
+await check("colaborador lê a lista dos últimos dias (workDay in)", assertSucceeds(getDocs(query(collection(emp, "missing_items"), where("workDay", "in", ["2026-12-11", "2026-12-12"])))));
+await check("inativo NÃO lê a lista de compras", assertFails(getDocs(query(collection(inactive, "missing_items"), where("status", "in", ["open", "aware"])))));
+await check("sem login NÃO lê a lista de compras", assertFails(getDocs(query(collection(anon, "missing_items"), where("status", "in", ["open", "aware"])))));
+const buy = (extra = {}) => ({ employeeId: "emp1", employeeName: "Ana", name: "2 kg de limão", workDay: "2026-12-12", turnSource: "compras", status: "open", createdAt: serverTimestamp(), createdBy: "emp1", ...extra });
+await check("colaborador anota item na lista de compras (sem turno)", assertSucceeds(setDoc(doc(emp, "missing_items/C1"), buy())));
+await check("inativo NÃO anota na lista", assertFails(setDoc(doc(inactive, "missing_items/C9"), buy({ employeeId: "emp3", createdBy: "emp3" }))));
+const cancel = (by) => ({ status: "cancelled", statusAt: serverTimestamp(), statusBy: by, updatedAt: serverTimestamp() });
+await check("outra pessoa NÃO tira item que não pediu", assertFails(updateDoc(doc(emp2, "missing_items/C1"), cancel("emp2"))));
+await check("quem pediu NÃO marca como comprado", assertFails(updateDoc(doc(emp, "missing_items/C1"), { ...cancel("emp1"), status: "provided" })));
+await check("quem pediu NÃO muda o nome ao tirar", assertFails(updateDoc(doc(emp, "missing_items/C1"), { ...cancel("emp1"), name: "Outro" })));
+await check("quem pediu tira o próprio item enquanto está Novo", assertSucceeds(updateDoc(doc(emp, "missing_items/C1"), cancel("emp1"))));
+await check("quem pediu NÃO reabre item removido", assertFails(updateDoc(doc(emp, "missing_items/C1"), { status: "open", statusAt: serverTimestamp(), statusBy: "emp1" })));
+await setDoc(doc(emp, "missing_items/C2"), buy({ name: "Gelo" }));
+await updateDoc(doc(admin, "missing_items/C2"), { status: "aware", statusAt: serverTimestamp(), statusBy: "admin" });
+await check("quem pediu NÃO tira depois que o RH viu", assertFails(updateDoc(doc(emp, "missing_items/C2"), cancel("emp1"))));
+await check("RH remove pedido errado (Removido)", assertSucceeds(updateDoc(doc(admin, "missing_items/C2"), { status: "cancelled", statusAt: serverTimestamp(), statusBy: "admin" })));
+await check("RH desfaz (volta para Novo)", assertSucceeds(updateDoc(doc(admin, "missing_items/C2"), { status: "open", statusAt: serverTimestamp(), statusBy: "admin" })));
+await check("RH NÃO usa status inventado", assertFails(updateDoc(doc(admin, "missing_items/C2"), { status: "sumiu" })));
 await check("RH marca 'Ciente'", assertSucceeds(updateDoc(doc(admin, "missing_items/M1"), { status: "aware", statusAt: serverTimestamp(), statusBy: "admin" })));
 await check("RH marca 'Providenciado'", assertSucceeds(updateDoc(doc(admin, "missing_items/M1"), { status: "provided", statusAt: serverTimestamp(), statusBy: "admin" })));
 await check("RH NÃO muda o nome registrado", assertFails(updateDoc(doc(admin, "missing_items/M1"), { name: "Outro" })));
