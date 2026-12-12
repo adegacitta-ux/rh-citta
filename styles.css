@@ -1284,3 +1284,10 @@ button.gm-stage{cursor:pointer}
 .pay-hist-row{display:flex;align-items:center;gap:12px}.pay-hist-row .pay-who small{white-space:normal}.pay-hist-row .pay-card-total strong{font-size:18px}
 .pay-hist-help{margin-top:12px}.pay-hist-help p{font-size:12px;margin:6px 0 0}
 .emp-earn-row small.emp-earn-paid{color:#53724e}
+/* Histórico: nada passa da largura do painel no celular (nomes longos) */
+.pay-hist-list,.pay-hist-day ul{grid-template-columns:minmax(0,1fr)}
+.pay-hist-day,.pay-hist-item,.pay-hist-row,.pay-hist-row .pay-who{min-width:0}
+.pay-hist-row .pay-who b{white-space:normal;overflow-wrap:anywhere;font-size:15px}
+.pay-hist-row .pay-card-total strong{font-size:17px;white-space:nowrap}
+.pay-hist-day h3{gap:10px}
+@media(max-width:420px){.pay-hist-item{padding:10px 12px}.pay-hist-row{gap:10px}.pay-hist-row .pay-avatar{flex-basis:34px;height:34px;font-size:12px}}
