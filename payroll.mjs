@@ -204,6 +204,7 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
       hourAmount: Number(payment.hourAmount) || 0, serviceAmount: Number(payment.serviceAmount) || 0, totalAmount: Number(payment.totalAmount) || 0,
       tipAmount: Number(payment.tipAmount) || 0, deductionAmount: Number(payment.deductionAmount) || 0, adjustments: paidAdjustments,
       dayType: payment.dayType || null, specialRate: payment.specialRate === true,
+      paidAt: payment.paidAt || null,
     } : null;
     const problems = [];
     if (day.openShifts) problems.push("open-shift");
