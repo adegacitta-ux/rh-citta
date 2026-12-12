@@ -1,11 +1,12 @@
 import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { renderReservationsPage } from "./reservations.js?v=20261211-reslista2";
-import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261211-gorjeta1";
+import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261212-hist1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage } from "./whatsapp.mjs?v=20261212-fixo1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths } from "./escala-mes.mjs?v=20261212-fixo1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-gorjeta1";
+import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts } from "./pay-history.mjs?v=20261212-hist1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin } from "./checklist.js?v=20261211-check1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
@@ -426,7 +427,9 @@ function employeeEarningsDayRow(day){
  else if(day.problems.includes("missing-rate"))note="Valor da hora a definir";
  else if(!day.paid&&day.serviceMissing)note="Taxa de serviço ainda não lançada";
  const working=day.openShifts>0&&!shown.minutes&&!(shown.adjustments||[]).length;
- return `<li class="emp-earn-row"><div><b>${clockShortDateLabel(new Date(day.date+"T12:00:00"))}</b>${working?"":`<small>${parts.join(" + ")||"—"}</small>`}${note?`<small class="emp-earn-note">${working?"Turno em andamento":note}</small>`:""}</div><strong>${working?"…":empMoney(shown.totalAmount)}</strong></li>`;
+ const paidMs=day.paid?paidAtMillis(day.paidSnapshot?.paidAt):null;
+ const paidOn=paidMs!==null?`<small class="emp-earn-paid">✓ Pago em ${escapeHtml(dateLabel(saoPauloParts(paidMs).date).slice(0,5))}</small>`:"";
+ return `<li class="emp-earn-row"><div><b>${clockShortDateLabel(new Date(day.date+"T12:00:00"))}</b>${working?"":`<small>${parts.join(" + ")||"—"}</small>`}${note?`<small class="emp-earn-note">${working?"Turno em andamento":note}</small>`:""}${paidOn}</div><strong>${working?"…":empMoney(shown.totalAmount)}</strong></li>`;
 }
 async function loadEmployeeEarnings(profile,employeeId){
  const target=document.getElementById("employeeEarnings");if(!target)return;
@@ -3129,15 +3132,81 @@ function bindPayAdjustments(){
  form.addEventListener("submit",payAdjSave);
  document.getElementById("payAdjCancel").addEventListener("click",payAdjClose);
 }
+// --- Histórico de pagamentos: quanto foi pago e quando (pela data em que marcou pago) ---
+// Lê daily_payments e goal_bonus_payments pelo paidAt do período; só leituras, sem regra nova.
+let payHistoryLoaded=false,payHistoryData=null;
+function payHistoryTemplate(){
+ const panel=document.createElement("div");panel.className="panel pay-screen pay-history";
+ panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período do pagamento"><button class="btn btn-outline" type="button" data-hist-range="month">Este mês</button><button class="btn btn-outline" type="button" data-hist-range="last">Mês passado</button></div><label class="pay-hist-person">Pessoa<select id="payHistPerson"><option value="">Todos</option></select></label><details class="pay-more"><summary>Outro período</summary><div class="pay-period"><label>Pago de<input id="payHistFrom" type="date"></label><label>até<input id="payHistTo" type="date"></label></div></details></div><div id="payHistSummary" class="pay-summary"></div><div id="payHistList" class="pay-hist-list"><p class="muted">Abra para ver os pagamentos.</p></div><details class="pay-more pay-hist-help"><summary>ⓘ Como funciona</summary><p class="muted">Mostra o que foi marcado como pago na tela Pagar (e o bônus da meta), pela data em que você marcou. Dias pagos juntos no mesmo "Marcar pago" aparecem como um pagamento só. Se desfizer um pagamento, ele sai daqui.</p></details>`;
+ return panel;
+}
+function setPayHistRange(kind){
+ const r=historyRange(kind,todayKey());
+ document.getElementById("payHistFrom").value=r.from;document.getElementById("payHistTo").value=r.to;
+ document.querySelectorAll("[data-hist-range]").forEach(b=>b.classList.toggle("is-active",b.dataset.histRange===kind));
+ loadPayHistory();
+}
+function bindPayHistory(){
+ const tab=document.getElementById("payments-tab-history");if(!tab)return;
+ payHistoryLoaded=false;payHistoryData=null;
+ tab.addEventListener("click",()=>{if(!payHistoryLoaded){payHistoryLoaded=true;setPayHistRange("month");}});
+ document.querySelectorAll("[data-hist-range]").forEach(b=>b.addEventListener("click",()=>setPayHistRange(b.dataset.histRange)));
+ ["payHistFrom","payHistTo"].forEach(id=>document.getElementById(id).addEventListener("change",()=>{document.querySelectorAll("[data-hist-range]").forEach(b=>b.classList.remove("is-active"));loadPayHistory();}));
+ document.getElementById("payHistPerson").addEventListener("change",renderPayHistory);
+}
+async function loadPayHistory(){
+ const list=document.getElementById("payHistList"),from=document.getElementById("payHistFrom")?.value,to=document.getElementById("payHistTo")?.value;
+ if(!list)return;
+ if(!from||!to||from>to){list.innerHTML='<p class="form-error">Confira o período.</p>';return;}
+ list.innerHTML='<p class="muted">Carregando...</p>';
+ try{
+  const start=Timestamp.fromDate(saoPauloDayStart(from)),end=Timestamp.fromDate(saoPauloDayStart(addDaysKey(to,1)));
+  const [paySnap,bonusSnap,employeeSnap]=await Promise.all([
+   getDocs(query(collection(db,"daily_payments"),where("paidAt",">=",start),where("paidAt","<",end))),
+   getDocs(query(collection(db,"goal_bonus_payments"),where("paidAt",">=",start),where("paidAt","<",end))),
+   payScreenEmployees.length?Promise.resolve(null):getDocs(collection(db,"employees"))
+  ]);
+  const employees=employeeSnap?employeeSnap.docs.map(d=>({id:d.id,...d.data()})):payScreenEmployees;
+  payHistoryData={payments:paySnap.docs.map(d=>d.data()),bonuses:bonusSnap.docs.map(d=>d.data()),names:Object.fromEntries(employees.filter(e=>e.fullName).map(e=>[e.id,e.fullName]))};
+  renderPayHistory();
+ }catch(error){console.error("Erro no histórico de pagamentos:",error);list.innerHTML='<p class="form-error">Não foi possível carregar o histórico. Verifique a conexão e tente novamente.</p>';}
+}
+function payHistWeekday(date){const l=new Date(date+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"2-digit"});return l.charAt(0).toUpperCase()+l.slice(1);}
+function payHistItem(it){
+ const days=it.days.map(d=>d.date.slice(8,10)+"/"+d.date.slice(5,7));
+ const what=it.kind==="bonus"?"🎯 Bônus da meta • "+it.months.map(m=>bonusMonthLabel(m)).join(", "):(it.days.length===1?"1 dia: ":it.days.length+" dias: ")+days.join(", ")+(it.minutes?" • "+clockFormatMinutes(it.minutes):"");
+ const parts=[];
+ if(it.hourAmount>0)parts.push("horas "+money(it.hourAmount));
+ if(it.serviceAmount>0)parts.push("taxa "+money(it.serviceAmount));
+ if(it.tipAmount>0)parts.push("gorjeta "+money(it.tipAmount));
+ if(it.deductionAmount>0)parts.push("desconto −"+money(it.deductionAmount));
+ const detail=it.kind==="days"&&it.days.length>1?`<details class="pay-details"><summary>Ver dias</summary><ul class="pay-days">${it.days.map(d=>`<li class="pay-day"><div class="pay-day-info"><b>${dateLabel(d.date)}</b>${d.minutes?`<small>${clockFormatMinutes(d.minutes)}</small>`:""}</div><div class="pay-day-action"><strong>${money(d.amount)}</strong></div></li>`).join("")}</ul></details>`:"";
+ return `<li class="pay-hist-item"><div class="pay-hist-row"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(it.name))}</span><div class="pay-who"><b>${escapeHtml(it.name)}</b><small>${escapeHtml(what)}</small>${parts.length?`<small>${parts.join(" + ")}</small>`:""}</div><div class="pay-card-total"><strong>${money(it.amount)}</strong><small>às ${escapeHtml(it.paidTime)}</small></div></div>${detail}</li>`;
+}
+function renderPayHistory(){
+ const list=document.getElementById("payHistList"),summary=document.getElementById("payHistSummary"),select=document.getElementById("payHistPerson");
+ if(!list||!payHistoryData)return;
+ const all=buildPayHistory(payHistoryData);
+ const chosen=select.value;
+ const known=new Map(all.people.map(p=>[p.employeeId,p.name]));
+ payScreenEmployees.forEach(e=>{if(e.fullName&&!known.has(e.id)&&e.status!=="inactive")known.set(e.id,e.fullName);});
+ if(chosen&&!known.has(chosen))known.set(chosen,select.selectedOptions[0]?.textContent||"Pessoa");
+ select.innerHTML=`<option value="">Todos</option>`+[...known].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,name])=>`<option value="${escapeHtml(id)}" ${id===chosen?"selected":""}>${escapeHtml(name)}</option>`).join("");
+ const h=chosen?buildPayHistory({...payHistoryData,employeeId:chosen}):all;
+ const who=chosen?known.get(chosen):"";
+ summary.innerHTML=`<div class="pay-summary-main"><span>Total pago${who?" a "+escapeHtml(who):""}</span><b>${money(h.total)}</b><small>${h.count?h.count+(h.count===1?" pagamento":" pagamentos"):"Nenhum pagamento"}</small></div>`+(!chosen&&h.people.length>1?`<details class="pay-hist-people"><summary>Por pessoa (${h.people.length})</summary><ul>${h.people.map(p=>`<li><button class="text-button" type="button" data-hist-person="${escapeHtml(p.employeeId)}">${escapeHtml(p.name)}</button><b>${money(p.total)}</b></li>`).join("")}</ul></details>`:"");
+ summary.querySelectorAll("[data-hist-person]").forEach(b=>b.addEventListener("click",()=>{select.value=b.dataset.histPerson;renderPayHistory();}));
+ list.innerHTML=h.count?h.byDate.map(d=>`<section class="pay-hist-day"><h3><span>${escapeHtml(payHistWeekday(d.date))}</span><b>${money(d.total)}</b></h3><ul>${d.items.map(payHistItem).join("")}</ul></section>`).join(""):'<p class="pay-empty">Nenhum pagamento marcado neste período.</p>';
+}
 function payrollTemplate(view){
  const point=view==="timeclock",title=point?"Ponto":"Pagamentos",subtitle=point?"Confira e corrija as marcações de ponto da equipe.":"Veja quanto pagar a cada pessoa e marque o que já pagou.";
- const tabs=point?[["entries","Conferir e corrigir"],["report","Relatório por período"]]:[["pay","Pagar"],["service","Taxa de serviço"],["rates","Valor da hora"]];
+ const tabs=point?[["entries","Conferir e corrigir"],["report","Relatório por período"]]:[["pay","Pagar"],["history","Histórico"],["service","Taxa de serviço"],["rates","Valor da hora"]];
  return `<div class="welcome-row"><div><div class="eyebrow">GESTÃO DA EQUIPE</div><h1>${title}</h1><p class="muted">${subtitle}</p></div></div><div class="ops-tabs-wrap"><div class="ops-tabs" role="tablist" aria-label="Seções de ${title}">${tabs.map(([key,label],index)=>`<button class="ops-tab" type="button" role="tab" id="${view}-tab-${key}" aria-controls="${view}-panel-${key}" aria-selected="${index===0}" tabindex="${index===0?0:-1}" data-ops-tab="${key}">${label}</button>`).join("")}</div><div class="ops-tab-panels" id="opsTabPanels"></div></div><template id="opsSource">${legacyPayrollMarkup()}</template>`;
 }
 function mountPayrollTabs(view){
  const point=view==="timeclock",source=document.getElementById("opsSource")?.content,host=document.getElementById("opsTabPanels");
  if(!source||!host)return;
- const keys=point?["entries","report"]:["pay","service","rates"];
+ const keys=point?["entries","report"]:["pay","history","service","rates"];
  const panels=new Map(keys.map((key,index)=>{
   const panel=document.createElement("section");panel.className="ops-tab-panel";panel.id=view+"-panel-"+key;panel.setAttribute("role","tabpanel");panel.setAttribute("aria-labelledby",view+"-tab-"+key);panel.hidden=index!==0;host.append(panel);return [key,panel];
  }));
@@ -3148,6 +3217,7 @@ function mountPayrollTabs(view){
   panels.get("report").append(clockReportTemplate());
  }else{
   panels.get("pay").append(payScreenTemplate());
+  panels.get("history").append(payHistoryTemplate());
   const service=source.querySelector("#serviceForm")?.closest(".panel");if(service)panels.get("service").append(service);
   const serviceHistory=source.querySelector("#serviceHistory")?.closest(".panel");if(serviceHistory)panels.get("service").append(serviceHistory);
   const rates=source.querySelector("#payrollRates")?.closest(".panel");if(rates)panels.get("rates").append(rates);
@@ -3412,7 +3482,7 @@ function bindTimeClockPage(){
  loadClockEntryEmployees();loadTimeClockAdmin();
 }
 function bindPaymentsPage(){
- bindPayScreen();bindServiceForm();
+ bindPayScreen();bindServiceForm();bindPayHistory();
  document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
  loadServiceHistory();loadPayrollRates();bindHolidayBox();
 }
