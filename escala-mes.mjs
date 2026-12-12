@@ -105,3 +105,36 @@ export function shiftResponseView(responseStatus){
   if(response==="declined")return {response,answered:true,label:"Não poderá comparecer",cls:"is-declined",actions:[{response:"confirmed",label:"Vou, sim",primary:true}]};
   return {response,answered:false,label:"Aguardando sua resposta",cls:"is-pending",actions:[{response:"confirmed",label:"Vou",primary:true},{response:"declined",label:"Não vou",primary:false}]};
 }
+
+// Calendário do mês na Agenda do colaborador. Uma célula por dia (null = espaço antes do dia 1).
+// status do dia: pending > confirmed > declined; dia passado com escala (não recusada) = "past".
+const RESPONSE_PRIORITY = { pending: 3, confirmed: 2, declined: 1 };
+export function addMonths(monthKey, delta) {
+  const [y, m] = String(monthKey).split("-").map(Number);
+  const idx = y * 12 + (m - 1) + delta;
+  return Math.floor(idx / 12) + "-" + pad((idx % 12) + 1);
+}
+export function monthLabel(monthKey) {
+  const [y, m] = String(monthKey).split("-").map(Number);
+  return MONTHS[m - 1] + " " + y;
+}
+export function buildShiftCalendar(shifts = [], monthKey, today) {
+  const byDate = new Map();
+  for (const s of shifts) {
+    if (!s || s.status === "cancelled" || !String(s.date || "").startsWith(monthKey)) continue;
+    const r = s.responseStatus === "confirmed" || s.responseStatus === "declined" ? s.responseStatus : "pending";
+    const prev = byDate.get(s.date);
+    if (!prev || RESPONSE_PRIORITY[r] > RESPONSE_PRIORITY[prev]) byDate.set(s.date, r);
+  }
+  const days = monthDays(monthKey);
+  const cells = Array(weekdayOf(days[0])).fill(null);
+  for (const date of days) {
+    const isPast = date < today;
+    let status = byDate.get(date) || "";
+    if (status && isPast) status = status === "declined" ? "" : "past";
+    cells.push({ date, day: Number(date.slice(8)), status, isToday: date === today, isPast });
+  }
+  while (cells.length % 7) cells.push(null);
+  const count = [...byDate.entries()].filter(([d, r]) => d >= today && r !== "declined").length;
+  return { monthKey, label: monthLabel(monthKey), cells, count };
+}
