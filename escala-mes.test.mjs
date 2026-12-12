@@ -71,3 +71,19 @@ test("month notice groups upcoming shifts per person, skipping cancelled/decline
   const edited = monthNoticePeople(rows.map(s => s.id === "a" ? { ...s, start: "19:00" } : s), "2026-12", "2026-12-11");
   assert.notEqual(edited[0].signature, dec[0].signature);
 });
+
+import { shiftResponseView } from "./escala-mes.mjs";
+test("shiftResponseView: pendente mostra Vou e Não vou", () => {
+  const v = shiftResponseView(undefined);
+  assert.equal(v.answered, false);
+  assert.deepEqual(v.actions.map(a => a.response), ["confirmed", "declined"]);
+});
+test("shiftResponseView: respondido mostra só status e a resposta oposta", () => {
+  const c = shiftResponseView("confirmed");
+  assert.equal(c.answered, true);
+  assert.equal(c.label, "Presença confirmada");
+  assert.deepEqual(c.actions.map(a => a.response), ["declined"]);
+  const d = shiftResponseView("declined");
+  assert.equal(d.label, "Não poderá comparecer");
+  assert.deepEqual(d.actions.map(a => a.response), ["confirmed"]);
+});

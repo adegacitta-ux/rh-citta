@@ -1242,3 +1242,8 @@ button.gm-stage{cursor:pointer}
 .reservation-guests li small{font-size:12px;color:var(--muted,#77766e)}
 .reservation-guests li strong{flex:none;min-width:34px;text-align:center;border-radius:20px;padding:3px 10px;background:var(--surface-2,#f1efe8);font-size:14px}
 .reservation-guests li:last-child{border-bottom:0}
+.shift-change{margin-top:6px}
+.shift-change summary{display:inline-block;cursor:pointer;list-style:none;font-size:12px;font-weight:600;color:#6b7280;text-decoration:underline;padding:4px 0}
+.shift-change summary::-webkit-details-marker{display:none}
+.shift-change[open] summary{margin-bottom:6px}
+.shift-change .shift-response-actions{width:100%}
