@@ -8,7 +8,7 @@ import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fu
 import { buildDashboard } from "./dashboard.mjs?v=20261211-gorjeta1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts } from "./pay-history.mjs?v=20261212-hist1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
-import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin } from "./checklist.js?v=20261211-check1";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin } from "./checklist.js?v=20261212-aprova1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -1094,6 +1094,7 @@ function dashboardTemplate(){
   <article class="stat-card"><div class="stat-top"><span>Meta do mês</span><span>◎</span></div><strong id="dashGoal">—</strong><small>Percentual atingido</small></article>
  </div>
  <div id="dashApprovals"></div>
+ <div id="dashChecklistReview"></div>
  <div class="dash-step"><span class="dash-step-n">1</span><div><b>Lançar a taxa de serviço da noite</b><small>Confira quem trabalhou e se alguém esqueceu de marcar a saída.</small></div></div>
  <div id="dashService"></div>
  <div class="dash-step"><span class="dash-step-n">2</span><div><b>Pagar</b><small>Copie o PIX, faça a transferência no banco e marque como pago.</small></div></div>
@@ -1115,6 +1116,15 @@ function bindDashboard(){
  document.getElementById("saveBackupDrive").addEventListener("click",saveBackupToDrive);
  document.getElementById("dashApprovals").addEventListener("click",async event=>{const b=event.target.closest("[data-dash-approve]");if(!b)return;await approveEmployee(b.dataset.dashApprove,b);loadDashboard();});
  bindServiceForm();bindPayScreen();loadDashboard();
+}
+// Tarefas do checklist esperando aprovação (o XP só entra quando o RH aprova). Uma consulta só.
+async function loadDashChecklistReview(){
+ const box=document.getElementById("dashChecklistReview");if(!box)return;
+ try{
+  const snap=await getDocs(query(collection(db,"checklist_items"),where("status","==","awaiting_review")));
+  const people=new Set(snap.docs.map(d=>d.data().employeeId));
+  box.innerHTML=snap.size?`<button type="button" class="panel dash-ck-review" data-view="checklists"><span>☑</span><div><b>${snap.size} tarefa${snap.size===1?"":"s"} do checklist para aprovar</b><small>${people.size} pessoa${people.size===1?"":"s"} · o XP só entra quando você aprova</small></div><i>›</i></button>`:"";
+ }catch(e){console.warn("RH Città - checklist para aprovar:",e?.code||e);box.innerHTML="";}
 }
 async function loadDashboard(){
  const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};
@@ -1140,6 +1150,7 @@ async function loadDashboard(){
   set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");
   const pending=people.filter(p=>p.status==="pending").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||"","pt-BR"));
   set("dashPendingCount",pending.length);
+  loadDashChecklistReview();
   const approvals=document.getElementById("dashApprovals");
   if(approvals)approvals.innerHTML=pending.length?`<div class="panel dash-approvals"><div class="eyebrow">CADASTROS PARA APROVAR</div>${pending.map(p=>`<div class="dash-approve-row"><div><b>${escapeHtml(p.fullName||"Sem nome")}</b><small>${escapeHtml([p.phone,p.email].filter(Boolean).join(" • "))}</small></div><button class="btn btn-dark btn-small" type="button" data-dash-approve="${escapeHtml(p.id)}">Aprovar</button></div>`).join("")}<small class="muted">Ao aprovar, o app pede o valor da hora. Para recusar ou editar, use Equipe.</small></div>`:"";
   const active=people.filter(x=>x.status==="active");

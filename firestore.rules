@@ -555,24 +555,35 @@ service cloud.firestore {
               && itemId == 't_' + d.templateId + '_' + emp + '_e' + d.turnId
               && get(/databases/$(database)/documents/time_entries/$(d.turnId)).data.employeeId == emp));
     }
-    // Colaborador conclui (pending → done), com horário do servidor. Se a tarefa vale XP, o evento
-    // de XP com id fixo precisa ser criado na MESMA transação (e o evento só existe uma vez).
-    function employeeCompletesChecklistItem(itemId) {
+    // Colaborador marca como feita (pending → awaiting_review), com horário do servidor.
+    // NÃO ganha XP aqui: o XP só entra quando o RH aprova (adminApprovesChecklistItem).
+    function employeeCompletesChecklistItem() {
       let d = request.resource.data;
       let r = resource.data;
-      let emp = employeeIdForAuth();
       return isActiveEmployee()
-        && r.employeeId == emp
+        && r.employeeId == employeeIdForAuth()
         && r.status == 'pending'
-        && d.status == 'done'
+        && d.status == 'awaiting_review'
         && d.doneAt == request.time && d.updatedAt == request.time
         && d.doneBy == request.auth.uid
         && d.deviceDoneAt is timestamp
-        && d.diff(r).affectedKeys().hasOnly(['status','doneAt','doneBy','deviceDoneAt','xpAwarded','updatedAt'])
+        && d.diff(r).affectedKeys().hasOnly(['status','doneAt','doneBy','deviceDoneAt','updatedAt']);
+    }
+    // RH aprova (awaiting_review → confirmed). Se a tarefa ainda não deu XP, o evento de XP com id
+    // fixo e o saldo precisam ser gravados na MESMA transação (o evento só existe uma vez).
+    // Tarefa reaberta que já tinha XP: aprova sem somar de novo.
+    function adminApprovesChecklistItem(itemId) {
+      let d = request.resource.data;
+      let r = resource.data;
+      return isAdmin()
+        && r.status == 'awaiting_review'
+        && d.status == 'confirmed'
+        && d.approvedAt == request.time && d.updatedAt == request.time
+        && d.approvedBy == request.auth.uid
+        && d.diff(r).affectedKeys().hasOnly(['status','approvedAt','approvedBy','xpAwarded','updatedAt'])
         && ((r.get('xpAwarded', null) == null
               && d.xpAwarded == r.xpPoints
-              && (r.xpPoints == 0 || existsAfter(xpEventPath(emp + '_task_completed_checklist_' + itemId))))
-            // Tarefa reaberta pelo RH: o XP já foi contado na 1ª vez, não soma de novo.
+              && (r.xpPoints == 0 || existsAfter(xpEventPath(r.employeeId + '_task_completed_checklist_' + itemId))))
             || (r.get('xpAwarded', null) != null && d.xpAwarded == r.xpAwarded));
     }
     // Correção do RH (reabrir / marcar como não feita): sempre com motivo e registro novo no histórico.
@@ -585,6 +596,7 @@ service cloud.firestore {
         && d.xpPoints == r.xpPoints
         && d.get('xpAwarded', null) == r.get('xpAwarded', null)
         && d.status in ['pending', 'done', 'cancelled']
+        && !(r.status == 'awaiting_review' && d.status == 'done')
         && d.updatedAt == request.time
         && d.correctedBy == request.auth.uid
         && d.correctionReason is string && d.correctionReason.size() >= 5 && d.correctionReason.size() <= 200
@@ -599,35 +611,36 @@ service cloud.firestore {
           && request.resource.data.xpPoints is int && request.resource.data.xpPoints >= 0 && request.resource.data.xpPoints <= 50)
         || validGeneratedChecklistItem(itemId);
       // RH pode reabrir/cancelar com motivo registrado, mas não mexe na pontuação gravada nem no dono.
-      allow update: if adminCorrectsChecklistItem() || employeeCompletesChecklistItem(itemId);
+      allow update: if adminCorrectsChecklistItem() || adminApprovesChecklistItem(itemId) || employeeCompletesChecklistItem();
       allow delete: if false;
     }
 
     // Eventos de XP: imutáveis (ninguém edita nem apaga). Id = chave de idempotência.
-    // Colaborador: só "task_completed" da própria tarefa, com os pontos gravados nela, no mesmo
-    // lote em que a tarefa passa de pendente para feita e o saldo é somado.
+    // "task_completed": só o RH, ao aprovar a tarefa (awaiting_review → confirmed), com os pontos
+    // gravados nela, no mesmo lote em que o saldo é somado. O colaborador não cria XP.
     // RH: correções ("task_adjustment") sempre com justificativa e quem validou.
     match /gamificationEvents/{eventId} {
       allow get, list: if isAdmin() || (isActiveEmployee() && resource.data.employeeId == employeeIdForAuth());
-      allow create: if (isActiveEmployee()
+      allow create: if (isAdmin()
           && request.resource.data.keys().hasOnly(['employeeId','eventType','sourceType','sourceId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
-          && request.resource.data.employeeId == employeeIdForAuth()
           && request.resource.data.eventType == 'task_completed'
           && request.resource.data.sourceType == 'checklist'
           && request.resource.data.sourceId is string
-          && eventId == employeeIdForAuth() + '_task_completed_checklist_' + request.resource.data.sourceId
+          && request.resource.data.employeeId is string
+          && eventId == request.resource.data.employeeId + '_task_completed_checklist_' + request.resource.data.sourceId
           && request.resource.data.idempotencyKey == eventId
           && request.resource.data.status == 'active'
-          && request.resource.data.validatedBy == null
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.validatedBy == request.auth.uid
           && request.resource.data.reason is string && request.resource.data.reason.size() <= 100
           && request.resource.data.createdAt == request.time
-          && request.resource.data.createdBy == request.auth.uid
-          && get(checklistItemPath(request.resource.data.sourceId)).data.employeeId == employeeIdForAuth()
-          && get(checklistItemPath(request.resource.data.sourceId)).data.status == 'pending'
-          && getAfter(checklistItemPath(request.resource.data.sourceId)).data.status == 'done'
+          && get(checklistItemPath(request.resource.data.sourceId)).data.employeeId == request.resource.data.employeeId
+          && get(checklistItemPath(request.resource.data.sourceId)).data.status == 'awaiting_review'
+          && get(checklistItemPath(request.resource.data.sourceId)).data.get('xpAwarded', null) == null
+          && getAfter(checklistItemPath(request.resource.data.sourceId)).data.status == 'confirmed'
           && request.resource.data.points == get(checklistItemPath(request.resource.data.sourceId)).data.xpPoints
           && request.resource.data.points > 0
-          && getAfter(xpProfilePath(employeeIdForAuth())).data.lastEventId == eventId)
+          && getAfter(xpProfilePath(request.resource.data.employeeId)).data.lastEventId == eventId)
         || (isAdmin()
           && request.resource.data.eventType == 'task_adjustment'
           && request.resource.data.sourceType == 'admin'

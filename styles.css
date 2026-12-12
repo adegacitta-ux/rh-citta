@@ -1292,3 +1292,28 @@ button.gm-stage{cursor:pointer}
 .pay-hist-day h3{gap:10px}
 @media(max-width:420px){.pay-hist-item{padding:10px 12px}.pay-hist-row{gap:10px}.pay-hist-row .pay-avatar{flex-basis:34px;height:34px;font-size:12px}}
 .auth-ios-alt{text-align:center;font-size:12px}.auth-ios-alt a{color:#713c36;font-weight:600}
+/* Checklist: aprovação do RH antes do XP (12/12) */
+.ck-status.is-wait{color:#8a5a00;background:#fff7e6;border-radius:10px;padding:6px 9px}.ck-status.is-wait b{color:#8a5a00}
+.ck-status.is-no{color:#b42318;background:#fdecea;border-radius:10px;padding:6px 9px}
+.ck-item.is-wait{background:#fffbf2;border-color:#f1dfb3}
+.ck-item.is-wait .ck-check{background:linear-gradient(135deg,#d4a94f,#e9c77d);border-color:#d4a94f}
+.ck-item.is-locked .ck-check{background:#f3f4f6;border-color:#e5e7eb;color:#b42318;font-weight:700;font-size:14px}
+.ck-approve{border-left:4px solid #d4a94f;margin-bottom:14px}
+.ck-approve.is-empty{display:flex;flex-direction:column;gap:2px;border-left-color:#1d7a46;padding-top:12px;padding-bottom:12px}
+.ck-approve.is-empty b{font-size:13px;color:#1d7a46}.ck-approve.is-empty small{color:#8d8c83;font-size:11px}
+.ck-approve-top{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.ck-approve-top h2{margin:2px 0 0}.ck-approve-top>small{color:#8d8c83;font-size:11px}
+.ck-approve-person{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.ck-approve-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px}
+.ck-approve-head b{display:block;font-size:14px}.ck-approve-head small{display:block;color:#8a5a00;font-size:11px;margin-top:2px}
+.ck-approve-all{white-space:nowrap;padding:9px 14px;min-height:40px}
+.ck-approve-item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0 7px 10px;border-left:2px solid #f1dfb3;margin:4px 0}
+.ck-approve-item span{display:block;font-size:12.5px;overflow-wrap:anywhere}.ck-approve-item small{display:block;color:#8d8c83;font-size:11px;margin-top:2px}
+.ck-approve-btns{display:flex;gap:6px;flex:none}
+.ck-approve-btns button{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:17px;font-weight:700;cursor:pointer}
+.ck-approve-btns .ck-yes{color:#1d7a46;border-color:#bfe3cc;background:#f0faf3}
+.ck-approve-btns .ck-no{color:#b42318;border-color:#f3c6c0;background:#fff6f5}
+.ck-approve-btns button:disabled{opacity:.45}
+.dash-ck-review{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;border-left:4px solid #d4a94f;cursor:pointer;font:inherit;margin-bottom:6px}
+.dash-ck-review>span{font-size:22px}.dash-ck-review div{flex:1}.dash-ck-review b{display:block;font-size:14px}
+.dash-ck-review small{display:block;color:var(--muted);font-size:11px;margin-top:2px}.dash-ck-review i{font-style:normal;font-size:22px;color:#713c36}
