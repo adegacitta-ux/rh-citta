@@ -4,7 +4,7 @@ import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, 
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage } from "./whatsapp.mjs?v=20261211-avisomes1";
-import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople } from "./escala-mes.mjs?v=20261211-avisomes1";
+import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView } from "./escala-mes.mjs?v=20261212-agenda1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-gorjeta1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin } from "./checklist.js?v=20261211-check1";
@@ -266,7 +266,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
           </form>
           <div id="myUnavailable"><p class="muted">Carregando…</p></div>
         </div>
-        ${employeeHelp("Como funciona a agenda",["Em Minhas escalas, toque em Vou ou Não vou para responder cada convocação.","Em Não posso trabalhar, informe o dia em que você não estará disponível. Se mudar de ideia, toque em Já posso trabalhar."])}
+        ${employeeHelp("Como funciona a agenda",["Em Minhas escalas, toque em Vou ou Não vou para responder cada convocação. Depois de responder, fica só o status; se mudar de ideia, toque em Mudar resposta.","Em Não posso trabalhar, informe o dia em que você não estará disponível. Se mudar de ideia, toque em Já posso trabalhar."])}
       </section>
 
       <section class="emp-view" data-emp-view="meta" hidden>
@@ -2402,10 +2402,9 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
   const today=todayKey();
   const future=shifts.docs.map(d=>({id:d.id,...d.data()})).filter(s=>(s.date||"")>=today&&s.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
   shiftsTarget.innerHTML=future.length?future.map(s=>{
-   const response=s.responseStatus||"pending";
-   const statusLabel=response==="confirmed"?"Presença confirmada":response==="declined"?"Não poderá comparecer":"Aguardando sua resposta";
-   const statusClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
-   return `<article class="agenda-row employee-shift-row"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${statusClass}">${statusLabel}</span></div><div class="shift-response-actions"><button type="button" class="btn btn-dark" data-respond-shift="${escapeHtml(s.id)}" data-response="confirmed">${response==="confirmed"?"Confirmado":"Vou"}</button><button type="button" class="btn btn-outline" data-respond-shift="${escapeHtml(s.id)}" data-response="declined">${response==="declined"?"Recusado":"Não vou"}</button></div></article>`;
+   const view=shiftResponseView(s.responseStatus);
+   const buttons=`<div class="shift-response-actions">${view.actions.map(a=>`<button type="button" class="btn ${a.primary?"btn-dark":"btn-outline"}" data-respond-shift="${escapeHtml(s.id)}" data-response="${a.response}">${a.label}</button>`).join("")}</div>`;
+   return `<article class="agenda-row employee-shift-row${view.answered?" is-answered":""}"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${view.cls}">${view.label}</span></div>${view.answered?`<details class="shift-change"><summary>Mudar resposta</summary>${buttons}</details>`:buttons}</article>`;
   }).join(""):'<p class="muted">Nenhuma escala marcada.</p>';
   const badge=document.getElementById("employeeAgendaBadge");
   if(badge){const pending=future.filter(s=>!s.responseStatus||s.responseStatus==="pending").length;badge.hidden=!pending;badge.textContent=pending?String(pending):"";}

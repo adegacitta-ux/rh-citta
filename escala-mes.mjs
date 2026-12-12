@@ -96,3 +96,12 @@ export function monthNoticePeople(shifts = [], monthKey, today) {
     return { uid, shifts: sorted, signature };
   });
 }
+
+// Agenda do colaborador: depois de responder, mostra só o status e esconde
+// a troca de resposta em "Mudar resposta" (um botão, a resposta oposta).
+export function shiftResponseView(responseStatus){
+  const response=responseStatus==="confirmed"||responseStatus==="declined"?responseStatus:"pending";
+  if(response==="confirmed")return {response,answered:true,label:"Presença confirmada",cls:"is-confirmed",actions:[{response:"declined",label:"Não vou mais",primary:false}]};
+  if(response==="declined")return {response,answered:true,label:"Não poderá comparecer",cls:"is-declined",actions:[{response:"confirmed",label:"Vou, sim",primary:true}]};
+  return {response,answered:false,label:"Aguardando sua resposta",cls:"is-pending",actions:[{response:"confirmed",label:"Vou",primary:true},{response:"declined",label:"Não vou",primary:false}]};
+}
