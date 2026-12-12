@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cleanTaskXp, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, xpBalance, XP_TASK_MAX } from "./xp.mjs";
+import { cleanTaskXp, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, xpBalance, XP_TASK_MAX, brasiliaParts, punctualityDay, punctualityEvent } from "./xp.mjs";
 
 const item = { id: "t_T1_emp_sS1", employeeId: "emp", title: "Repor vinhos", xpPoints: 10 };
 
@@ -64,4 +64,34 @@ test("separação financeira: checklist e XP não usam dados de pagamento", () =
       assert.equal(src.includes(word), false, file + " usa " + word);
     }
   }
+});
+
+// Horário de Brasília = UTC-3. 15/12/2026 é terça; 13/12 domingo; 14/12 segunda; 19/12 sábado.
+const br = (date, hhmm) => new Date(date + "T" + hhmm + ":00-03:00");
+test("pontualidade: terça a sábado, entrada entre 12h e 19h10 (Brasília)", () => {
+  assert.deepEqual(brasiliaParts(br("2026-12-15", "18:55")), { date: "2026-12-15", weekday: 2, minutes: 18 * 60 + 55 });
+  assert.equal(punctualityDay(br("2026-12-15", "18:55")), "2026-12-15");
+  assert.equal(punctualityDay(br("2026-12-15", "19:00")), "2026-12-15");
+  assert.equal(punctualityDay(br("2026-12-15", "19:10")), "2026-12-15");
+  assert.equal(punctualityDay(br("2026-12-15", "19:11")), null);   // atrasado
+  assert.equal(punctualityDay(br("2026-12-15", "11:59")), null);   // cedo demais (não é o turno da noite)
+  assert.equal(punctualityDay(br("2026-12-19", "18:40")), "2026-12-19"); // sábado
+  assert.equal(punctualityDay(br("2026-12-13", "18:40")), null);   // domingo
+  assert.equal(punctualityDay(br("2026-12-14", "18:40")), null);   // segunda
+  assert.equal(punctualityDay(null), null);
+  // Timestamp do Firestore (toMillis) também serve
+  assert.equal(punctualityDay({ toMillis: () => br("2026-12-16", "19:05").getTime() }), "2026-12-16");
+});
+
+test("pontualidade: +1 XP, um evento por noite (id fixo pela data)", () => {
+  const a = punctualityEvent({ employeeId: "emp", entryId: "E1", entryAt: br("2026-12-15", "18:58"), actorUid: "emp" });
+  const b = punctualityEvent({ employeeId: "emp", entryId: "E2", entryAt: br("2026-12-15", "19:02"), actorUid: "emp" });
+  assert.equal(a.id, "emp_punctuality_punctuality_2026-12-15");
+  assert.equal(a.id, b.id); // segunda entrada na mesma noite não dá XP de novo
+  assert.equal(a.data.points, 1);
+  assert.equal(a.data.timeEntryId, "E1");
+  assert.equal(a.data.validatedBy, null);
+  assert.equal(a.data.reason, "Pontualidade");
+  assert.equal(xpBalance([a.data, b.data]), 1);
+  assert.equal(punctualityEvent({ employeeId: "emp", entryId: "E3", entryAt: br("2026-12-15", "19:30"), actorUid: "emp" }), null);
 });

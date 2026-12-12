@@ -8,7 +8,7 @@ export const XP_TASK_MAX = 50;
 export const XP_ADJUST_MAX = 500;
 export const XP_DEFAULT_TASK = 10;
 
-export const XP_EVENT_TYPES = ["task_completed", "task_adjustment"];
+export const XP_EVENT_TYPES = ["task_completed", "task_adjustment", "punctuality"];
 // Fontes futuras já previstas (só "checklist" e "admin" existem hoje).
 export const XP_SOURCE_TYPES = ["checklist", "admin", "attendance", "punctuality", "training", "quality", "individual_goal", "team_goal"];
 
@@ -92,4 +92,43 @@ export function xpBalance(events = []) {
     total += Number(e.points) || 0;
   }
   return total;
+}
+
+// --- Pontualidade: +1 XP automático ao bater a entrada no horário ---
+// Turno de terça a sábado às 19h, horário de Brasília (UTC-3, sem horário de verão desde 2019).
+// Conta como pontual quem bate a entrada entre 12h e 19h10 (10 min de tolerância, igual ao selo
+// "Pontualidade" da Meta). Um evento por noite (id fixo pela data), conferido nas regras do Firestore
+// com o horário do SERVIDOR gravado na entrada — por isso não precisa de aprovação do RH.
+export const PUNCTUALITY = {
+  points: 1,
+  weekdays: [2, 3, 4, 5, 6], // 1 = segunda … 7 = domingo (igual a timestamp.dayOfWeek() das regras)
+  startMinutes: 19 * 60,
+  toleranceMinutes: 10,
+  earliestMinutes: 12 * 60,
+  utcOffsetMinutes: -180,
+};
+const pad2 = (n) => String(n).padStart(2, "0");
+// Hora local de Brasília de um instante (Date, Timestamp do Firestore ou ms).
+export function brasiliaParts(when) {
+  const ms = when?.toMillis ? when.toMillis() : when instanceof Date ? when.getTime() : Number(when);
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms + PUNCTUALITY.utcOffsetMinutes * 60000);
+  const dow = d.getUTCDay() === 0 ? 7 : d.getUTCDay();
+  return { date: d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate()), weekday: dow, minutes: d.getUTCHours() * 60 + d.getUTCMinutes() };
+}
+// A entrada vale XP de pontualidade? Devolve a noite (AAAA-MM-DD) ou null.
+export function punctualityDay(entryAt) {
+  const p = brasiliaParts(entryAt);
+  if (!p || !PUNCTUALITY.weekdays.includes(p.weekday)) return null;
+  if (p.minutes < PUNCTUALITY.earliestMinutes || p.minutes > PUNCTUALITY.startMinutes + PUNCTUALITY.toleranceMinutes) return null;
+  return p.date;
+}
+export function punctualityEvent({ employeeId, entryId, entryAt, actorUid }) {
+  const day = punctualityDay(entryAt);
+  if (!employeeId || !entryId || !day) return null;
+  const idempotencyKey = xpIdempotencyKey({ employeeId, eventType: "punctuality", sourceType: "punctuality", sourceId: day });
+  return {
+    id: idempotencyKey,
+    data: { employeeId, eventType: "punctuality", sourceType: "punctuality", sourceId: day, timeEntryId: entryId, points: PUNCTUALITY.points, reason: "Pontualidade", createdBy: actorUid, validatedBy: null, idempotencyKey, status: "active" },
+  };
 }

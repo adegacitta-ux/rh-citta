@@ -8,7 +8,7 @@ import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fu
 import { buildDashboard } from "./dashboard.mjs?v=20261211-gorjeta1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts } from "./pay-history.mjs?v=20261212-hist1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
-import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin } from "./checklist.js?v=20261212-aprova1";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp } from "./checklist.js?v=20261212-pontual1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -538,8 +538,8 @@ function clockFeedback(message,kind=false){
  box.hidden=!message;
  box.className=message?"clock-feedback is-"+type:"clock-feedback";
  box.setAttribute("role",type==="info"?"status":"alert");
- if(message&&(type==="success"||type==="error")){
-  try{if(typeof navigator!=="undefined"&&navigator.vibrate)navigator.vibrate(type==="success"?120:[80,60,80]);}catch(e){}
+ if(message&&(type==="success"||type==="error"||type==="pontual")){
+  try{if(typeof navigator!=="undefined"&&navigator.vibrate)navigator.vibrate(type==="error"?[80,60,80]:120);}catch(e){}
   try{box.scrollIntoView({block:"nearest",behavior:"smooth"});}catch(e){}
  }
 }
@@ -686,6 +686,13 @@ async function fetchEmployeeClockSnaps(employeeId,fromServer){
  }
  return [await run(query(base,where("employeeId","==",employeeId)))];
 }
+// +1 XP de pontualidade (ter–sáb, entrada até 19h10). Só avisa quando esta tentativa deu o XP.
+function announcePunctuality(employeeId,entry,timeLabel){
+ awardPunctualityXp(employeeId,entry).then(gave=>{
+  if(!gave)return;
+  clockFeedback("⏰ Parabéns por ser pontual!"+(timeLabel&&timeLabel!=="—"?" Entrada às "+timeLabel+".":"")+" Você ganhou +1 XP.","pontual");
+ }).catch(()=>{});
+}
 async function loadEmployeeClock(employeeId,options={}){
  const source=(options&&options.source)||"default";
  const silent=!!(options&&options.silent);
@@ -700,6 +707,8 @@ async function loadEmployeeClock(employeeId,options={}){
   const entries=[...byId.values()].sort((a,b)=>(b.entryAt?.toMillis?.()||0)-(a.entryAt?.toMillis?.()||0));
   const open=entries.find(e=>!e.exitAt);
   updateEmployeeClockReminder(open);
+  // Se o XP de pontualidade não entrou na hora da entrada (sem internet etc.), tenta de novo.
+  if(open&&!silent&&!clockActionInFlight)announcePunctuality(employeeId,open,clockTimeLabel(open.entryAt));
   // Saída feita há pouco (até 12 h): mostra o check verde de "tudo certo" no lugar do status.
   const last=entries[0],lastExitMs=last&&last.exitAt?.toMillis?.();
   const done=!open&&!!lastExitMs&&Date.now()-lastExitMs<CLOCK_DONE_WINDOW_MS;
@@ -873,6 +882,7 @@ async function registerClockAction(employeeId,openEntryId){
     release();return;
    }
    showFeedback(openEntryId?("✓ Saída registrada"+(savedAt&&savedAt!=="—"?" às "+savedAt:"")+". Bom descanso!"):("✓ Entrada registrada"+(savedAt&&savedAt!=="—"?" às "+savedAt:"")+". Bom trabalho!"),true);
+   if(!openEntryId&&saved)announcePunctuality(employeeId,saved,savedAt);
    release();return;
   }
   ++clockRenderGeneration;

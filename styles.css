@@ -1317,3 +1317,7 @@ button.gm-stage{cursor:pointer}
 .dash-ck-review{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;border-left:4px solid #d4a94f;cursor:pointer;font:inherit;margin-bottom:6px}
 .dash-ck-review>span{font-size:22px}.dash-ck-review div{flex:1}.dash-ck-review b{display:block;font-size:14px}
 .dash-ck-review small{display:block;color:var(--muted);font-size:11px;margin-top:2px}.dash-ck-review i{font-style:normal;font-size:22px;color:#713c36}
+/* Pontualidade: aviso dourado com XP (Ponto do colaborador) */
+.clock-feedback.is-pontual{color:#5a3b0c;background:linear-gradient(135deg,#fff6dc,#f6e2a8);border-color:#d4a94f;animation:clockPontualPop .45s ease-out}
+@keyframes clockPontualPop{0%{transform:scale(.92);opacity:0}70%{transform:scale(1.03);opacity:1}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.clock-feedback.is-pontual{animation:none}}
