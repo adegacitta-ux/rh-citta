@@ -89,3 +89,13 @@ test("month group message lists first names per day", async () => {
   assert.match(text, /^📣 Escala do Città — Dezembro/);
   assert.match(text, /sábado, 12\/12: Maria, João\n📅 domingo, 13\/12: Ana/);
 });
+
+import { buildMultiShiftWhatsAppMessage as multiMsg, buildMonthScheduleWhatsAppMessage as monthMsg } from "./whatsapp.mjs";
+test("mensagem de escala fixa já confirmada não pede Vou/Não vou", () => {
+  const fixed = multiMsg({ name: "Keyse", dates: ["2026-12-13"], confirmed: true });
+  assert.match(fixed, /Já está confirmado/);
+  assert.doesNotMatch(fixed, /Vou ou Não vou/);
+  assert.match(multiMsg({ name: "Keyse", dates: ["2026-12-13"] }), /Vou ou Não vou/);
+  assert.match(monthMsg({ name: "K", shifts: [{ date: "2026-12-13", responseStatus: "confirmed" }] }), /Já está confirmado/);
+  assert.match(monthMsg({ name: "K", shifts: [{ date: "2026-12-13", responseStatus: "confirmed" }, { date: "2026-12-14" }] }), /Vou ou Não vou/);
+});

@@ -116,3 +116,10 @@ test("buildShiftCalendar marca os dias e alinha o dia 1 na semana", () => {
   assert.equal(byDate["2026-12-20"].status, "");
   assert.equal(cal.count, 2);
 });
+test("shiftResponseView: escala fixa já confirmada oferece só 'Não vou poder ir'", () => {
+  const v = shiftResponseView("confirmed", true);
+  assert.equal(v.fixed, true);
+  assert.equal(v.changeLabel, "Não vou poder ir");
+  assert.deepEqual(v.actions.map(a => a.response), ["declined"]);
+  assert.equal(shiftResponseView("declined", true).changeLabel, "Mudar resposta");
+});

@@ -60,7 +60,7 @@ export function groupWhatsAppLink(message) {
 }
 
 // Freelancer fixo: uma mensagem só com todos os dias do mês em que a pessoa foi escalada.
-export function buildMultiShiftWhatsAppMessage({ name, dates = [], start, end, role, appUrl } = {}) {
+export function buildMultiShiftWhatsAppMessage({ name, dates = [], start, end, role, appUrl, confirmed = false } = {}) {
   const firstName = String(name || "").trim().split(/\s+/)[0];
   const lines = [
     (firstName ? "Oi, " + firstName + "!" : "Oi!") + " Você foi escalado(a) para trabalhar no Città nestes dias:",
@@ -70,7 +70,7 @@ export function buildMultiShiftWhatsAppMessage({ name, dates = [], start, end, r
   if (start && end) { lines.push(""); lines.push("🕒 " + start + " às " + end + (end < start ? " (termina no dia seguinte)" : "")); }
   if (role) lines.push("📍 " + String(role).trim());
   lines.push("");
-  lines.push("Confirme cada dia no app tocando em Vou ou Não vou" + (appUrl ? ": " + appUrl : "."));
+  lines.push((confirmed ? "Já está confirmado. Se não puder vir em algum dia, abra o app, toque no dia e em Não vou poder ir" : "Confirme cada dia no app tocando em Vou ou Não vou") + (appUrl ? ": " + appUrl : "."));
   return lines.join("\n");
 }
 
@@ -98,7 +98,8 @@ export function buildMonthScheduleWhatsAppMessage({ name, monthLabel, shifts = [
   if (sameTime && sorted[0] && timeText(sorted[0].start, sorted[0].end)) { lines.push(""); lines.push("🕒 " + timeText(sorted[0].start, sorted[0].end)); }
   if (sameRole && sorted[0] && sorted[0].role) lines.push("📍 " + String(sorted[0].role).trim());
   lines.push("");
-  lines.push("Confirme cada dia no app tocando em Vou ou Não vou" + (appUrl ? ": " + appUrl : "."));
+  const allConfirmed = sorted.length > 0 && sorted.every(s => s.responseStatus === "confirmed");
+  lines.push((allConfirmed ? "Já está confirmado. Se não puder vir em algum dia, abra o app, toque no dia e em Não vou poder ir" : "Confirme cada dia no app tocando em Vou ou Não vou") + (appUrl ? ": " + appUrl : "."));
   return lines.join("\n");
 }
 
