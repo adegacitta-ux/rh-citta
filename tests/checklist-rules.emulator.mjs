@@ -49,15 +49,25 @@ const gen = (templateId, extra = {}) => {
   const t = TPLS[templateId];
   return { templateId, employeeId: "emp1", type: t.type, title: t.title, description: t.description, moment: t.moment, roles: t.roles, order: t.order, xpPoints: t.xpPoints, collectsMissing: t.collectsMissing, required: t.required, workDay: "2026-12-11", turnSource: "shift", turnId: "S1", status: "pending", createdAt: serverTimestamp(), createdBy: "emp1", updatedAt: serverTimestamp(), ...extra };
 };
-const donePatch = (pts, extra = {}) => ({ status: "done", doneAt: serverTimestamp(), doneBy: "emp1", deviceDoneAt: Timestamp.now(), xpAwarded: pts, updatedAt: serverTimestamp(), ...extra });
-const evFor = (itemId, pts, extra = {}) => ({ employeeId: "emp1", eventType: "task_completed", sourceType: "checklist", sourceId: itemId, points: pts, reason: "Tarefa", createdAt: serverTimestamp(), createdBy: "emp1", validatedBy: null, idempotencyKey: "emp1_task_completed_checklist_" + itemId, status: "active", ...extra });
-// Conclusão como o app faz: transação com tarefa + evento + saldo.
-async function complete(db, itemId, { pts, prev = 0, evExtra = {}, profExtra = {}, itemExtra = {}, skipEvent = false, skipProfile = false } = {}) {
+// Colaborador marca: pending → awaiting_review (sem XP).
+const donePatch = (extra = {}) => ({ status: "awaiting_review", doneAt: serverTimestamp(), doneBy: "emp1", deviceDoneAt: Timestamp.now(), updatedAt: serverTimestamp(), ...extra });
+const evFor = (itemId, pts, extra = {}) => ({ employeeId: "emp1", eventType: "task_completed", sourceType: "checklist", sourceId: itemId, points: pts, reason: "Tarefa", createdAt: serverTimestamp(), createdBy: "admin", validatedBy: "admin", idempotencyKey: "emp1_task_completed_checklist_" + itemId, status: "active", ...extra });
+// Aprovação como o app faz: transação com tarefa (confirmed) + evento + saldo.
+async function approve(db, itemId, { pts, prev = 0, evExtra = {}, profExtra = {}, itemExtra = {}, skipEvent = false, skipProfile = false, by = "admin" } = {}) {
   await runTransaction(db, async (tx) => {
     const evId = "emp1_task_completed_checklist_" + itemId;
-    tx.update(doc(db, "checklist_items/" + itemId), donePatch(pts, itemExtra));
-    if (!skipEvent) tx.set(doc(db, "gamificationEvents/" + evId), evFor(itemId, pts, evExtra));
+    tx.update(doc(db, "checklist_items/" + itemId), { status: "confirmed", approvedAt: serverTimestamp(), approvedBy: by, xpAwarded: pts, updatedAt: serverTimestamp(), ...itemExtra });
+    if (!skipEvent) tx.set(doc(db, "gamificationEvents/" + evId), evFor(itemId, pts, { createdBy: by, validatedBy: by, ...evExtra }));
     if (!skipProfile) tx.set(doc(db, "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: prev + pts, lastEventId: evId, updatedAt: serverTimestamp(), ...profExtra });
+  });
+}
+// Caminho antigo (antes de 12/12): colaborador concluía e ganhava XP sozinho. Agora tem que falhar.
+async function oldSelfComplete(db, itemId, pts, prev = 0) {
+  await runTransaction(db, async (tx) => {
+    const evId = "emp1_task_completed_checklist_" + itemId;
+    tx.update(doc(db, "checklist_items/" + itemId), { status: "done", doneAt: serverTimestamp(), doneBy: "emp1", deviceDoneAt: Timestamp.now(), xpAwarded: pts, updatedAt: serverTimestamp() });
+    tx.set(doc(db, "gamificationEvents/" + evId), evFor(itemId, pts, { createdBy: "emp1", validatedBy: null }));
+    tx.set(doc(db, "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: prev + pts, lastEventId: evId, updatedAt: serverTimestamp() });
   });
 }
 
@@ -100,21 +110,35 @@ await check("colaborador lê o histórico (in)", assertSucceeds(getDocs(query(co
 await check("colaborador NÃO lê checklist de outra pessoa", assertFails(getDocs(query(collection(emp, "checklist_items"), where("employeeId", "==", "emp2")))));
 await check("colaborador NÃO lê tarefa de outra pessoa (documento)", assertFails(getDoc(doc(emp, "checklist_items/t_T1_emp2_sS2"))));
 
-// 4. Conclusão + XP
-await check("NÃO conclui tarefa com XP sem criar o evento", assertFails(complete(emp, "t_T1_emp1_sS1", { pts: 10, skipEvent: true, skipProfile: true })));
-await check("NÃO conclui dando XP a mais na tarefa", assertFails(complete(emp, "t_T1_emp1_sS1", { pts: 50 })));
-await check("NÃO cria evento com pontos maiores que os da tarefa", assertFails(complete(emp, "t_T1_emp1_sS1", { pts: 10, evExtra: { points: 50 }, profExtra: { totalXp: 50 } })));
-await check("NÃO soma saldo diferente do evento", assertFails(complete(emp, "t_T1_emp1_sS1", { pts: 10, profExtra: { totalXp: 999 } })));
-await check("NÃO conclui sem atualizar o saldo", assertFails(complete(emp, "t_T1_emp1_sS1", { pts: 10, skipProfile: true })));
-await check("conclui tarefa e ganha 10 XP (transação)", assertSucceeds(complete(emp, "t_T1_emp1_sS1", { pts: 10, prev: 0 })));
-await check("concluir de novo NÃO gera XP duplicado", assertFails(complete(emp, "t_T1_emp1_sS1", { pts: 10, prev: 10 })));
-await check("NÃO reabre tarefa concluída", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp1_sS1"), { status: "pending" })));
-await check("NÃO reescreve o evento de XP", assertFails(setDoc(doc(emp, "gamificationEvents/emp1_task_completed_checklist_t_T1_emp1_sS1"), evFor("t_T1_emp1_sS1", 10))));
-await check("NÃO cria evento solto para tarefa já feita", assertFails(setDoc(doc(emp, "gamificationEvents/emp1_task_completed_checklist_t_T1_emp1_eE1"), evFor("t_T1_emp1_eE1", 10))));
-await check("conclui tarefa sem XP (sem evento)", assertSucceeds(updateDoc(doc(emp, "checklist_items/t_T2_emp1_sS1"), donePatch(0))));
-await check("conclui segunda tarefa: saldo 10 + 20 = 30", assertSucceeds(complete(emp, "t_T5_emp1_sS1", { pts: 20, prev: 10 })));
-await check("NÃO usa horário falso na conclusão", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp1_eE1"), donePatch(10, { doneAt: Timestamp.fromDate(new Date("2026-12-01")) }))));
-await check("NÃO conclui tarefa de outro", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp2_sS2"), donePatch(10))));
+// 4. Marcar como feita (sem XP) + aprovação do RH (com XP)
+await check("colaborador NÃO ganha XP sozinho (caminho antigo)", assertFails(oldSelfComplete(emp, "t_T1_emp1_sS1", 10)));
+await check("colaborador NÃO marca direto como 'done'", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp1_sS1"), donePatch({ status: "done" }))));
+await check("colaborador NÃO marca como aprovada", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp1_sS1"), donePatch({ status: "confirmed" }))));
+await check("colaborador NÃO grava XP na tarefa ao marcar", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp1_sS1"), donePatch({ xpAwarded: 10 }))));
+await check("colaborador NÃO cria evento de XP", assertFails(setDoc(doc(emp, "gamificationEvents/emp1_task_completed_checklist_t_T1_emp1_sS1"), evFor("t_T1_emp1_sS1", 10, { createdBy: "emp1", validatedBy: null }))));
+await check("NÃO usa horário falso ao marcar", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp1_sS1"), donePatch({ doneAt: Timestamp.fromDate(new Date("2026-12-01")) }))));
+await check("RH NÃO aprova tarefa que ainda não foi marcada", assertFails(approve(admin, "t_T1_emp1_sS1", { pts: 10 })));
+await check("colaborador marca tarefa: fica aguardando aprovação", assertSucceeds(updateDoc(doc(emp, "checklist_items/t_T1_emp1_sS1"), donePatch())));
+await check("marcar de novo é negado", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp1_sS1"), donePatch())));
+await check("colaborador NÃO aprova a própria tarefa", assertFails(approve(emp, "t_T1_emp1_sS1", { pts: 10, by: "emp1" })));
+await check("RH NÃO aprova sem criar o evento de XP", assertFails(approve(admin, "t_T1_emp1_sS1", { pts: 10, skipEvent: true, skipProfile: true })));
+await check("RH NÃO aprova dando XP a mais", assertFails(approve(admin, "t_T1_emp1_sS1", { pts: 50 })));
+await check("RH NÃO cria evento maior que o XP da tarefa", assertFails(approve(admin, "t_T1_emp1_sS1", { pts: 10, evExtra: { points: 50 }, profExtra: { totalXp: 50 } })));
+await check("RH NÃO soma saldo diferente do evento", assertFails(approve(admin, "t_T1_emp1_sS1", { pts: 10, profExtra: { totalXp: 999 } })));
+await check("RH NÃO aprova sem atualizar o saldo", assertFails(approve(admin, "t_T1_emp1_sS1", { pts: 10, skipProfile: true })));
+await check("RH NÃO passa 'aguardando' para 'done' sem XP", assertFails(updateDoc(doc(admin, "checklist_items/t_T1_emp1_sS1"), { status: "done", correctedBy: "admin", correctionReason: "pular aprovação", corrections: [{ action: "x" }], updatedAt: serverTimestamp() })));
+await check("RH aprova: tarefa confirmada + 10 XP (transação)", assertSucceeds(approve(admin, "t_T1_emp1_sS1", { pts: 10, prev: 0 })));
+await check("aprovar de novo NÃO duplica XP", assertFails(approve(admin, "t_T1_emp1_sS1", { pts: 10, prev: 10 })));
+await check("NÃO reescreve o evento de XP", assertFails(setDoc(doc(admin, "gamificationEvents/emp1_task_completed_checklist_t_T1_emp1_sS1"), evFor("t_T1_emp1_sS1", 10))));
+await check("RH NÃO cria evento solto para tarefa não marcada", assertFails(setDoc(doc(admin, "gamificationEvents/emp1_task_completed_checklist_t_T1_emp1_eE1"), evFor("t_T1_emp1_eE1", 10))));
+await check("NÃO reabre tarefa aprovada (colaborador)", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp1_sS1"), { status: "pending" })));
+await check("marca tarefa sem XP", assertSucceeds(updateDoc(doc(emp, "checklist_items/t_T2_emp1_sS1"), donePatch())));
+await check("RH aprova tarefa sem XP (sem evento)", assertSucceeds(updateDoc(doc(admin, "checklist_items/t_T2_emp1_sS1"), { status: "confirmed", approvedAt: serverTimestamp(), approvedBy: "admin", xpAwarded: 0, updatedAt: serverTimestamp() })));
+await check("marca segunda tarefa", assertSucceeds(updateDoc(doc(emp, "checklist_items/t_T5_emp1_sS1"), donePatch())));
+await check("RH aprova segunda: saldo 10 + 20 = 30", assertSucceeds(approve(admin, "t_T5_emp1_sS1", { pts: 20, prev: 10 })));
+await check("RH lista o que está para aprovar", assertSucceeds(getDocs(query(collection(admin, "checklist_items"), where("status", "==", "awaiting_review")))));
+await check("colaborador NÃO lista a fila de todos", assertFails(getDocs(query(collection(emp, "checklist_items"), where("status", "==", "awaiting_review")))));
+await check("NÃO marca tarefa de outro", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp2_sS2"), donePatch())));
 await check("NÃO apaga tarefa", assertFails(deleteDoc(doc(emp, "checklist_items/t_T2_emp1_sS1"))));
 await check("colaborador NÃO edita o saldo direto", assertFails(setDoc(doc(emp, "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: 9999, lastEventId: "x", updatedAt: serverTimestamp() })));
 await check("colaborador NÃO apaga evento", assertFails(deleteDoc(doc(emp, "gamificationEvents/emp1_task_completed_checklist_t_T1_emp1_sS1"))));
@@ -148,12 +172,18 @@ await check("RH NÃO cancela sem motivo registrado", assertFails(updateDoc(doc(a
 await check("RH NÃO corrige sem guardar no histórico", assertFails(updateDoc(doc(admin, "checklist_items/t_T1_emp2_sS2"), { ...fix("cancelled", "Turno cancelado"), corrections: [] })));
 await check("RH cancela tarefa com motivo", assertSucceeds(updateDoc(doc(admin, "checklist_items/t_T1_emp2_sS2"), fix("cancelled", "Turno cancelado"))));
 await check("RH NÃO apaga o histórico de correções", assertFails(updateDoc(doc(admin, "checklist_items/t_T1_emp2_sS2"), fix("pending", "Voltar sem histórico", 1))));
-// Reabrir: volta para pendente, XP já ganho fica; refazer NÃO soma de novo.
-await check("RH reabre tarefa feita com motivo", assertSucceeds(updateDoc(doc(admin, "checklist_items/t_T5_emp1_sS1"), fix("pending", "Faltou repor o gelo"))));
-await check("refazer tarefa reaberta NÃO cria XP de novo", assertFails(complete(emp, "t_T5_emp1_sS1", { pts: 20, prev: 100 })));
-await check("refazer NÃO muda o XP gravado", assertFails(updateDoc(doc(emp, "checklist_items/t_T5_emp1_sS1"), donePatch(50))));
-await check("refaz tarefa reaberta (sem XP novo)", assertSucceeds(updateDoc(doc(emp, "checklist_items/t_T5_emp1_sS1"), donePatch(20))));
+// Reabrir: volta para pendente, XP já ganho fica; refazer + aprovar NÃO soma de novo.
+await check("RH reabre tarefa aprovada com motivo", assertSucceeds(updateDoc(doc(admin, "checklist_items/t_T5_emp1_sS1"), fix("pending", "Faltou repor o gelo"))));
+await check("colaborador refaz tarefa reaberta (vai para aprovação)", assertSucceeds(updateDoc(doc(emp, "checklist_items/t_T5_emp1_sS1"), donePatch())));
+await check("aprovar tarefa reaberta NÃO cria XP de novo", assertFails(approve(admin, "t_T5_emp1_sS1", { pts: 20, prev: 100 })));
+await check("aprovar tarefa reaberta NÃO muda o XP gravado", assertFails(updateDoc(doc(admin, "checklist_items/t_T5_emp1_sS1"), { status: "confirmed", approvedAt: serverTimestamp(), approvedBy: "admin", xpAwarded: 50, updatedAt: serverTimestamp() })));
+await check("RH aprova tarefa reaberta (sem XP novo)", assertSucceeds(updateDoc(doc(admin, "checklist_items/t_T5_emp1_sS1"), { status: "confirmed", approvedAt: serverTimestamp(), approvedBy: "admin", updatedAt: serverTimestamp() })));
 await check("colaborador NÃO mexe no motivo do RH", assertFails(updateDoc(doc(emp, "checklist_items/t_T5_emp1_sS1"), { correctionReason: "ok" })));
+// Não aprovar: tarefa marcada vai para "cancelled" com motivo, sem XP.
+await check("colaborador marca tarefa do ponto", assertSucceeds(updateDoc(doc(emp, "checklist_items/t_T1_emp1_eE1"), donePatch())));
+await check("RH NÃO recusa sem motivo", assertFails(updateDoc(doc(admin, "checklist_items/t_T1_emp1_eE1"), { status: "cancelled" })));
+await check("RH recusa com motivo (sem XP)", assertSucceeds(updateDoc(doc(admin, "checklist_items/t_T1_emp1_eE1"), fix("cancelled", "Não estava feito"))));
+await check("colaborador NÃO remarca tarefa recusada", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp1_eE1"), donePatch())));
 // "Não foi feita": cancela e tira o XP com ajuste auditável, tudo junto.
 await check("RH marca 'não foi feita' e tira o XP (transação)", assertSucceeds((async () => { const b = writeBatch(admin); b.update(doc(admin, "checklist_items/t_T1_emp1_sS1"), fix("cancelled", "Não repôs os vinhos")); b.set(doc(admin, "gamificationEvents/emp1_task_adjustment_admin_n2"), adj(-10, "Tarefa não feita: Repor vinhos", "emp1_task_adjustment_admin_n2")); b.set(doc(admin, "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: 90, lastEventId: "emp1_task_adjustment_admin_n2", updatedAt: serverTimestamp() }); await b.commit(); })()));
 await check("RH NÃO apaga histórico de tarefas", assertFails(deleteDoc(doc(admin, "checklist_items/t_T2_emp1_sS1"))));

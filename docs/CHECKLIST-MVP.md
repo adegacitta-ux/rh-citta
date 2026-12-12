@@ -75,10 +75,24 @@ Modelo que já gerou tarefas é **arquivado**, nunca apagado. Na primeira abertu
 - Ninguém apaga tarefas, eventos, saldos ou itens faltantes.
 - Essas coleções ficaram fora do catch-all do RH, com regra própria.
 
+## Aprovação do RH antes do XP (12/12/2026)
+
+Pedido do Ronan: "Tem como eu avaliar antes de já liberar os pontos?"
+
+- O colaborador toca na tarefa: ela vai para **"aguardando aprovação"** (`awaiting_review`) com o horário do servidor. **Não ganha XP** nessa hora; a tela mostra "⏳ Feita às HH:MM · aguardando aprovação (+N XP)".
+- O RH vê no topo de **Checklists › Hoje** o bloco **"Para aprovar"** (todas as datas), por pessoa, com **"Aprovar todas"** ou ✓ / ✕ em cada tarefa. O **Hoje** do painel mostra "N tarefas do checklist para aprovar" e leva direto para lá.
+- **Aprovar** (`confirmed`): numa transação, a tarefa grava `approvedAt/approvedBy/xpAwarded`, o evento `task_completed` (id fixo `{emp}_task_completed_checklist_{tarefa}`, `createdBy = validatedBy = RH`) e o saldo. "Aprovar todas" faz uma transação por tarefa (o saldo aceita um evento por vez).
+- **Não aprovar** (✕): pede o motivo, a tarefa vira `cancelled` com `corrections[]`. O colaborador vê "✖ Não aprovada: motivo" e não pode remarcar. Sem XP a tirar (se a tarefa tinha XP de antes de ser reaberta, sai com ajuste auditável).
+- Tarefa reaberta que já tinha XP: ao aprovar de novo, não soma.
+- Regras: o colaborador **não cria mais evento de XP**; só passa `pending → awaiting_review`. Só o RH cria `task_completed`, conferido contra a tarefa (`awaiting_review` → `confirmed`, pontos = `xpPoints`, saldo somado no mesmo lote). O RH não consegue pular a aprovação marcando `done` sem XP.
+- Tarefas antigas (`done`, XP já dado) continuam como estão, com Reabrir / Não foi feita.
+- "Contestar" ficou de fora: com a aprovação antes, ninguém perde ponto depois, e o motivo aparece na tarefa.
+
 ## Testes executados (11/12/2026)
 
 - `node --test`: **104/104** ok.
-- Emulador do Firestore, `tests/checklist-rules.emulator.mjs`: **92/92** ok. Cobre modelos, geração, leitura, conclusão com XP, duplicidade, níveis, correções do RH (reabrir/não foi feita), faltantes e regressões.
+- 12/12 (aprovação): `node --test` **150/150**; emulador do checklist **111/111**; bônus 14/14, visibilidade da meta 25/25, gorjeta/desconto 24/24.
+- Emulador do Firestore, `tests/checklist-rules.emulator.mjs`: **92/92** ok (11/12). Cobre modelos, geração, leitura, conclusão com XP, duplicidade, níveis, correções do RH (reabrir/não foi feita), faltantes e regressões.
   ```
   npm i -D firebase-tools @firebase/rules-unit-testing firebase --legacy-peer-deps
   npx firebase emulators:exec --only firestore --project demo-rh-checklist "node tests/checklist-rules.emulator.mjs firestore.rules"

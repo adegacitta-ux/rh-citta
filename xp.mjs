@@ -57,13 +57,14 @@ export function xpIdempotencyKey({ employeeId, eventType, sourceType, sourceId }
 }
 
 // Evento de XP pela conclusão de uma tarefa do checklist (pontos = os gravados na tarefa).
-export function taskCompletedEvent(item, actorUid) {
+// Desde 12/12 quem cria é o RH ao aprovar: createdBy = validatedBy = quem aprovou.
+export function taskCompletedEvent(item, actorUid, { approvedBy = null } = {}) {
   const points = cleanTaskXp(item?.xpPoints);
   if (!item?.id || !item.employeeId || points <= 0) return null;
   const idempotencyKey = xpIdempotencyKey({ employeeId: item.employeeId, eventType: "task_completed", sourceType: "checklist", sourceId: item.id });
   return {
     id: idempotencyKey,
-    data: { employeeId: item.employeeId, eventType: "task_completed", sourceType: "checklist", sourceId: item.id, points, reason: String(item.title || "Tarefa concluída").slice(0, 100), createdBy: actorUid, validatedBy: null, idempotencyKey, status: "active" },
+    data: { employeeId: item.employeeId, eventType: "task_completed", sourceType: "checklist", sourceId: item.id, points, reason: String(item.title || "Tarefa concluída").slice(0, 100), createdBy: actorUid, validatedBy: approvedBy, idempotencyKey, status: "active" },
   };
 }
 

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   cleanTemplate, templateAppliesTo, pickTurn, planInstances, dailyItemId, shiftItemId, currentItems,
-  groupItems, progressOf, shiftComplete, completionStatus, isOverdue, cleanMissingName, adminDayRows,
+  groupItems, progressOf, shiftComplete, completionStatus, approvalGain, reviewQueue, isOverdue, cleanMissingName, adminDayRows,
   historyByDay, historyByRole, lastDays, STARTER_TEMPLATES, headerMessage, isDeclaredDone,
 } from "./checklist.mjs";
 
@@ -143,7 +143,8 @@ test("instância copia o modelo como as regras exigem", () => {
 });
 
 test("conclusão: pendente vira feita; feita não conclui de novo", () => {
-  assert.equal(completionStatus({ status: "pending" }), "done");
+  assert.equal(completionStatus({ status: "pending" }), "awaiting_review");
+  assert.equal(completionStatus({ status: "awaiting_review" }), null);
   assert.equal(completionStatus({ status: "done" }), null);
   assert.equal(completionStatus({ status: "cancelled" }), null);
 });
@@ -234,4 +235,33 @@ test("checklist não toca em dados financeiros nem de ponto", async () => {
   for (const word of ["daily_payments", "service_shares", "goal_bonus", "hourlyRate", "time_entries"]) {
     assert.equal(src.includes(word), false, word);
   }
+});
+
+test("aprovação: XP só conta na aprovação, uma vez; fila do RH por pessoa", () => {
+  assert.equal(approvalGain({ status: "awaiting_review", xpPoints: 10 }), 10);
+  assert.equal(approvalGain({ status: "awaiting_review", xpPoints: 10, xpAwarded: 10 }), 0); // reaberta: XP já contado
+  assert.equal(approvalGain({ status: "pending", xpPoints: 10 }), 0);
+  assert.equal(approvalGain({ status: "confirmed", xpPoints: 10, xpAwarded: 10 }), 0);
+  const q = reviewQueue([
+    { id: "a", employeeId: "e2", status: "awaiting_review", xpPoints: 10, workDay: "2026-12-12", order: 20 },
+    { id: "b", employeeId: "e2", status: "awaiting_review", xpPoints: 5, workDay: "2026-12-11", order: 10 },
+    { id: "c", employeeId: "e1", status: "awaiting_review", xpPoints: 10, workDay: "2026-12-12", xpAwarded: 10 },
+    { id: "d", employeeId: "e1", status: "pending", xpPoints: 10, workDay: "2026-12-12" },
+    { id: "e", employeeId: "e1", status: "confirmed", xpPoints: 10, workDay: "2026-12-12" },
+  ], [{ id: "e1", fullName: "Ana" }, { id: "e2", fullName: "Bruno" }]);
+  assert.deepEqual(q.map((x) => [x.name, x.items.map((i) => i.id), x.xp]), [["Ana", ["c"], 0], ["Bruno", ["b", "a"], 15]]);
+  assert.deepEqual(reviewQueue([]), []);
+});
+
+test("aguardando aprovação conta como feita no progresso; recusada aparece mas não conta", () => {
+  const turn = { source: "shift", id: "S1" };
+  const items = [
+    { type: "shift", turnSource: "shift", turnId: "S1", status: "awaiting_review" },
+    { type: "shift", turnSource: "shift", turnId: "S1", status: "cancelled", correctionReason: "Não repôs" },
+    { type: "shift", turnSource: "shift", turnId: "S1", status: "pending" },
+  ];
+  const vis = currentItems(items, { workDay: "2026-12-12", turn });
+  assert.equal(vis.length, 3);
+  assert.deepEqual([progressOf(vis).done, progressOf(vis).total], [1, 2]);
+  assert.equal(shiftComplete(items.slice(0, 2), turn), true);
 });

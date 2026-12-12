@@ -8,10 +8,10 @@ import {
 import {
   CHECKLIST_MOMENTS, momentLabel, cleanTemplate, templateErrors, rolesLabel, pickTurn, planInstances, currentItems, groupItems,
   progressOf, shiftComplete, celebrationKeyFor, cheerFor, headerMessage, adminDayRows, historyByDay, historyByRole, lastDays,
-  STARTER_TEMPLATES, isDeclaredDone, MISSING_STATUS, cleanMissingName
-} from "./checklist.mjs?v=20261211-check1";
+  STARTER_TEMPLATES, isDeclaredDone, MISSING_STATUS, cleanMissingName, approvalGain, reviewQueue
+} from "./checklist.mjs?v=20261212-aprova1";
 import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=20261211-conq3";
-import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, LEVELS } from "./xp.mjs?v=20261211-check1";
+import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, LEVELS } from "./xp.mjs?v=20261212-aprova1";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261211-check1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 
@@ -173,15 +173,23 @@ function missingBlock(it) {
 
 function itemCard(it) {
   const done = isDeclaredDone(it);
+  const rejected = it.status === "cancelled";
   const saving = me.saving.has(it.id);
   const xp = Number(done ? it.xpAwarded ?? it.xpPoints : it.xpPoints) || 0;
+  const at = esc(hourLabel(it.doneAt) || hourLabel(new Date()));
   let status = "";
   if (saving) status = '<p class="ck-status is-sync">⏳ Salvando…</p>';
-  else if (done) status = `<p class="ck-status is-ok">✓ Feita às ${esc(hourLabel(it.doneAt) || hourLabel(new Date()))}${xp ? ` · <b>+${xp} XP</b>` : ""}</p>`;
-  return `<article class="ck-item${done ? " is-done" : ""}${it.status === "cancelled" ? " is-locked" : ""}" data-ck-id="${esc(it.id)}">
-    <button type="button" class="ck-check" aria-pressed="${done}" ${done ? "disabled" : ""} aria-label="${done ? "Feita" : "Marcar como feita"}: ${esc(it.title)}">${CHECK_SVG}</button>
+  else if (it.status === "awaiting_review") {
+    const gain = approvalGain(it);
+    status = `<p class="ck-status is-wait">⏳ Feita às ${at} · aguardando aprovação${gain ? ` <b>(+${gain} XP)</b>` : ""}</p>`;
+  } else if (it.status === "confirmed") status = `<p class="ck-status is-ok">✓ Aprovada${xp ? ` · <b>+${xp} XP</b>` : ""}</p>`;
+  else if (done) status = `<p class="ck-status is-ok">✓ Feita às ${at}${xp ? ` · <b>+${xp} XP</b>` : ""}</p>`;
+  else if (rejected) status = `<p class="ck-status is-no">✖ Não aprovada${it.correctionReason ? ": " + esc(it.correctionReason) : ""}</p>`;
+  const locked = done || rejected;
+  return `<article class="ck-item${done ? " is-done" : ""}${it.status === "awaiting_review" ? " is-wait" : ""}${rejected ? " is-locked" : ""}" data-ck-id="${esc(it.id)}">
+    <button type="button" class="ck-check" aria-pressed="${done}" ${locked ? "disabled" : ""} aria-label="${done ? "Feita" : rejected ? "Não aprovada" : "Marcar como feita"}: ${esc(it.title)}">${rejected ? "✖" : CHECK_SVG}</button>
     <div class="ck-body">
-      <div class="ck-title-row"><b>${esc(it.title)}</b>${xp && !done && it.xpAwarded == null ? `<span class="ck-xp-chip">+${xp} XP</span>` : ""}</div>
+      <div class="ck-title-row"><b>${esc(it.title)}</b>${xp && !done && !rejected && it.xpAwarded == null ? `<span class="ck-xp-chip">+${xp} XP</span>` : ""}</div>
       ${it.description ? `<p>${esc(it.description)}</p>` : ""}
       ${!done && it.status === "pending" && it.correctionReason ? `<p class="ck-status is-reopen">↩ O RH pediu para refazer: ${esc(it.correctionReason)}. Seu XP desta tarefa já está guardado.</p>` : ""}
       ${status}
@@ -202,7 +210,7 @@ function renderEmployee() {
     ? '<div class="emp-card ck-empty"><b>🕒 Sem turno agora</b><p>As tarefas aparecem quando você estiver escalado(a) para hoje ou bater o ponto.</p></div>'
     : !items.length
       ? '<div class="emp-card ck-empty"><b>Nenhuma tarefa para a sua função</b><p>Se isso não estiver certo, avise o RH para conferir sua função.</p></div>'
-      : moments.map((m) => `<section class="ck-group"><h3><span>${m.emoji} ${esc(m.label)}</span><small>${progressOf(g[m.id]).done}/${g[m.id].length}</small></h3>${g[m.id].map(itemCard).join("")}</section>`).join("");
+      : moments.map((m) => `<section class="ck-group"><h3><span>${m.emoji} ${esc(m.label)}</span><small>${progressOf(g[m.id]).done}/${progressOf(g[m.id]).total}</small></h3>${g[m.id].map(itemCard).join("")}</section>`).join("");
   root.innerHTML = `
     <div class="ck-hero">
       ${xpCard(me.totalXp)}
@@ -218,7 +226,8 @@ function renderEmployee() {
     ${list}
     <details class="emp-card ck-history" id="ckHistory"><summary>📈 Meus últimos 7 dias</summary><div id="ckHistoryBody"><p class="muted">Carregando…</p></div></details>
     ${help("Como funciona", [
-      "Toque na tarefa quando terminar. Ela fica marcada com o horário e você ganha o XP dela.",
+      "Toque na tarefa quando terminar. Ela fica marcada com o horário e vai para a aprovação do RH.",
+      "O XP entra quando o RH aprovar. Se ele não aprovar, você vê o motivo na própria tarefa.",
       "Cada turno tem as suas tarefas, conforme a sua função. O que ficou pendente continua registrado.",
       "Com XP sua capivara evolui. Veja níveis, conquistas e histórico em Mais › Meu Desenvolvimento.",
       "XP é só reconhecimento. Não muda horas, pagamento, taxa de serviço nem bônus, e ninguém perde XP por atraso.",
@@ -274,7 +283,7 @@ export async function refreshEmployeeDevelopment(force = false) {
         ${events.length ? events.slice(0, 50).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste do RH: " + (e.reason || "") : e.reason || "Tarefa")}</span><b class="${e.points < 0 ? "is-neg" : "is-pos"}">${e.points > 0 ? "+" : ""}${e.points} XP</b></div><small class="ck-hist-pend">${esc(dateTimeLabel(e.createdAt))}</small>`).join("") : '<p class="muted">Conclua tarefas do Checklist para ganhar seus primeiros XP.</p>'}
       </details>
       ${help("Sobre o XP", [
-        "Você ganha XP ao concluir tarefas do Checklist. Cada tarefa vale uma vez por turno.",
+        "Você ganha XP quando o RH aprova as tarefas que você marcou no Checklist. Cada tarefa vale uma vez por turno.",
         "Ninguém perde XP por atraso ou tarefa pendente. Só o RH pode corrigir, sempre com justificativa.",
         "XP é reconhecimento: não muda pagamento, diária, taxa de serviço, bônus nem presença. Só você vê o seu.",
       ])}`;
@@ -306,12 +315,6 @@ function burst(host) {
     layer.append(s);
   }
   host.append(layer); setTimeout(() => layer.remove(), 900);
-}
-function floatXp(host, points) {
-  if (!host || !points || reducedMotion()) return;
-  const el = document.createElement("span");
-  el.className = "ck-float-xp"; el.textContent = "+" + points + " XP"; el.setAttribute("aria-hidden", "true");
-  host.append(el); setTimeout(() => el.remove(), 1200);
 }
 function confetti(count = 36) {
   if (reducedMotion()) return "";
@@ -375,55 +378,35 @@ async function onEmployeeClick(event) {
   completeItem(item);
 }
 
-// Conclusão em transação: tarefa (pending → done) + evento de XP com id fixo + saldo somado.
-// As regras exigem os três juntos, então o XP entra uma vez só e com os pontos gravados na tarefa.
+// Marcar como feita: a tarefa vai para "aguardando aprovação" (pending → awaiting_review).
+// O XP NÃO entra aqui: só quando o RH aprova (approveItem). As regras não deixam o colaborador criar XP.
 async function completeItem(item) {
   const wasComplete = shiftComplete(visibleItems(), me.turn);
-  const levelBefore = levelFor(me.totalXp).level;
   me.saving.add(item.id);
-  const xpBefore = item.xpAwarded;
-  const gain = xpBefore != null ? 0 : Number(item.xpPoints) || 0;
-  item.status = "done"; item.xpAwarded = xpBefore != null ? xpBefore : gain; item.doneAt = new Date();
+  const gain = item.xpAwarded != null ? 0 : Number(item.xpPoints) || 0;
+  item.status = "awaiting_review"; item.doneAt = new Date();
   renderEmployee();
   const fresh = document.querySelector(`[data-ck-id="${CSS.escape(item.id)}"]`);
   fresh?.classList.add("ck-pop");
   burst(fresh?.querySelector(".ck-check"));
-  floatXp(fresh, gain);
-  toast(cheerFor(progressOf(visibleItems()).done) + (gain ? ` +${gain} XP` : ""));
+  toast(cheerFor(progressOf(visibleItems()).done) + (gain ? ` +${gain} XP quando o RH aprovar` : ""));
   const uid = auth.currentUser?.uid || null;
   try {
-    let newTotal = me.totalXp;
     await runTransaction(db, async (tx) => {
       const itemRef = doc(db, ITEMS, item.id);
-      const profRef = doc(db, PROFILES, me.employeeId);
-      const [itSnap, profSnap] = await Promise.all([tx.get(itemRef), tx.get(profRef)]);
+      const itSnap = await tx.get(itemRef);
       const cur = itSnap.data();
       if (!cur || cur.status !== "pending") throw Object.assign(new Error("já concluída"), { code: "already-done" });
-      // Reaberta pelo RH: o XP já entrou na 1ª conclusão, então não soma de novo.
-      const counted = cur.xpAwarded != null;
-      const points = counted ? Number(cur.xpAwarded) || 0 : Number(cur.xpPoints) || 0;
-      tx.update(itemRef, { status: "done", doneAt: serverTimestamp(), doneBy: uid, deviceDoneAt: Timestamp.now(), xpAwarded: points, updatedAt: serverTimestamp() });
-      newTotal = profSnap.exists() ? Number(profSnap.data().totalXp) || 0 : 0;
-      const ev = counted ? null : taskCompletedEvent({ ...cur, id: item.id }, uid);
-      if (ev) {
-        tx.set(doc(db, EVENTS, ev.id), { ...ev.data, createdAt: serverTimestamp() });
-        newTotal += ev.data.points;
-        tx.set(profRef, { employeeId: me.employeeId, totalXp: newTotal, lastEventId: ev.id, updatedAt: serverTimestamp() });
-      }
+      tx.update(itemRef, { status: "awaiting_review", doneAt: serverTimestamp(), doneBy: uid, deviceDoneAt: Timestamp.now(), updatedAt: serverTimestamp() });
     });
-    me.totalXp = newTotal;
     me.saving.delete(item.id);
-    const leveled = levelFor(me.totalXp).level > levelBefore;
     renderEmployee();
-    const xpEl = document.querySelector("[data-ck-xp]");
-    if (xpEl && !reducedMotion()) { xpEl.parentElement.classList.add("ck-bump"); }
-    if (leveled) await recordLevelUps();
-    else if (!wasComplete && shiftComplete(visibleItems(), me.turn)) celebrateTurn();
+    if (!wasComplete && shiftComplete(visibleItems(), me.turn)) celebrateTurn();
   } catch (error) {
     console.error("RH Città - checklist: não salvou", error);
     me.saving.delete(item.id);
     if (error?.code === "already-done") { refreshEmployeeChecklist(true); return; }
-    item.status = "pending"; if (xpBefore == null) delete item.xpAwarded; else item.xpAwarded = xpBefore; delete item.doneAt;
+    item.status = "pending"; delete item.doneAt;
     renderEmployee();
     toast(error?.code === "permission-denied" ? "Essa tarefa mudou. Atualizando…" : "Não foi possível salvar. Tente de novo.");
     if (error?.code === "permission-denied") refreshEmployeeChecklist(true);
@@ -475,7 +458,7 @@ function missingRulesMessage(error) {
 
 export async function renderChecklistAdmin(content) {
   adm.day = workDayKeyAt(new Date());
-  content.innerHTML = `<div class="welcome-row"><div><div class="eyebrow">PADRÃO DE OPERAÇÃO</div><h1>Checklists</h1><p class="muted">Tarefas de cada turno por função. A equipe marca no celular, na aba Checklist, e ganha XP para a capivara evoluir.</p></div></div>
+  content.innerHTML = `<div class="welcome-row"><div><div class="eyebrow">PADRÃO DE OPERAÇÃO</div><h1>Checklists</h1><p class="muted">Tarefas de cada turno por função. A equipe marca no celular, na aba Checklist, e ganha XP quando você aprova.</p></div></div>
     <nav class="ck-admin-tabs" role="tablist">
       <button type="button" data-ck-tab="hoje" class="is-active">Hoje</button>
       <button type="button" data-ck-tab="faltantes">Faltantes <i id="ckMissingCount" hidden></i></button>
@@ -535,36 +518,86 @@ function showAdminTab(tab) {
 async function renderToday() {
   const body = document.getElementById("ckAdminBody");
   try {
-    const [itemsSnap, shiftsSnap] = await Promise.all([
+    const [itemsSnap, shiftsSnap, reviewSnap] = await Promise.all([
       getDocs(query(collection(db, ITEMS), where("workDay", "==", adm.day))),
       getDocs(query(collection(db, "shifts"), where("date", "==", adm.day))),
+      getDocs(query(collection(db, ITEMS), where("status", "==", "awaiting_review"))),
     ]);
+    const queue = reviewQueue(reviewSnap.docs.map((d) => ({ id: d.id, ...d.data() })), adm.employees);
+    adm.queue = queue;
     const items = itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((i) => i.type === "shift");
     const shifts = shiftsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const rows = adminDayRows({ items, employees: adm.employees, shiftsToday: shifts });
     const roleFilter = adm.roleFilter || "";
     const visible = roleFilter ? rows.filter((r) => (adm.employees.find((e) => e.id === r.employeeId)?.roles || []).includes(roleFilter)) : rows;
     const turnLabel = (it) => { if (it.turnSource === "shift") { const s = shifts.find((x) => x.id === it.turnId); return s ? "Escala " + s.start + (s.end ? "–" + s.end : "") : "Escala"; } return "Turno do ponto"; };
-    body.innerHTML = `<div class="panel ck-admin-panel">
+    body.innerHTML = `${reviewBlock(queue)}<div class="panel ck-admin-panel">
       <div class="panel-heading ck-admin-head"><div><div class="eyebrow">NOITE DE TRABALHO</div><h2>${esc(dayLabel(adm.day))}</h2></div>
         <div class="ck-admin-filters"><input type="date" id="ckDay" value="${esc(adm.day)}" aria-label="Escolher dia"><select id="ckRoleFilter" aria-label="Filtrar por função"><option value="">Todas as funções</option>${GAMIFICATION_ROLES.map((r) => `<option value="${r.id}" ${roleFilter === r.id ? "selected" : ""}>${r.emoji} ${esc(r.label)}</option>`).join("")}</select></div></div>
-      <div class="ck-kpis"><div><b>${visible.filter((r) => r.state === "complete").length}</b><small>concluíram</small></div><div><b>${visible.filter((r) => r.state === "pending").length}</b><small>com pendências</small></div><div><b>${visible.filter((r) => r.state === "not_started").length}</b><small>não abriram</small></div><div><b>${items.filter((i) => i.status === "done").length}/${items.filter((i) => i.status !== "cancelled").length}</b><small>tarefas feitas</small></div></div>
+      <div class="ck-kpis"><div><b>${visible.filter((r) => r.state === "complete").length}</b><small>concluíram</small></div><div><b>${visible.filter((r) => r.state === "pending").length}</b><small>com pendências</small></div><div><b>${visible.filter((r) => r.state === "not_started").length}</b><small>não abriram</small></div><div><b>${items.filter(isDeclaredDone).length}/${items.filter((i) => i.status !== "cancelled").length}</b><small>tarefas feitas</small></div></div>
       ${visible.length ? visible.map((r) => {
         const emp = adm.employees.find((e) => e.id === r.employeeId);
         const turns = [...new Set(r.items.map(turnLabel))];
         return `<details class="ck-row ck-row-${r.state}"><summary><span class="ck-row-name">${r.state === "complete" ? "✅" : r.state === "pending" ? "🟠" : "⚪"} ${esc(r.name)}<small>${esc(rolesLabel((emp?.roles || []).length ? emp.roles : ["—"]))}${turns.length ? " · " + esc(turns.join(", ")) : ""}</small></span><span class="ck-mini"><i style="width:${r.progress.percent}%"></i></span><b>${r.items.length ? r.progress.done + "/" + r.progress.total : "—"}</b></summary>
-          ${r.state === "not_started" ? '<p class="muted">Escalado(a), mas ainda não abriu o checklist.</p>' : r.items.sort((a, b) => (a.order || 0) - (b.order || 0)).map((it) => `<div class="ck-line"><span>${it.status === "done" ? "✅" : it.status === "cancelled" ? "✖" : "⬜"} ${esc(it.title)}</span><small>${it.status === "done" ? "feita " + esc(hourLabel(it.doneAt)) + (it.xpAwarded ? " · +" + it.xpAwarded + " XP" : "") : esc(it.status === "cancelled" ? "não feita" : "pendente")}</small></div>${it.correctionReason ? `<small class="ck-hist-pend">Correção do RH: ${esc(it.correctionReason)}</small>` : ""}${it.status === "done" ? `<div class="ck-fix"><button type="button" class="text-button" data-ck-reopen="${esc(it.id)}">Reabrir</button><button type="button" class="text-button" data-ck-undone="${esc(it.id)}">Não foi feita${it.xpAwarded ? " (tirar " + it.xpAwarded + " XP)" : ""}</button></div>` : ""}`).join("")}
+          ${r.state === "not_started" ? '<p class="muted">Escalado(a), mas ainda não abriu o checklist.</p>' : r.items.sort((a, b) => (a.order || 0) - (b.order || 0)).map((it) => `<div class="ck-line"><span>${{ done: "✅", confirmed: "✅", awaiting_review: "⏳", cancelled: "✖" }[it.status] || "⬜"} ${esc(it.title)}</span><small>${it.status === "done" || it.status === "confirmed" ? (it.status === "confirmed" ? "aprovada" : "feita") + " " + esc(hourLabel(it.doneAt)) + (it.xpAwarded ? " · +" + it.xpAwarded + " XP" : "") : it.status === "awaiting_review" ? "feita " + esc(hourLabel(it.doneAt)) + " · para aprovar" : esc(it.status === "cancelled" ? "não aprovada" : "pendente")}</small></div>${it.correctionReason ? `<small class="ck-hist-pend">Correção do RH: ${esc(it.correctionReason)}</small>` : ""}${it.status === "done" || it.status === "confirmed" ? `<div class="ck-fix"><button type="button" class="text-button" data-ck-reopen="${esc(it.id)}">Reabrir</button><button type="button" class="text-button" data-ck-undone="${esc(it.id)}">Não foi feita${it.xpAwarded ? " (tirar " + it.xpAwarded + " XP)" : ""}</button></div>` : ""}`).join("")}
         </details>`;
       }).join("") : '<p class="muted">Ninguém escalado nem com checklist neste dia.</p>'}
     </div>`;
   } catch (e) { console.error(e); body.innerHTML = missingRulesMessage(e); }
 }
 
+// --- Aprovação: o XP só entra quando o RH aprova a tarefa marcada pelo colaborador ---
+function reviewBlock(queue) {
+  if (!queue.length) return '<div class="panel ck-approve is-empty"><b>✓ Nada para aprovar</b><small>Quando alguém marcar uma tarefa, ela aparece aqui.</small></div>';
+  const total = queue.reduce((s, q) => s + q.items.length, 0);
+  return `<div class="panel ck-approve" id="ckApprove"><div class="ck-approve-top"><div><div class="eyebrow">PARA APROVAR</div><h2>${total} tarefa${total === 1 ? "" : "s"}</h2></div><small>O XP só entra quando você aprova.</small></div>
+    ${queue.map((q) => `<div class="ck-approve-person">
+      <div class="ck-approve-head"><div><b>${esc(q.name)}</b><small>${q.items.length} tarefa${q.items.length === 1 ? "" : "s"}${q.xp ? " · +" + q.xp + " XP" : ""}</small></div><button type="button" class="btn btn-dark ck-approve-all" data-ck-approve-all="${esc(q.employeeId)}">${q.items.length > 1 ? "✓ Aprovar todas" : "✓ Aprovar"}</button></div>
+      ${q.items.map((it) => `<div class="ck-approve-item"><div><span>${esc(it.title)}</span><small>${esc(dayLabel(it.workDay))} · feita ${esc(hourLabel(it.doneAt))}${approvalGain(it) ? " · +" + approvalGain(it) + " XP" : ""}</small></div><div class="ck-approve-btns"><button type="button" class="ck-yes" data-ck-approve="${esc(it.id)}" aria-label="Aprovar: ${esc(it.title)}">✓</button><button type="button" class="ck-no" data-ck-reject="${esc(it.id)}" aria-label="Não aprovar: ${esc(it.title)}">✕</button></div></div>`).join("")}
+    </div>`).join("")}
+  </div>`;
+}
+
+// Aprova uma tarefa: status "confirmed" + evento de XP (id fixo) + saldo somado, numa transação.
+async function approveItem(itemId) {
+  const uid = auth.currentUser?.uid || null;
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, ITEMS, itemId);
+    const snap = await tx.get(ref);
+    const cur = snap.data();
+    if (!cur || cur.status !== "awaiting_review") throw Object.assign(new Error("mudou"), { code: "changed" });
+    const counted = cur.xpAwarded != null;
+    const ev = counted ? null : taskCompletedEvent({ ...cur, id: itemId }, uid, { approvedBy: uid });
+    let profRef = null, prev = 0;
+    if (ev) {
+      profRef = doc(db, PROFILES, cur.employeeId);
+      const prof = await tx.get(profRef);
+      prev = prof.exists() ? Number(prof.data().totalXp) || 0 : 0;
+    }
+    tx.update(ref, { status: "confirmed", approvedAt: serverTimestamp(), approvedBy: uid, xpAwarded: counted ? cur.xpAwarded : Number(cur.xpPoints) || 0, updatedAt: serverTimestamp() });
+    if (ev) {
+      tx.set(doc(db, EVENTS, ev.id), { ...ev.data, createdAt: serverTimestamp() });
+      tx.set(profRef, { employeeId: cur.employeeId, totalXp: prev + ev.data.points, lastEventId: ev.id, updatedAt: serverTimestamp() });
+    }
+  });
+}
+// "Aprovar todas" de uma pessoa: uma transação por tarefa (o saldo só aceita um evento por vez).
+async function approveAll(employeeId, button) {
+  const list = (adm.queue || []).find((q) => q.employeeId === employeeId)?.items || [];
+  if (button) { button.disabled = true; button.textContent = "Aprovando…"; }
+  let fails = 0;
+  for (const it of list) {
+    try { await approveItem(it.id); } catch (e) { if (e?.code !== "changed") { fails++; console.error(e); } }
+  }
+  if (fails) alert(`${fails} tarefa${fails === 1 ? "" : "s"} não ${fails === 1 ? "foi aprovada" : "foram aprovadas"}. Tente de novo.`);
+}
+
 // Correção de conclusão: sempre com motivo, guardado na própria tarefa (corrections).
 // "Reabrir" volta para pendente e mantém o XP já ganho (não soma de novo quando refizer).
 // "Não foi feita" cancela e tira o XP com um evento de ajuste auditável, na mesma transação.
 async function correctItem(itemId, mode) {
-  const reason = (prompt(mode === "reopen" ? "Motivo para reabrir a tarefa:" : "Motivo (a tarefa não foi feita):") || "").trim();
+  const ask = { reopen: "Motivo para reabrir a tarefa:", undone: "Motivo (a tarefa não foi feita):", reject: "Por que não aprovar? (a pessoa vê este motivo)" }[mode];
+  const reason = (prompt(ask) || "").trim();
   if (!reason) return false;
   if (reason.length < 5) { alert("Escreva um motivo com pelo menos 5 letras."); return false; }
   const uid = auth.currentUser?.uid || null;
@@ -572,11 +605,13 @@ async function correctItem(itemId, mode) {
     const ref = doc(db, ITEMS, itemId);
     const snap = await tx.get(ref);
     const cur = snap.data();
-    if (!cur || cur.status !== "done") throw Object.assign(new Error("mudou"), { code: "changed" });
+    const allowed = mode === "reject" ? ["awaiting_review"] : ["done", "confirmed"];
+    if (!cur || !allowed.includes(cur.status)) throw Object.assign(new Error("mudou"), { code: "changed" });
     const status = mode === "reopen" ? "pending" : "cancelled";
     const entry = { action: mode, from: cur.status, to: status, reason, by: uid, at: Timestamp.now() };
     let ev = null; let profRef = null; let total = 0;
-    if (mode === "undone" && Number(cur.xpAwarded) > 0) {
+    // "Não foi feita" e "Não aprovar" tiram o XP que a tarefa já tinha dado (se tinha).
+    if (mode !== "reopen" && Number(cur.xpAwarded) > 0) {
       profRef = doc(db, PROFILES, cur.employeeId);
       const prof = await tx.get(profRef);
       total = (prof.exists() ? Number(prof.data().totalXp) || 0 : 0) - Number(cur.xpAwarded);
@@ -826,6 +861,9 @@ async function onAdminClick(event) {
   const una = t.closest("[data-ck-unarchive]"); if (una) return run(() => patchTemplate(una.dataset.ckUnarchive, { archived: false }, "unarchive"));
   const reo = t.closest("[data-ck-reopen]"); if (reo) return run(() => correctItem(reo.dataset.ckReopen, "reopen"), renderToday);
   const und = t.closest("[data-ck-undone]"); if (und) return run(() => correctItem(und.dataset.ckUndone, "undone"), renderToday);
+  const okAll = t.closest("[data-ck-approve-all]"); if (okAll) return run(() => approveAll(okAll.dataset.ckApproveAll, okAll), renderToday);
+  const ok = t.closest("[data-ck-approve]"); if (ok) { ok.disabled = true; return run(() => approveItem(ok.dataset.ckApprove).catch((e) => { if (e?.code !== "changed") throw e; }), renderToday); }
+  const no = t.closest("[data-ck-reject]"); if (no) return run(() => correctItem(no.dataset.ckReject, "reject"), renderToday);
   const miss = t.closest("[data-ck-miss]"); if (miss) { miss.disabled = true; return run(() => setMissingStatus(miss.dataset.ckMiss, miss.dataset.status), async () => { refreshMissingCount(); await renderMissing(); }); }
   const xpSum = t.closest(".ck-xp-row > summary");
   if (xpSum) { const box = xpSum.parentElement; setTimeout(() => { if (box.open) loadXpDetail(box); }, 0); }

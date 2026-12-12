@@ -21,14 +21,15 @@ export const CHECKLIST_MOMENTS = [
   { id: "durante", label: "Durante o turno", emoji: "⚡" },
   { id: "fim", label: "Antes de encerrar", emoji: "🌙" },
 ];
-// Estados de uma tarefa. "awaiting_review"/"confirmed" ficam reservados para a conferência
-// do responsável numa fase futura; no MVP a tarefa vai de "pending" para "done".
+// Estados de uma tarefa. Desde 12/12 o colaborador marca e a tarefa fica "awaiting_review";
+// o XP só entra quando o RH aprova ("confirmed"). "done" é das tarefas antigas (XP na hora).
+// Recusada pelo RH = "cancelled" com motivo.
 export const CHECKLIST_STATUS = {
   pending: "Pendente",
   done: "Concluída",
-  awaiting_review: "Aguardando conferência",
-  confirmed: "Confirmada",
-  cancelled: "Cancelada",
+  awaiting_review: "Aguardando aprovação",
+  confirmed: "Aprovada",
+  cancelled: "Não aprovada",
 };
 export const ITEM_ID_RE = /^[A-Za-z0-9-]+$/;
 const TYPE_IDS = new Set(CHECKLIST_TYPES.map((t) => t.id));
@@ -44,10 +45,31 @@ export function isDeclaredDone(item) {
 }
 export function isOpen(item) { return item?.status === "pending" || item?.status === "awaiting_review"; }
 
-// Próximo estado quando o colaborador toca em "feito".
+// Próximo estado quando o colaborador toca em "feito": sempre vai para a aprovação do RH.
 export function completionStatus(item) {
   if (!item || item.status !== "pending") return null;
-  return item.requiresReview ? "awaiting_review" : "done";
+  return "awaiting_review";
+}
+// XP que a aprovação vai somar (0 se a tarefa já tinha XP de antes de ser reaberta).
+export function approvalGain(item) {
+  if (!item || item.status !== "awaiting_review" || item.xpAwarded != null) return 0;
+  return Math.max(0, Number(item.xpPoints) || 0);
+}
+
+// Fila de aprovação do RH: tarefas marcadas e ainda não avaliadas, por pessoa.
+export function reviewQueue(items = [], employees = []) {
+  const names = new Map(employees.map((e) => [e.id, e.fullName || e.name || "Colaborador"]));
+  const byEmp = new Map();
+  for (const it of items) {
+    if (!it || it.status !== "awaiting_review") continue;
+    if (!byEmp.has(it.employeeId)) byEmp.set(it.employeeId, []);
+    byEmp.get(it.employeeId).push(it);
+  }
+  const at = (i) => (i.doneAt?.toMillis ? i.doneAt.toMillis() : i.doneAt instanceof Date ? i.doneAt.getTime() : 0);
+  return [...byEmp.entries()].map(([employeeId, list]) => {
+    list.sort((a, b) => String(a.workDay).localeCompare(String(b.workDay)) || (Number(a.order) || 0) - (Number(b.order) || 0) || at(a) - at(b));
+    return { employeeId, name: names.get(employeeId) || "Colaborador", items: list, xp: list.reduce((s, i) => s + approvalGain(i), 0) };
+  }).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 }
 
 // Limpa um modelo de tarefa antes de salvar (os mesmos limites valem nas regras do Firestore).
@@ -210,7 +232,8 @@ export function planInstances({ templates = [], roles = [], employeeId, workDay,
 export function currentItems(items = [], { workDay, turn }) {
   return items.filter((it) => {
     if (it.type === "daily") return it.workDay === workDay && it.status !== "cancelled";
-    if (it.type === "shift") return !!turn && it.turnSource === turn.source && it.turnId === turn.id && it.status !== "cancelled";
+    // Turno: as recusadas pelo RH continuam visíveis (com o motivo), mas não contam no progresso.
+    if (it.type === "shift") return !!turn && it.turnSource === turn.source && it.turnId === turn.id;
     if (it.type === "continuous") return isOpen(it) || (it.doneDay === workDay && it.status !== "cancelled");
     return false;
   });
@@ -275,7 +298,7 @@ export function adminDayRows({ items = [], employees = [], shiftsToday = [] }) {
   return [...byEmp.values()].map((r) => {
     const p = progressOf(r.items);
     const state = !r.items.length ? "not_started" : p.pending === 0 ? "complete" : "pending";
-    return { ...r, name: names.get(r.employeeId) || "Colaborador", progress: p, state,
+    return { ...r, name: names.get(r.employeeId) || "Colaborador", progress: p, state, awaiting: p.awaiting,
       pendingTitles: r.items.filter((i) => i.status === "pending").map((i) => i.title) };
   }).sort((a, b) => ({ pending: 0, not_started: 1, complete: 2 }[a.state] - { pending: 0, not_started: 1, complete: 2 }[b.state]) || a.name.localeCompare(b.name, "pt-BR"));
 }
