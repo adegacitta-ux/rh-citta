@@ -251,6 +251,28 @@ await check("pontual: saldo final = 3", assertSucceeds((async () => { const s = 
 await check("pontual: evento é imutável", assertFails(updateDoc(doc(emp4, "gamificationEvents/emp4_punctuality_punctuality_2026-12-15"), { points: 5 })));
 await check("pontual: inativo NÃO ganha", assertFails((async () => { const b = writeBatch(inactive); b.set(doc(inactive, "gamificationEvents/emp3_punctuality_punctuality_2026-12-15"), pev("2026-12-15", "P_ok", { employeeId: "emp3", createdBy: "emp3", idempotencyKey: "emp3_punctuality_punctuality_2026-12-15" })); b.set(doc(inactive, "gamificationProfiles/emp3"), { employeeId: "emp3", totalXp: 1, lastEventId: "emp3_punctuality_punctuality_2026-12-15", updatedAt: serverTimestamp() }); await b.commit(); })()));
 
+// 10. Reconhecimento: RH envia XP (1 a 50) com motivo; colaborador não envia
+const rec = (pts, extra = {}) => ({ employeeId: "emp4", eventType: "recognition", sourceType: "admin", sourceId: "r1", points: pts, reason: "Ajudou além do combinado", createdAt: serverTimestamp(), createdBy: "admin", validatedBy: "admin", idempotencyKey: "emp4_recognition_admin_r1", status: "active", ...extra });
+async function sendRec(db, pts, { prev = 3, evExtra = {}, id = "emp4_recognition_admin_r1", total = null } = {}) {
+  const b = writeBatch(db);
+  b.set(doc(db, "gamificationEvents/" + id), rec(pts, { idempotencyKey: id, ...evExtra }));
+  b.set(doc(db, "gamificationProfiles/emp4"), { employeeId: "emp4", totalXp: total ?? prev + pts, lastEventId: id, updatedAt: serverTimestamp() });
+  await b.commit();
+}
+await check("reconhecimento: colaborador NÃO envia XP para si", assertFails(sendRec(emp4, 10, { evExtra: { createdBy: "emp4", validatedBy: "emp4" } })));
+await check("reconhecimento: RH NÃO envia 0", assertFails(sendRec(admin, 0)));
+await check("reconhecimento: RH NÃO envia negativo", assertFails(sendRec(admin, -5)));
+await check("reconhecimento: RH NÃO envia mais de 50", assertFails(sendRec(admin, 51)));
+await check("reconhecimento: RH NÃO envia sem motivo", assertFails(sendRec(admin, 10, { evExtra: { reason: "ok" } })));
+await check("reconhecimento: RH NÃO envia sem somar o saldo", assertFails(setDoc(doc(admin, "gamificationEvents/emp4_recognition_admin_r1"), rec(10))));
+await check("reconhecimento: RH NÃO soma saldo errado", assertFails(sendRec(admin, 10, { total: 50 })));
+await check("reconhecimento: RH NÃO envia para quem não existe", assertFails((async () => { const b = writeBatch(admin); b.set(doc(admin, "gamificationEvents/ghost_recognition_admin_r1"), rec(10, { employeeId: "ghost", idempotencyKey: "ghost_recognition_admin_r1" })); b.set(doc(admin, "gamificationProfiles/ghost"), { employeeId: "ghost", totalXp: 10, lastEventId: "ghost_recognition_admin_r1", updatedAt: serverTimestamp() }); await b.commit(); })()));
+await check("reconhecimento: RH envia +10 XP", assertSucceeds(sendRec(admin, 10)));
+await check("reconhecimento: mesmo id NÃO soma de novo", assertFails(sendRec(admin, 10, { prev: 13 })));
+await check("reconhecimento: colaborador lê os próprios reconhecimentos", assertSucceeds(getDocs(query(collection(emp4, "gamificationEvents"), where("employeeId", "==", "emp4"), where("eventType", "==", "recognition")))));
+await check("reconhecimento: outro colaborador NÃO lê", assertFails(getDocs(query(collection(emp, "gamificationEvents"), where("employeeId", "==", "emp4"), where("eventType", "==", "recognition")))));
+await check("reconhecimento: saldo final = 13", assertSucceeds((async () => { const s = await getDoc(doc(emp4, "gamificationProfiles/emp4")); if (s.data().totalXp !== 13) throw new Error("saldo " + s.data().totalXp); })()));
+
 for (const [s, n] of results) console.log(s, n);
 console.log(results.filter((r) => r[0] === "OK ").length + "/" + results.length);
 await env.cleanup();

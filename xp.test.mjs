@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cleanTaskXp, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, xpBalance, XP_TASK_MAX, brasiliaParts, punctualityDay, punctualityEvent } from "./xp.mjs";
+import { cleanTaskXp, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, xpBalance, XP_TASK_MAX, brasiliaParts, punctualityDay, punctualityEvent, recognitionEvent, unseenRecognitions } from "./xp.mjs";
 
 const item = { id: "t_T1_emp_sS1", employeeId: "emp", title: "Repor vinhos", xpPoints: 10 };
 
@@ -94,4 +94,30 @@ test("pontualidade: +1 XP, um evento por noite (id fixo pela data)", () => {
   assert.equal(a.data.reason, "Pontualidade");
   assert.equal(xpBalance([a.data, b.data]), 1);
   assert.equal(punctualityEvent({ employeeId: "emp", entryId: "E3", entryAt: br("2026-12-15", "19:30"), actorUid: "emp" }), null);
+});
+
+test("reconhecimento: RH envia de 1 a 50 XP com motivo", () => {
+  const ev = recognitionEvent({ employeeId: "emp", points: 10, reason: "  Ajudou   além do combinado ", actorUid: "adm", nonce: "r1" });
+  assert.equal(ev.id, "emp_recognition_admin_r1");
+  assert.equal(ev.data.points, 10);
+  assert.equal(ev.data.reason, "Ajudou além do combinado");
+  assert.equal(ev.data.validatedBy, "adm");
+  assert.equal(recognitionEvent({ employeeId: "emp", points: 0, reason: "Motivo ok", actorUid: "adm" }), null);
+  assert.equal(recognitionEvent({ employeeId: "emp", points: -5, reason: "Motivo ok", actorUid: "adm" }), null);
+  assert.equal(recognitionEvent({ employeeId: "emp", points: 51, reason: "Motivo ok", actorUid: "adm" }), null);
+  assert.equal(recognitionEvent({ employeeId: "emp", points: 5, reason: "oi", actorUid: "adm" }), null);
+  assert.equal(recognitionEvent({ employeeId: "emp", points: 5, reason: "x".repeat(121), actorUid: "adm" }), null);
+});
+
+test("reconhecimento: aviso só dos não vistos e recentes, mais antigo primeiro", () => {
+  const now = Date.parse("2026-12-20T12:00:00Z");
+  const mk = (k, iso, extra = {}) => ({ eventType: "recognition", status: "active", idempotencyKey: k, createdAt: new Date(iso), points: 5, reason: "Ajudou", ...extra });
+  const list = unseenRecognitions([
+    mk("b", "2026-12-19T22:00:00Z"),
+    mk("a", "2026-12-18T22:00:00Z"),
+    mk("visto", "2026-12-19T22:00:00Z"),
+    mk("velho", "2026-11-01T22:00:00Z"),
+    mk("outro", "2026-12-19T22:00:00Z", { eventType: "task_adjustment" }),
+  ], ["visto"], now);
+  assert.deepEqual(list.map((e) => e.idempotencyKey), ["a", "b"]);
 });

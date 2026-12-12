@@ -8,7 +8,7 @@ export const XP_TASK_MAX = 50;
 export const XP_ADJUST_MAX = 500;
 export const XP_DEFAULT_TASK = 10;
 
-export const XP_EVENT_TYPES = ["task_completed", "task_adjustment", "punctuality"];
+export const XP_EVENT_TYPES = ["task_completed", "task_adjustment", "punctuality", "recognition"];
 // Fontes futuras já previstas (só "checklist" e "admin" existem hoje).
 export const XP_SOURCE_TYPES = ["checklist", "admin", "attendance", "punctuality", "training", "quality", "individual_goal", "team_goal"];
 
@@ -131,4 +131,37 @@ export function punctualityEvent({ employeeId, entryId, entryAt, actorUid }) {
     id: idempotencyKey,
     data: { employeeId, eventType: "punctuality", sourceType: "punctuality", sourceId: day, timeEntryId: entryId, points: PUNCTUALITY.points, reason: "Pontualidade", createdBy: actorUid, validatedBy: null, idempotencyKey, status: "active" },
   };
+}
+
+// --- Reconhecimento: o RH envia XP quando a pessoa ajuda além do combinado ---
+// Sempre positivo, com motivo, até XP_RECOGNITION_MAX por envio. A pessoa vê um aviso de parabéns
+// ao abrir o app (uma vez por envio, guardado no aparelho). Não vale dinheiro (igual a todo XP).
+export const XP_RECOGNITION_MAX = 50;
+export const RECOGNITION_POINTS = [5, 10, 20];
+export const RECOGNITION_REASONS = [
+  "Ajudou além do combinado",
+  "Cobriu um colega",
+  "Ficou até o fim para ajudar",
+  "Cliente elogiou o atendimento",
+  "Iniciativa e capricho",
+];
+export function recognitionEvent({ employeeId, points, reason, actorUid, nonce }) {
+  const p = Math.round(Number(points));
+  const why = String(reason || "").trim().replace(/\s+/g, " ");
+  if (!employeeId || !actorUid || !Number.isFinite(p) || p < 1 || p > XP_RECOGNITION_MAX || why.length < 5 || why.length > 120) return null;
+  const sourceId = String(nonce || Date.now().toString(36));
+  const idempotencyKey = xpIdempotencyKey({ employeeId, eventType: "recognition", sourceType: "admin", sourceId });
+  return {
+    id: idempotencyKey,
+    data: { employeeId, eventType: "recognition", sourceType: "admin", sourceId, points: p, reason: why, createdBy: actorUid, validatedBy: actorUid, idempotencyKey, status: "active" },
+  };
+}
+// Reconhecimentos ainda não mostrados neste aparelho (só os dos últimos `days` dias), mais antigo primeiro.
+export function unseenRecognitions(events = [], seenIds = [], nowMs = Date.now(), days = 14) {
+  const seen = new Set(seenIds);
+  const since = nowMs - days * 86400000;
+  const ms = (e) => (e?.createdAt?.toMillis ? e.createdAt.toMillis() : e?.createdAt instanceof Date ? e.createdAt.getTime() : Number(e?.createdAt) || 0);
+  return events
+    .filter((e) => e && e.eventType === "recognition" && e.status === "active" && !seen.has(e.idempotencyKey) && ms(e) >= since)
+    .sort((a, b) => ms(a) - ms(b));
 }
