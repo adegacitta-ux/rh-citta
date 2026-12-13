@@ -1432,3 +1432,4 @@ button.gm-stage{cursor:pointer}
 .rv-admin-whats pre{white-space:pre-wrap;font:13px/1.5 "DM Sans",Arial,sans-serif;background:#f7f6f2;border-radius:9px;padding:12px;margin:10px 0}
 .reservation-row-main small a{color:var(--wine,#713c36);font-weight:600}
 @media(max-width:640px){.rv-admin-grid{grid-template-columns:1fr 1fr}}
+.rv-agenda-ok{color:#3f6d3b!important}.rv-agenda-err{color:#a3332b!important}
