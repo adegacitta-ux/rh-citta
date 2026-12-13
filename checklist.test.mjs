@@ -265,3 +265,15 @@ test("aguardando aprovação conta como feita no progresso; recusada aparece mas
   assert.deepEqual([progressOf(vis).done, progressOf(vis).total], [1, 2]);
   assert.equal(shiftComplete(items.slice(0, 2), turn), true);
 });
+
+test("turno: escala sem horário vale a noite inteira (inclusive depois da meia-noite)", () => {
+  const shifts = [{ id: "K", uid: "keyse", date: "2026-12-12", start: "", end: "" }];
+  const t = pickTurn({ now: sp("2026-12-13T00:51:00"), shifts });
+  assert.deepEqual([t?.source, t?.id, t?.workDay, t?.label], ["shift", "K", "2026-12-12", "Escala de hoje"]);
+  assert.equal(pickTurn({ now: sp("2026-12-12T18:00:00"), shifts })?.id, "K");
+  // ponto aberto + escala sem horário: usa a escala
+  const e = pickTurn({ now: sp("2026-12-12T21:00:00"), shifts, entries: [{ id: "E", entryAt: sp("2026-12-12T19:00:00"), exitAt: null }] });
+  assert.deepEqual([e.source, e.id], ["shift", "K"]);
+  // recusada continua não contando
+  assert.equal(pickTurn({ now: sp("2026-12-12T20:00:00"), shifts: [{ ...shifts[0], responseStatus: "declined" }] }), null);
+});
