@@ -341,6 +341,20 @@ await check("horas: RH NÃO cria XP de horas em nome do colaborador", assertFail
 await check("horas: evento é imutável", assertFails(updateDoc(doc(emp4, "gamificationEvents/emp4_worked_hours_attendance_H_ok"), { points: 12 })));
 await check("horas: saldo final = 36", assertSucceeds((async () => { const s = await getDoc(doc(emp4, "gamificationProfiles/emp4")); if (s.data().totalXp !== 36) throw new Error("saldo " + s.data().totalXp); })()));
 
+// 12. Avisos de XP no celular (push_tokens: só a própria pessoa)
+const tok = (tokens, extra = {}) => ({ employeeId: "emp4", tokens, updatedAt: serverTimestamp(), ...extra });
+await check("avisos: colaborador grava o token do próprio celular", assertSucceeds(setDoc(doc(emp4, "push_tokens/emp4"), tok(["t1"]))));
+await check("avisos: colaborador lê os próprios tokens", assertSucceeds(getDoc(doc(emp4, "push_tokens/emp4"))));
+await check("avisos: atualiza com outro aparelho", assertSucceeds(setDoc(doc(emp4, "push_tokens/emp4"), tok(["t1", "t2"]))));
+await check("avisos: NÃO passa de 5 aparelhos", assertFails(setDoc(doc(emp4, "push_tokens/emp4"), tok(["1", "2", "3", "4", "5", "6"]))));
+await check("avisos: NÃO grava campo a mais", assertFails(setDoc(doc(emp4, "push_tokens/emp4"), tok(["t1"], { totalXp: 9 }))));
+await check("avisos: NÃO grava token em nome de outra pessoa", assertFails(setDoc(doc(emp, "push_tokens/emp4"), tok(["x"]))));
+await check("avisos: outra pessoa NÃO lê os tokens", assertFails(getDoc(doc(emp, "push_tokens/emp4"))));
+await check("avisos: RH NÃO lê tokens", assertFails(getDoc(doc(admin, "push_tokens/emp4"))));
+await check("avisos: RH NÃO grava tokens", assertFails(setDoc(doc(admin, "push_tokens/emp4"), tok(["x"]))));
+await check("avisos: inativo NÃO grava", assertFails(setDoc(doc(inactive, "push_tokens/emp3"), { employeeId: "emp3", tokens: ["x"], updatedAt: serverTimestamp() })));
+await check("avisos: colaborador apaga os próprios tokens", assertSucceeds(deleteDoc(doc(emp4, "push_tokens/emp4"))));
+
 for (const [s, n] of results) console.log(s, n);
 console.log(results.filter((r) => r[0] === "OK ").length + "/" + results.length);
 await env.cleanup();

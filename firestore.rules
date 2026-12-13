@@ -935,6 +935,19 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/reservation_counts/$(request.resource.data.date)).data.people <= reservationConfig().maxPeoplePerNight;
     }
 
+    // Avisos de XP no celular: cada pessoa guarda só os tokens dos próprios aparelhos (até 5).
+    // Quem lê é a Cloud Function (Admin SDK). O RH não lê nem escreve (fica fora do catch-all).
+    match /push_tokens/{employeeId} {
+      allow get: if isActiveEmployee() && employeeId == employeeIdForAuth();
+      allow create, update: if isActiveEmployee() && employeeId == employeeIdForAuth()
+        && request.resource.data.keys().hasOnly(['employeeId','tokens','updatedAt'])
+        && request.resource.data.employeeId == employeeId
+        && request.resource.data.tokens is list
+        && request.resource.data.tokens.size() <= 5
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isActiveEmployee() && employeeId == employeeIdForAuth();
+    }
+
     match /{collectionId}/{document=**} {
       // Keep the catch-all from overriding the immutable closure rule above.
       // `document` is a path, not a string, so the collection name is compared directly.
@@ -949,7 +962,8 @@ service cloud.firestore {
         && collectionId != 'gamificationLevelUps'
         && collectionId != 'missing_items'
         && collectionId != 'pay_adjustments'
-        && collectionId != 'privacy_consents';
+        && collectionId != 'privacy_consents'
+        && collectionId != 'push_tokens';
     }
   }
 }

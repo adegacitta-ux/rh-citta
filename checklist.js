@@ -14,6 +14,7 @@ import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=2
 import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, workedHoursEvent, hoursToClaim, RECOGNITION_POINTS, RECOGNITION_REASONS, XP_RECOGNITION_MAX, LEVELS } from "./xp.mjs?v=20261213-horas1";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261213-horas1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
+import { pushState, enablePush, disablePush } from "./push.js?v=20261213-push1";
 
 const ITEMS = "checklist_items";
 const TEMPLATES = "checklist_templates";
@@ -76,6 +77,11 @@ export function mountEmployeeChecklist({ employeeId, profile }) {
   if (!root) return;
   root.addEventListener("click", onEmployeeClick);
   root.addEventListener("submit", onEmployeeSubmit);
+  const dev = document.getElementById("employeeDevelopment");
+  if (dev && !dev.dataset.pushBound) {
+    dev.dataset.pushBound = "1";
+    dev.addEventListener("click", (e) => { const b = e.target.closest("[data-push-on],[data-push-off]"); if (b) onPushToggle(b.hasAttribute("data-push-on"), b); });
+  }
   refreshEmployeeChecklist(true);
   showRecognitions();
 }
@@ -266,6 +272,7 @@ export async function refreshEmployeeDevelopment(force = false) {
     const tasksDone = events.filter((e) => e.eventType === "task_completed").length;
     root.innerHTML = `
       <div class="ck-hero ck-dev-hero">${xpCard(me.totalXp)}</div>
+      ${pushCard()}
       <p class="ck-motto">“Aqui, ninguém precisa saber tudo. Mas todo mundo pode aprender alguma coisa nova e evoluir.”</p>
       <div class="emp-card ck-levels"><h3>Níveis da capivara</h3>
         <ol class="ck-level-path">${LEVELS.map((l) => `<li class="${l.level < cur ? "is-done" : l.level === cur ? "is-current" : "is-locked"}">
@@ -442,6 +449,32 @@ function celebrateLevel(level) {
     <p>${esc(CAPIVARA_LEVEL_TEXT[level] || "")} Continue assim!</p>
     <div class="ck-xp-bar is-evolve"><i style="width:100%"></i></div>
     <button type="button" class="btn btn-dark emp-btn" data-ck-close>Uhuul!</button></div>`, "Sua capivara evoluiu");
+}
+
+// Cartão "Avisos de XP no celular" (Meu Desenvolvimento).
+function pushCard(msg = "") {
+  const st = pushState(me.employeeId);
+  if (st === "escondido" || st === "sem-suporte") return '<div id="ckPushCard" hidden></div>';
+  const body = {
+    "ios-instalar": "<p>No iPhone, os avisos só chegam com o app instalado: no Safari, toque em Compartilhar › Adicionar à Tela de Início e abra o RH Città pelo ícone.</p>",
+    bloqueado: "<p>Os avisos estão bloqueados neste celular. Para ligar, libere as notificações do RH Città nas configurações do aparelho.</p>",
+    desligado: '<p>Receba um aviso no celular sempre que ganhar XP.</p><button type="button" class="btn btn-dark emp-btn" data-push-on>Ativar avisos</button>',
+    ligado: '<p>Você recebe um aviso no celular sempre que ganhar XP.</p><button type="button" class="btn btn-outline emp-btn" data-push-off>Desligar avisos</button>',
+  }[st];
+  return `<div class="emp-card ck-push${st === "ligado" ? " is-on" : ""}" id="ckPushCard"><h3>🔔 Avisos de XP${st === "ligado" ? " ligados" : ""}</h3>${body}${msg ? `<small class="ck-push-msg" role="status">${esc(msg)}</small>` : ""}</div>`;
+}
+async function onPushToggle(on, btn) {
+  const box = document.getElementById("ckPushCard");
+  if (btn) { btn.disabled = true; btn.textContent = on ? "Ativando…" : "Desligando…"; }
+  let msg = "";
+  try {
+    if (on) { await enablePush(me.employeeId); msg = "Pronto! Você vai receber os avisos neste celular."; }
+    else { await disablePush(me.employeeId); msg = "Avisos desligados neste celular."; }
+  } catch (e) {
+    console.warn("RH Città - avisos de XP", e);
+    msg = e?.message && !/^Firebase|messaging\//i.test(e.message) ? e.message : "Não foi possível agora. Tente de novo.";
+  }
+  if (box) box.outerHTML = pushCard(msg);
 }
 
 async function onEmployeeClick(event) {

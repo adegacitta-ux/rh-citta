@@ -1433,3 +1433,7 @@ button.gm-stage{cursor:pointer}
 .reservation-row-main small a{color:var(--wine,#713c36);font-weight:600}
 @media(max-width:640px){.rv-admin-grid{grid-template-columns:1fr 1fr}}
 .rv-agenda-ok{color:#3f6d3b!important}.rv-agenda-err{color:#a3332b!important}
+/* Avisos de XP no celular (Meu Desenvolvimento) */
+.ck-push p{margin:4px 0 10px;color:#5d5d55;font-size:14px;line-height:1.45}
+.ck-push.is-on{border-color:#d4a94f;background:linear-gradient(135deg,#fffaf0,#fff)}
+.ck-push-msg{display:block;margin-top:8px;color:#713c36;font-weight:600}

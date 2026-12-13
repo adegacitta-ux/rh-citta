@@ -1,5 +1,6 @@
-// Funções do RH Città (plano Blaze). Hoje só uma coisa:
-// reserva feita pela página pública (reservar.html) -> evento na agenda do Google adegacitta@gmail.com.
+// Funções do RH Città (plano Blaze):
+// 1) reserva feita pela página pública (reservar.html) -> evento na agenda do Google adegacitta@gmail.com;
+// 2) XP novo -> aviso no celular do colaborador que ligou os avisos (xpNoCelular).
 // A agenda precisa estar compartilhada com a conta de serviço da função ("Fazer alterações nos eventos").
 // Passo a passo: docs/RESERVAS-AGENDA.md
 import { setGlobalOptions } from "firebase-functions/v2";
@@ -8,8 +9,10 @@ import { defineString } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { getMessaging } from "firebase-admin/messaging";
 import { GoogleAuth } from "google-auth-library";
 import { CALENDAR_ID, buildEvent, eventIdFor, isSiteReservation, becameCancelled } from "./agenda.mjs";
+import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 
 // Região = mesma do banco Firestore (o script de publicação descobre e grava em .env).
 const REGION = defineString("RESERVAS_REGIAO", { default: "southamerica-east1" });
@@ -57,4 +60,30 @@ export const reservaCanceladaNaAgenda = onDocumentUpdated("reservations/{reserva
     return;
   }
   logger.info("Reserva cancelada removida da agenda", { id });
+});
+
+// XP novo (tarefa aprovada, reconhecimento, horas, pontualidade) -> aviso no celular.
+// Só para quem tocou em "Ativar avisos" (tokens em push_tokens/{colaborador}). Aparelho que não
+// recebe mais é tirado da lista. Mensagem só com dados: o service worker do app (sw.js) mostra o aviso.
+export const xpNoCelular = onDocumentCreated("gamificationEvents/{eventId}", async event => {
+  const ev = event.data && event.data.data();
+  if (!ev || !ev.employeeId) return;
+  const db = getFirestore();
+  const [tokSnap, profSnap] = await Promise.all([
+    db.doc("push_tokens/" + ev.employeeId).get(),
+    db.doc("gamificationProfiles/" + ev.employeeId).get(),
+  ]);
+  const tokens = tokSnap.exists ? (tokSnap.data().tokens || []).filter(t => typeof t === "string" && t) : [];
+  if (!tokens.length) return;
+  const notice = xpNotice(ev, profSnap.exists ? profSnap.data().totalXp : null);
+  if (!notice) return;
+  const res = await getMessaging().sendEachForMulticast({
+    tokens,
+    data: notice,
+    webpush: { headers: { Urgency: "high", TTL: "86400" } },
+  });
+  const dead = [];
+  res.responses.forEach((r, i) => { if (!r.success && DEAD_TOKEN_CODES.includes(r.error && r.error.code)) dead.push(tokens[i]); });
+  if (dead.length) await tokSnap.ref.update({ tokens: FieldValue.arrayRemove(...dead) }).catch(() => {});
+  logger.info("Aviso de XP", { employeeId: ev.employeeId, type: ev.eventType, sent: res.successCount, failed: res.failureCount, removed: dead.length });
 });
