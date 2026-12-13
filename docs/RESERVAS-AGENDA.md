@@ -1,0 +1,44 @@
+# Reservas do site → agenda do Google
+
+Cada reserva feita em `reservar.html` vira um evento na agenda **adegacitta@gmail.com**
+("Reserva 20:00 - Maria - 4 pessoas", 2 horas, com WhatsApp e observação na descrição).
+Se o RH cancelar a reserva (botão **Cancelar reserva** em Reservas), o evento some da agenda.
+
+Quem faz isso é uma Cloud Function (`functions/`), por isso precisa do plano **Blaze**.
+Custo esperado: zero ou centavos. Cada reserva usa uma execução curta, e a cota grátis
+do Google é de milhões por mês. As imagens antigas da função são apagadas sozinhas.
+
+## Ligar (uma vez só, uns 10 minutos)
+
+1. Abra o **Cloud Shell**: https://shell.cloud.google.com (entre com a conta dona do projeto rh-citta).
+2. Cole e dê Enter:
+
+   ```
+   git clone https://github.com/adegacitta-ux/rh-citta.git && cd rh-citta && bash scripts/publicar-funcoes.sh
+   ```
+
+   Se pedir login do Firebase, abra o link, entre com a mesma conta, copie o código e cole de volta.
+   No fim o script mostra um e-mail que termina em `-compute@developer.gserviceaccount.com`.
+3. No **Google Agenda** (computador), entre como adegacitta@gmail.com:
+   Configurações › a agenda adegacitta@gmail.com › **Compartilhar com pessoas específicas** ›
+   Adicionar pessoas › cole o e-mail do passo 2 › permissão **Fazer alterações nos eventos** › Enviar.
+4. Teste: faça uma reserva na página. Em poucos segundos ela aparece na agenda e, no RH,
+   a linha da reserva mostra **📅 Na agenda**.
+
+Se o passo 2 der erro de permissão na primeira vez, espere 2 minutos e rode de novo (o Google
+demora um pouco para liberar as APIs recém-ligadas).
+
+## Como funciona
+
+- `reservaNaAgenda`: quando nasce um documento em `reservations` com `source: "site"`, cria o evento
+  com id fixo (`rc` + id da reserva em hexadecimal), então nunca duplica. Grava na reserva
+  `googleEventId`, `googleCalendarId` e `calendarSyncedAt` (ou `calendarError` se a agenda recusar).
+- `reservaCanceladaNaAgenda`: quando a reserva do site muda para `cancelled`, apaga o evento.
+- O botão **Importar** da tela Reservas ignora esses eventos (eles já estão no RH),
+  para a mesma reserva não aparecer duas vezes.
+- Reservas digitadas à mão na agenda **não** entram na lotação da página. A lotação conta só
+  as reservas feitas pelo site.
+
+## Publicar de novo depois de mudar `functions/`
+
+Mesmo comando do passo 2 (no Cloud Shell, dentro da pasta `rh-citta`, rode `git pull` antes).

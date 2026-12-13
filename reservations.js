@@ -80,8 +80,12 @@ function eventBelongsToDate(event, date) {
 function reservationText(event) {
   return ((event.summary || "") + "\n" + (event.description || "")).toLocaleLowerCase("pt-BR");
 }
+// Eventos criados pela função a partir de uma reserva do site já estão no RH (não importar de novo).
+function isSiteEvent(event) {
+  return Boolean(event && event.extendedProperties && event.extendedProperties.private && event.extendedProperties.private.rhCittaReservationId);
+}
 function isReservationEvent(event) {
-  return /reserva/i.test(reservationText(event));
+  return /reserva/i.test(reservationText(event)) && !isSiteEvent(event);
 }
 function parsePeople(event) {
   const description = String(event.description || "");
@@ -435,7 +439,8 @@ function siteReservationRow(item, cancelled, badge) {
   const phone = formatPhoneBR(item.phone);
   return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
     '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b><small>🌐 Site · ' + escapeHtml(item.time || "") + (phone ? ' · <a href="' + escapeHtml(whatsappLink(item.phone)) + '" target="_blank" rel="noopener">' + escapeHtml(phone) + '</a>' : '') + '</small>' +
-    (item.note ? '<small>' + escapeHtml(item.note) + '</small>' : '') + '</div>' + badge + '</div>' +
+    (item.note ? '<small>' + escapeHtml(item.note) + '</small>' : '') +
+    (item.googleEventId ? '<small class="rv-agenda-ok">📅 Na agenda</small>' : item.calendarError ? '<small class="rv-agenda-err">⚠ Não foi para a agenda</small>' : '') + '</div>' + badge + '</div>' +
     (cancelled ? '' : '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-cancel-site-reservation="' + escapeHtml(item.id) + '">Cancelar reserva</button></div>') +
     '</article>';
 }
