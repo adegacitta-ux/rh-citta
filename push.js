@@ -6,8 +6,8 @@ import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/fi
 import { pushSupport, addToken, removeToken } from "./push.mjs?v=20261213-push1";
 
 // Chave pública de push da Web (Firebase Console › Configurações do projeto › Cloud Messaging ›
-// Certificados push da Web). É pública por natureza. Vazia = botão de avisos escondido.
-export const VAPID_KEY = "";
+// Certificados push da Web). É pública por natureza. Vazia = cartão de avisos escondido.
+export const VAPID_KEY = "BIq9aagKw4pLhHI5_UKvvJIHv6wyzY-T2FTENjWkexbSyzYtpWmu26i8C7FdQl-tAYE0BT7_uQqhCoI0f39vheQ";
 const PUSH = "push_tokens";
 const localKey = (emp) => "rhCittaPush:" + emp;
 
