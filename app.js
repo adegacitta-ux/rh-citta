@@ -4,7 +4,8 @@ import { renderReservationsPage } from "./reservations.js?v=20261211-reslista2";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261212-hist1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
-import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage } from "./whatsapp.mjs?v=20261212-fixo1";
+import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261213-pago1";
+import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths } from "./escala-mes.mjs?v=20261212-fixo1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-gorjeta1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts } from "./pay-history.mjs?v=20261212-hist1";
@@ -544,6 +545,7 @@ async function loadEmployeeEarnings(profile,employeeId){
   if(paymentsResult.status!=="fulfilled")console.warn("RH Città - pagamentos do colaborador indisponíveis:",paymentsResult.reason);
   if(sharesResult.status!=="fulfilled")console.warn("RH Città - taxa de serviço do colaborador indisponível:",sharesResult.reason);
   const payments=paymentsResult.status==="fulfilled"?paymentsResult.value.docs.map(d=>d.data()).filter(p=>(p.date||"")>=from):[];
+  if(paymentsResult.status==="fulfilled")showPaymentNotice(employeeId,payments);
   const nightsByDate=new Map();
   if(sharesResult.status==="fulfilled")sharesResult.value.docs.map(d=>d.data()).filter(s=>(s.date||"")>=from).forEach(s=>{
    if(!nightsByDate.has(s.date))nightsByDate.set(s.date,{date:s.date,participants:[]});
@@ -575,6 +577,34 @@ async function loadEmployeeEarnings(profile,employeeId){
   console.error("RH Città - erro ao calcular ganhos:",error);
   target.innerHTML='<p class="form-error">Não foi possível calcular agora. Tente novamente mais tarde.</p>';
  }
+}
+// --- Aviso "Pagamento recebido" (13/12/2026) ---
+// Um aviso por "Marcar pago" (dias) e pelo bônus da meta do mês passado, lembrado neste aparelho.
+// Usa os pagamentos que Ganhos já leu; o bônus é 1 leitura do próprio documento (regra já permite).
+let paymentNoticeShown=false;
+async function showPaymentNotice(employeeId,payments){
+ if(paymentNoticeShown)return;
+ const key=payNoticeStorageKey(employeeId);
+ let seen=[];try{seen=parseSeen(localStorage.getItem(key));}catch(e){}
+ let bonuses=[];
+ try{const snap=await getDoc(doc(db,"goal_bonus_payments",previousMonthKey(currentMonthKey())+"_"+employeeId));if(snap.exists())bonuses=[{employeeId,...snap.data()}];}catch(e){}
+ const items=newPaymentNotices({payments,bonuses,employeeId,seen});
+ if(!items.length||paymentNoticeShown||document.getElementById("payNotice"))return;
+ paymentNoticeShown=true;
+ const total=items.reduce((s,it)=>s+it.amount,0);
+ const box=document.createElement("div");
+ box.id="payNotice";box.className="pay-notice-backdrop";
+ box.innerHTML=`<section class="pay-notice" role="dialog" aria-modal="true" aria-labelledby="payNoticeTitle">
+  <span class="pay-notice-icon" aria-hidden="true">💸</span>
+  <h2 id="payNoticeTitle">${items.length===1&&items[0].kind==="bonus"?"Bônus recebido!":"Pagamento recebido!"}</h2>
+  <strong class="pay-notice-value">${money(total)}</strong>
+  <ul class="pay-notice-list">${items.map(it=>`<li>${items.length>1?`<b>${money(it.amount)}</b> `:""}${escapeHtml(paymentNoticeLine(it))}</li>`).join("")}</ul>
+  <div class="pay-notice-actions"><button class="btn btn-dark" type="button" data-pay-notice="ganhos">Ver meus ganhos</button><button class="btn btn-outline" type="button" data-pay-notice="ok">OK</button></div>
+ </section>`;
+ const close=goGanhos=>{try{localStorage.setItem(key,JSON.stringify(rememberSeen(seen,items.map(it=>it.key))));}catch(e){}box.remove();if(goGanhos)showEmployeeTab("ganhos");};
+ box.addEventListener("click",event=>{const b=event.target.closest("[data-pay-notice]");if(b)close(b.dataset.payNotice==="ganhos");else if(event.target===box)close(false);});
+ (document.querySelector(".emp-app")||document.body).appendChild(box);
+ box.querySelector("[data-pay-notice=ganhos]")?.focus();
 }
 function renderError(user){
   shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">FALHA DE CONEXÃO</div><h1>Não foi possível verificar o acesso</h1><p class="muted">Houve um problema ao consultar a autorização da sua conta. Verifique a internet e tente novamente. Isso não significa que seu acesso foi removido.</p><button class="btn btn-dark auth-submit" id="retryBtn">Tentar novamente</button><button class="text-button" id="logoutBtn">Sair</button></section></main>`;
@@ -3159,7 +3189,7 @@ async function handlePayClick(event){
  if(pix){try{await navigator.clipboard.writeText(pix.dataset.copyPix);message.textContent="Chave PIX copiada: "+pix.dataset.copyPix;message.className="form-error is-success";}catch(e){message.textContent="Não foi possível copiar. PIX: "+pix.dataset.copyPix;message.className="form-error";}return;}
  if(event.target.closest("[data-adj-open],[data-adj-del]"))return; // gorjeta/desconto: bindPayAdjustments
  const button=event.target.closest("[data-pay-day],[data-unpay],[data-pay-person]");if(!button)return;
- const batch=writeBatch(db);let question="",paid=true,count=0,done="";
+ const batch=writeBatch(db);let question="",paid=true,count=0,done="",waLink="",waName="";
  if(button.dataset.payPerson){
   const p=payPeople.find(x=>x.employeeId===button.dataset.payPerson);if(!p)return;
   const days=p.days.filter(d=>d.payable);
@@ -3169,6 +3199,9 @@ async function handlePayClick(event){
   const extra=(tips>0?"\nInclui gorjeta "+money(tips):"")+(cuts>0?"\nJá descontado "+money(cuts):"");
   question=payNoTaxWarning(days)+`Confirmar que você pagou ${p.name}: ${money(p.payableTotal)}?\n(${what})${extra}${p.pixKey?"\nPIX: "+p.pixKey:""}\n\nO valor sai do total a pagar.`;
   done=`✓ Pagamento de ${p.name} registrado (${money(p.payableTotal)}). O valor saiu do total a pagar.`;
+  const emp=payScreenEmployees.find(e=>e.id===p.employeeId);
+  waLink=shiftWhatsAppLink(emp?.phone,buildPaymentWhatsAppMessage({name:p.name,amountText:money(p.payableTotal),dates:days.map(d=>d.date),appUrl:location.origin+location.pathname}));
+  waName=p.name;
  }else if(button.dataset.payDay){
   const d=findPayDay(button.dataset.payDay);if(!d?.payable)return;
   batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count=1;question=payNoTaxWarning([d])+`Pagar só ${dateLabel(d.date)} de ${d.name}: ${money(d.totalAmount)}?`;
@@ -3178,7 +3211,9 @@ async function handlePayClick(event){
  }
  if(!count||!confirm(question))return;
  button.disabled=true;message.textContent="";message.className="form-error";
- try{await batch.commit();await loadPayScreen();message.textContent=done||(paid?"Pagamento registrado.":"Pagamento desfeito.");message.className="form-error is-success";}
+ try{await batch.commit();await loadPayScreen();message.textContent=done||(paid?"Pagamento registrado.":"Pagamento desfeito.");message.className="form-error is-success";
+  if(waName)message.append(document.createTextNode(" O aviso aparece para a pessoa quando ela abrir o app."));
+  if(waLink){const a=document.createElement("a");a.className="btn btn-outline pay-wa-btn";a.href=waLink;a.target="_blank";a.rel="noopener";a.textContent="📲 Avisar "+String(waName).trim().split(/\s+/)[0]+" no WhatsApp";message.append(document.createElement("br"),a);}}
  catch(error){console.error(error);message.textContent="Não foi possível salvar. Verifique a conexão.";button.disabled=false;}
 }
 // --- Gorjeta e desconto (pay_adjustments) ---

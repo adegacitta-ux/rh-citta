@@ -113,3 +113,20 @@ export function buildMonthGroupWhatsAppMessage({ monthLabel, days = [], appUrl }
   lines.push("Confirmem cada dia no app tocando em Vou ou Não vou" + (appUrl ? ": " + appUrl : "."));
   return lines.join("\n");
 }
+
+// Aviso de pagamento (13/12/2026): o RH toca no botão depois de "Marcar pago" e envia pelo WhatsApp.
+// amountText já vem formatado (ex.: "R$ 200,50"); dates são AAAA-MM-DD dos dias pagos.
+export function buildPaymentWhatsAppMessage({ name, amountText, dates = [], appUrl } = {}) {
+  const firstName = String(name || "").trim().split(/\s+/)[0];
+  const days = [...new Set(dates)].sort().map((key) => {
+    const [, m, d] = String(key || "").split("-");
+    return d && m ? d + "/" + m : "";
+  }).filter(Boolean);
+  const lines = [(firstName ? "Oi, " + firstName + "!" : "Oi!") + " Seu pagamento foi feito 💸", ""];
+  lines.push("💰 " + String(amountText || "").trim());
+  if (days.length) lines.push("📅 " + (days.length === 1 ? "Dia " + days[0] : days.length + " dias: " + days.join(", ")));
+  lines.push("");
+  lines.push("Os detalhes estão na aba Ganhos do app" + (appUrl ? ": " + appUrl : "."));
+  lines.push("Obrigado pelo trabalho! 🍷");
+  return lines.join("\n");
+}

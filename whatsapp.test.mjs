@@ -99,3 +99,10 @@ test("mensagem de escala fixa já confirmada não pede Vou/Não vou", () => {
   assert.match(monthMsg({ name: "K", shifts: [{ date: "2026-12-13", responseStatus: "confirmed" }] }), /Já está confirmado/);
   assert.match(monthMsg({ name: "K", shifts: [{ date: "2026-12-13", responseStatus: "confirmed" }, { date: "2026-12-14" }] }), /Vou ou Não vou/);
 });
+
+test("payment message has first name, value, days and app link", async () => {
+  const { buildPaymentWhatsAppMessage } = await import("./whatsapp.mjs");
+  const msg = buildPaymentWhatsAppMessage({ name: "Ana Paula Souza", amountText: "R$ 200,50", dates: ["2026-12-11", "2026-12-10", "2026-12-11"], appUrl: "https://x.test/" });
+  assert.equal(msg, "Oi, Ana! Seu pagamento foi feito 💸\n\n💰 R$ 200,50\n📅 2 dias: 10/12, 11/12\n\nOs detalhes estão na aba Ganhos do app: https://x.test/\nObrigado pelo trabalho! 🍷");
+  assert.match(buildPaymentWhatsAppMessage({ amountText: "R$ 10,00", dates: ["2026-12-10"] }), /^Oi! .*\n\n💰 R\$ 10,00\n📅 Dia 10\/12\n\n.*app\.\n/);
+});
