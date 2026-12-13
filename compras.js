@@ -6,7 +6,7 @@ import {
   collection, doc, getDocs, setDoc, updateDoc, serverTimestamp, Timestamp, query, where, arrayUnion
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
-import { lastDays } from "./checklist.mjs?v=20261212-compras1";
+import { lastDays } from "./checklist.mjs?v=20261213-semhora1";
 import {
   SHOPPING_STATUS, SHOPPING_OPEN, SHOPPING_SOURCE, SHOPPING_BOUGHT_DAYS,
   cleanShoppingName, findOpenDuplicate, splitShopping, canRemove, shoppingText

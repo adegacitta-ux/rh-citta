@@ -8,8 +8,8 @@ import {
 import {
   CHECKLIST_MOMENTS, momentLabel, cleanTemplate, templateErrors, rolesLabel, pickTurn, planInstances, currentItems, groupItems,
   progressOf, shiftComplete, celebrationKeyFor, cheerFor, headerMessage, adminDayRows, historyByDay, historyByRole, lastDays,
-  STARTER_TEMPLATES, isDeclaredDone, MISSING_STATUS, cleanMissingName, approvalGain, reviewQueue
-} from "./checklist.mjs?v=20261212-compras1";
+  STARTER_TEMPLATES, shiftLabel, isDeclaredDone, MISSING_STATUS, cleanMissingName, approvalGain, reviewQueue
+} from "./checklist.mjs?v=20261213-semhora1";
 import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=20261211-conq3";
 import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, RECOGNITION_POINTS, RECOGNITION_REASONS, XP_RECOGNITION_MAX, LEVELS } from "./xp.mjs?v=20261212-reconhece1";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261211-check1";
@@ -130,8 +130,7 @@ async function loadEmployeeData() {
   me.turn = pickTurn({ now, shifts, entries });
   me.workDay = me.turn?.workDay || today;
   if (me.turn?.source === "shift") {
-    const s = shifts.find((x) => x.id === me.turn.id);
-    me.turn.label = "Escala " + (s?.start || "") + (s?.end ? "–" + s.end : "");
+    me.turn.label = shiftLabel(shifts.find((x) => x.id === me.turn.id));
   } else if (me.turn) me.turn.label = "Turno do ponto";
 
   const col = collection(db, ITEMS);

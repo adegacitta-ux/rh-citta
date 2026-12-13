@@ -130,6 +130,8 @@ export function shiftWindow(shift) {
   if (end <= start) end += 24 * 60;
   return { start, end };
 }
+// Escala sem horário (comum no "Um dia" e no "Fixo no mês"): vale a noite inteira, das 00h até as 06h do dia seguinte.
+function turnWindow(shift) { return shiftWindow(shift) || { start: 0, end: 30 * 60 }; }
 function minutesInto(dayKey, date) { return (date.getTime() - dayStartUtc(dayKey)) / 60000; }
 
 function usableShift(s, workDay) {
@@ -148,21 +150,21 @@ export function pickTurn({ now = new Date(), shifts = [], entries = [] } = {}) {
   if (openEntry) {
     const wd = workDayKeyAt(openEntry.entryAt);
     const at = minutesInto(wd, openEntry.entryAt);
-    const candidates = shifts.filter((s) => usableShift(s, wd) && shiftWindow(s));
+    const candidates = shifts.filter((s) => usableShift(s, wd));
     if (candidates.length) {
-      const best = candidates.sort((a, b) => Math.abs(shiftWindow(a).start - at) - Math.abs(shiftWindow(b).start - at))[0];
+      const best = candidates.sort((a, b) => Math.abs(turnWindow(a).start - at) - Math.abs(turnWindow(b).start - at))[0];
       return turnFromShift(best, wd);
     }
     return { source: "entry", id: openEntry.id, workDay: wd, label: "Turno do ponto" };
   }
   const wd = workDayKeyAt(now);
   const at = minutesInto(wd, now);
-  const todays = shifts.filter((s) => usableShift(s, wd) && shiftWindow(s))
-    .sort((a, b) => shiftWindow(a).start - shiftWindow(b).start);
+  const todays = shifts.filter((s) => usableShift(s, wd))
+    .sort((a, b) => turnWindow(a).start - turnWindow(b).start);
   if (todays.length) {
-    const inside = todays.find((s) => { const w = shiftWindow(s); return at >= w.start - 180 && at <= w.end + 120; });
+    const inside = todays.find((s) => { const w = turnWindow(s); return at >= w.start - 180 && at <= w.end + 120; });
     if (inside) return turnFromShift(inside, wd);
-    const next = todays.find((s) => shiftWindow(s).start > at);
+    const next = todays.find((s) => turnWindow(s).start > at);
     return turnFromShift(next || todays[todays.length - 1], wd);
   }
   const lastEntry = entries
@@ -172,7 +174,11 @@ export function pickTurn({ now = new Date(), shifts = [], entries = [] } = {}) {
   return null;
 }
 function turnFromShift(shift, workDay) {
-  return { source: "shift", id: shift.id, workDay, label: "Escala " + (shift.start || "") + (shift.end ? "–" + shift.end : "") };
+  return { source: "shift", id: shift.id, workDay, label: shiftLabel(shift) };
+}
+export function shiftLabel(shift) {
+  if (!shift?.start) return "Escala de hoje";
+  return "Escala " + shift.start + (shift.end ? "–" + shift.end : "");
 }
 
 // --- Identificadores estáveis (idempotência). As regras do Firestore remontam o mesmo id. ---
