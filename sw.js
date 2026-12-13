@@ -11,7 +11,7 @@
  * Arquivos do app: rede primeiro (sempre a versão mais nova quando há internet) e cópia local
  * só quando a rede falha. Para soltar uma versão nova do service worker, troque SW_VERSION.
  */
-const SW_VERSION = "20261212-pwa3";
+const SW_VERSION = "20261213-push1";
 const APP_CACHE = "rh-citta-app-" + SW_VERSION;
 const LIB_CACHE = "rh-citta-lib-v1";
 const CACHE_PREFIX = "rh-citta-";
@@ -176,6 +176,35 @@ if (typeof self !== "undefined" && typeof self.addEventListener === "function" &
       })());
     }
     if (data.type === "GET_VERSION" && event.ports && event.ports[0]) event.ports[0].postMessage({ version: SW_VERSION });
+  });
+
+  // Aviso de XP (push do Firebase Cloud Messaging, só dados). Sempre mostra o aviso: o iPhone
+  // corta os avisos de quem recebe push sem mostrar nada.
+  self.addEventListener("push", event => {
+    let d = {};
+    try { const p = event.data ? event.data.json() : {}; d = (p && p.data) || p || {}; } catch (e) {}
+    const title = typeof d.title === "string" && d.title ? d.title : "RH Città";
+    const scope = self.registration.scope;
+    event.waitUntil(self.registration.showNotification(title, {
+      body: typeof d.body === "string" ? d.body : "",
+      tag: typeof d.tag === "string" && d.tag ? d.tag : "rh-citta",
+      renotify: true,
+      icon: scope + "icons/icon-192.png",
+      badge: scope + "icons/icon-192.png",
+      data: { url: new URL(typeof d.url === "string" && d.url ? d.url : "./", scope).href },
+    }));
+  });
+
+  self.addEventListener("notificationclick", event => {
+    event.notification.close();
+    const url = (event.notification.data && event.notification.data.url) || self.registration.scope;
+    event.waitUntil((async () => {
+      const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const c of list) {
+        if (c.url.startsWith(self.registration.scope) && "focus" in c) { try { await c.navigate(url); } catch (e) {} return c.focus(); }
+      }
+      return self.clients.openWindow(url);
+    })());
   });
 
   self.addEventListener("fetch", event => {
