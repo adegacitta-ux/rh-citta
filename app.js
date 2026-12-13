@@ -1,4 +1,5 @@
 import { auth, db, iosAppRedirectLogin } from "./firebase.js";
+import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
 import { renderReservationsPage } from "./reservations.js?v=20261211-reslista2";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261212-hist1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
@@ -274,6 +275,31 @@ function tickEmployeeNow(){
  const label=new Intl.DateTimeFormat("pt-BR",{weekday:"long",day:"2-digit",month:"long"}).format(now);
  el.querySelector("small").textContent=label.charAt(0).toUpperCase()+label.slice(1);
 }
+// Fale com o RH: só diz "entregue" quando o Firestore confirma; o texto fica guardado no
+// celular até lá (fechar o app ou ficar sem sinal não perde mais a mensagem).
+function bindEmployeeFeedback(user){
+ const form=document.getElementById("employeeFeedbackForm");if(!form)return;
+ const button=form.querySelector('button[type="submit"]'),status=document.getElementById("employeeFeedbackError"),subjectEl=document.getElementById("employeeFeedbackSubject"),messageEl=document.getElementById("employeeFeedbackMessage"),key=feedbackDraftKey(user?.uid);
+ const read=()=>({type:form.querySelector('input[name="employeeFeedbackType"]:checked')?.value||"suggestion",subject:subjectEl.value,message:messageEl.value});
+ const show=(text,ok)=>{status.textContent=text;status.classList.toggle("is-success",!!ok);};
+ const saveDraft=()=>{try{const d=cleanFeedbackDraft(read());if(d)localStorage.setItem(key,JSON.stringify(d));else localStorage.removeItem(key);}catch(e){}};
+ try{const d=cleanFeedbackDraft(localStorage.getItem(key));if(d){subjectEl.value=d.subject;messageEl.value=d.message;const r=form.querySelector(`input[name="employeeFeedbackType"][value="${d.type}"]`);if(r)r.checked=true;show("Você tem uma mensagem que ainda não foi entregue ao RH. Confira e toque em Enviar.",false);}}catch(e){}
+ form.addEventListener("input",()=>{saveDraft();if(status.classList.contains("is-success"))show("",false);});
+ form.addEventListener("change",saveDraft);
+ form.addEventListener("submit",async event=>{
+  event.preventDefault();if(button.disabled)return;
+  const {type,subject,message}=read();
+  if(message.trim().length<5){show("Escreva uma mensagem com pelo menos 5 caracteres.",false);return;}
+  saveDraft();button.disabled=true;const label=button.textContent;button.textContent="Enviando…";show("",false);
+  const slow=setTimeout(()=>show("Ainda enviando… a internet está lenta. Não feche o app até aparecer ✓ entregue.",false),FEEDBACK_SLOW_MS);
+  try{
+   await setDoc(doc(collection(db,"employee_feedback")),{type,subject:subject.trim(),message:message.trim(),status:"open",createdAt:serverTimestamp()});
+   try{localStorage.removeItem(key);}catch(e){}
+   form.reset();show(feedbackSentText(),true);
+  }catch(e){console.error(e);show(feedbackErrorText(e),false);}
+  finally{clearTimeout(slow);button.disabled=false;button.textContent=label;}
+ });
+}
 function renderEmployeeHome(user,profile,employeeId=user.uid){
   const goalsOpen=employeeGoalsEligible(profile);
   employeeTabsOpen=EMPLOYEE_TABS.filter(t=>goalsOpen||!t.afterSixMonths);
@@ -386,9 +412,9 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
           </div>
           <input id="employeeFeedbackSubject" maxlength="100" required placeholder="Assunto" aria-label="Assunto">
           <textarea id="employeeFeedbackMessage" rows="5" maxlength="2000" required placeholder="Escreva aqui…" aria-label="Mensagem"></textarea>
-          <p class="form-error" id="employeeFeedbackError" role="alert"></p>
+          <p class="form-error" id="employeeFeedbackError" role="status" aria-live="polite"></p>
           <button class="btn btn-dark emp-btn" type="submit">Enviar</button>
-          <small class="emp-hint">🔒 Anônimo. Seu nome não é gravado. Só a administração lê.</small>
+          <small class="emp-hint">🔒 Anônimo. Seu nome não é gravado. Só a administração lê. Espere aparecer ✓ entregue antes de fechar o app.</small>
         </form>
         ${employeeHelp("Sobre o envio anônimo",["Seu nome, e-mail e identificação de colaborador não são gravados junto à mensagem.","Somente a administração do Città pode ler as manifestações."])}
       </section>
@@ -412,7 +438,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   showEmployeeTab(savedTab);
   if(employeeNowTimer)clearInterval(employeeNowTimer);
   tickEmployeeNow();employeeNowTimer=setInterval(tickEmployeeNow,15000);
-  document.getElementById("employeeFeedbackForm")?.addEventListener("submit",async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type="submit"]'),error=document.getElementById("employeeFeedbackError"),message=document.getElementById("employeeFeedbackMessage").value.trim(),subject=document.getElementById("employeeFeedbackSubject").value.trim(),type=form.querySelector('input[name="employeeFeedbackType"]:checked')?.value||"suggestion";if(message.length<5){error.textContent="Escreva uma mensagem com pelo menos 5 caracteres.";return;}button.disabled=true;try{await setDoc(doc(collection(db,"employee_feedback")),{type,subject,message,status:"open",createdAt:serverTimestamp()});form.reset();error.textContent="Enviado ao RH. Obrigado!";}catch(e){console.error(e);error.textContent="Não foi possível enviar. Tente novamente.";}finally{button.disabled=false;}});
+  bindEmployeeFeedback(user);
   employeeEntriesCache=null;
   loadInitialClock(employeeId);
   loadEmployeeEarnings(profile,employeeId);
@@ -3607,8 +3633,9 @@ async function loadFeedback(){
  try{
   const snap=await getDocs(collection(db,"employee_feedback"));
   // Remove identificadores de manifestações antigas para que o canal passe a ser anônimo também no histórico.
+  // Feito em segundo plano: uma falha aqui não pode esconder a lista de mensagens.
   const legacy=snap.docs.filter(d=>["employeeId","uid","employeeName"].some(key=>Object.prototype.hasOwnProperty.call(d.data(),key)));
-  await Promise.all(legacy.map(d=>updateDoc(d.ref,{employeeId:deleteField(),uid:deleteField(),employeeName:deleteField()})));
+  legacy.forEach(d=>updateDoc(d.ref,{employeeId:deleteField(),uid:deleteField(),employeeName:deleteField()}).catch(e=>console.error(e)));
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
   target.innerHTML=rows.length?rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${escapeHtml(x.type==="complaint"?"Reclamação":x.type==="praise"?"Elogio":"Sugestão")}</b><small>${x.createdAt?.toDate?x.createdAt.toDate().toLocaleString("pt-BR"):"Data não disponível"}</small></div><span class="candidate-stage ${x.status==="resolved"?"stage-green":"stage-amber"}">${x.status==="resolved"?"Concluída":"Pendente"}</span></div><p><b>${escapeHtml(x.subject||"Sem assunto")}</b></p><p>${escapeHtml(x.message||"")}</p><div class="candidate-card-bottom"><label>Status<select data-feedback-status="${escapeHtml(x.id)}"><option value="open" ${x.status!=="resolved"?"selected":""}>Pendente</option><option value="resolved" ${x.status==="resolved"?"selected":""}>Concluída</option></select></label></div></article>`).join(""):'<p class="muted">Nenhuma manifestação recebida.</p>';
   target.querySelectorAll("[data-feedback-status]").forEach(el=>el.addEventListener("change",async()=>{try{await updateDoc(doc(db,"employee_feedback",el.dataset.feedbackStatus),{status:el.value,reviewedAt:serverTimestamp(),reviewedBy:auth.currentUser.uid});await loadFeedback();}catch(e){alert("Não foi possível atualizar o status.");console.error(e);}}));
@@ -3625,6 +3652,7 @@ function pageTemplate(view){
  const p=pages[view]||pages.goals;
  if(view==="availability")return activeAgendaTemplate();
  if(view==="recruitment")return recruitmentTemplate();
+ if(view==="feedback")return feedbackTemplate();
  if(view==="timeclock"||view==="payments")return payrollTemplate(view);
  return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
