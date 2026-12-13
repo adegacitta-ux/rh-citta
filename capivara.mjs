@@ -1,7 +1,8 @@
 // Capivara do Città — mascote original desenhado em SVG (sem imagens externas).
 // O mesmo personagem (rosto, proporções e cores) em todos os níveis; cada nível só
 // acrescenta acessórios: 1 Filhote (folhinha), 2 Aprendiz (avental Città),
-// 3 Parceiro (lenço + broche de estrela), 4 Lenda do Boteco (coroa e detalhes dourados).
+// 3 Parceiro (lenço + broche de estrela), 4 Lenda do Boteco (coroa e detalhes dourados),
+// 5 Ícone do Città (capa bordô com borda dourada, coroa com pedra e auréola).
 
 const FUR = "#a8774f";
 const FUR_DARK = "#8a5a3a";
@@ -82,26 +83,48 @@ function sparkles() {
   </g>`;
 }
 
+function cape() {
+  return `
+  <g class="cap-cape">
+    <path d="M60 116 q40 -16 80 0 l34 66 q-74 16 -148 0 z" fill="${BORDO}"/>
+    <path d="M26 182 q74 16 148 0" fill="none" stroke="${GOLD}" stroke-width="3.2"/>
+    <path d="M60 116 l-34 66 M140 116 l34 66" fill="none" stroke="${GOLD}" stroke-width="2.4"/>
+  </g>`;
+}
+
+function halo() {
+  return `<circle class="cap-halo" cx="100" cy="104" r="92" fill="${GOLD_LIGHT}" opacity=".35"/>`;
+}
+
+function crownGem() {
+  return `<path class="cap-gem" d="M100 40 l4 6 -4 6 -4 -6z" fill="${BORDO}" stroke="${GOLD_LIGHT}" stroke-width="1"/>`;
+}
+
 export const CAPIVARA_LEVEL_TEXT = {
   1: "Pequena e curiosa, começando a aprender.",
   2: "Já veste o avental do Città.",
   3: "Confiante, com lenço e estrela de dedicação.",
   4: "Lenda do Boteco: coroa e detalhes dourados.",
+  5: "Ícone do Città: capa bordô, coroa com pedra e brilho próprio.",
 };
+export const CAPIVARA_MAX_LEVEL = 5;
 
-// SVG do mascote no nível (1–4). size em px; title acessível opcional.
+// SVG do mascote no nível (1–5). size em px; title acessível opcional.
 export function capivaraSVG(level = 1, { size = 120, title = "" } = {}) {
-  const lv = Math.min(4, Math.max(1, Math.round(Number(level)) || 1));
+  const lv = Math.min(CAPIVARA_MAX_LEVEL, Math.max(1, Math.round(Number(level)) || 1));
   const scale = lv === 1 ? 0.84 : 1;
   const parts = [
-    lv === 4 ? sparkles() : "",
+    lv === 5 ? halo() : "",
+    lv >= 4 ? sparkles() : "",
     `<g transform="translate(${100 - 100 * scale} ${200 - 200 * scale}) scale(${scale})">`,
+    lv === 5 ? cape() : "",
     body(),
-    lv >= 2 ? apron(lv === 4) : "",
+    lv >= 2 ? apron(lv >= 4) : "",
     lv >= 3 ? scarfAndPin() : "",
     face(lv >= 3),
     lv === 1 ? sprout() : "",
-    lv === 4 ? crown() : "",
+    lv >= 4 ? crown() : "",
+    lv === 5 ? crownGem() : "",
     "</g>",
   ];
   const label = title || "Capivara nível " + lv;

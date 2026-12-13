@@ -12,12 +12,18 @@ export const XP_EVENT_TYPES = ["task_completed", "task_adjustment", "punctuality
 // Fontes futuras já previstas (só "checklist" e "admin" existem hoje).
 export const XP_SOURCE_TYPES = ["checklist", "admin", "attendance", "punctuality", "training", "quality", "individual_goal", "team_goal"];
 
+// Níveis da capivara. Mudou aqui? Mude também o mapa de mínimos em firestore.rules.
 export const LEVELS = [
   { level: 1, name: "Filhote", min: 0 },
-  { level: 2, name: "Aprendiz", min: 100 },
-  { level: 3, name: "Parceiro", min: 250 },
-  { level: 4, name: "Lenda do Boteco", min: 500 },
+  { level: 2, name: "Aprendiz", min: 150 },
+  { level: 3, name: "Parceiro", min: 600 },
+  { level: 4, name: "Lenda do Boteco", min: 2000 },
+  { level: 5, name: "Ícone do Città", min: 6000 },
 ];
+// Ritmo (13/12/2026): com as tarefas iniciais (~30 XP por noite aprovada + 1 de pontualidade),
+// Aprendiz sai em ~5 noites, Parceiro em ~1 mês para quem é fixo, Lenda em ~4 meses e o
+// Ícone do Città em ~1 ano vindo 4 noites por semana. Os mínimos também estão nas regras
+// (gamificationLevelUps) e precisam mudar juntos.
 
 export function cleanTaskXp(value) {
   const n = Math.round(Number(value));

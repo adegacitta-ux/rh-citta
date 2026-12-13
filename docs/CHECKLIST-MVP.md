@@ -61,7 +61,7 @@ Modelo que já gerou tarefas é **arquivado**, nunca apagado. Na primeira abertu
   - **Reabrir** volta a tarefa para pendente, com motivo. O XP já ganho fica, e refazer não soma de novo.
   - **Não foi feita** cancela a tarefa e tira o XP com um evento de ajuste, tudo na mesma transação.
   - Cada correção fica em `corrections[]` (quem, quando, motivo), e o colaborador vê o motivo.
-- Níveis: Filhote 0–99 · Aprendiz 100–249 · Parceiro 250–499 · Lenda do Boteco 500+.
+- Níveis (desde 13/12/2026): Filhote 0–149 · Aprendiz 150–599 · Parceiro 600–1.999 · Lenda do Boteco 2.000–5.999 · Ícone do Città 6.000+ (~1 ano vindo 4 noites por semana).
 - A capivara é um desenho original em SVG, a mesma personagem em todos os níveis. Ela ganha broto, avental, cachecol com broche e coroa.
 - A comemoração aparece uma vez por nível (registro em `gamificationLevelUps`) e respeita "reduzir movimento".
 - XP não é dinheiro: não mexe em diárias, taxa, bônus, ponto nem elegibilidade. Um teste garante que o código do checklist não toca coleções financeiras.

@@ -150,11 +150,23 @@ await check("colaborador NÃO lista saldos (ranking)", assertFails(getDocs(colle
 
 // 5. Evolução da capivara (registro único)
 await check("NÃO registra nível 2 com 30 XP", assertFails(setDoc(doc(emp, "gamificationLevelUps/emp1_2"), { employeeId: "emp1", level: 2, totalXp: 30, createdAt: serverTimestamp() })));
-await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: 120, lastEventId: "seed", updatedAt: Timestamp.now() }); });
-await check("registra nível 2 com 120 XP", assertSucceeds(setDoc(doc(emp, "gamificationLevelUps/emp1_2"), { employeeId: "emp1", level: 2, totalXp: 120, createdAt: serverTimestamp() })));
-await check("NÃO registra o mesmo nível duas vezes", assertFails(setDoc(doc(emp, "gamificationLevelUps/emp1_2"), { employeeId: "emp1", level: 2, totalXp: 120, createdAt: serverTimestamp() })));
-await check("NÃO registra nível 3 sem XP", assertFails(setDoc(doc(emp, "gamificationLevelUps/emp1_3"), { employeeId: "emp1", level: 3, totalXp: 120, createdAt: serverTimestamp() })));
-await check("NÃO registra nível de outra pessoa", assertFails(setDoc(doc(emp2, "gamificationLevelUps/emp1_2b"), { employeeId: "emp1", level: 2, totalXp: 120, createdAt: serverTimestamp() })));
+const seedXp = (total) => env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: total, lastEventId: "seed", updatedAt: Timestamp.now() }); });
+const levelUp = (db, level, totalXp, id = "emp1_" + level) => setDoc(doc(db, "gamificationLevelUps/" + id), { employeeId: "emp1", level, totalXp, createdAt: serverTimestamp() });
+await seedXp(120);
+await check("NÃO registra nível 2 com 120 XP (mínimo agora é 150)", assertFails(levelUp(emp, 2, 120)));
+await seedXp(160);
+await check("registra nível 2 com 160 XP", assertSucceeds(levelUp(emp, 2, 160)));
+await check("NÃO registra o mesmo nível duas vezes", assertFails(levelUp(emp, 2, 160)));
+await check("NÃO registra nível 3 sem XP", assertFails(levelUp(emp, 3, 160)));
+await check("NÃO registra nível de outra pessoa", assertFails(levelUp(emp2, 2, 160, "emp1_2b")));
+await check("NÃO registra nível 5 com saldo diferente do perfil", assertFails(levelUp(emp, 5, 6000)));
+await seedXp(5999);
+await check("NÃO registra nível 5 (Ícone) com 5.999 XP", assertFails(levelUp(emp, 5, 5999)));
+await check("registra nível 4 (Lenda) com 5.999 XP", assertSucceeds(levelUp(emp, 4, 5999)));
+await seedXp(6000);
+await check("registra nível 5 (Ícone) com 6.000 XP", assertSucceeds(levelUp(emp, 5, 6000)));
+await check("NÃO registra nível 6 (não existe)", assertFails(levelUp(emp, 6, 6000)));
+await seedXp(120);
 
 // 6. Correção do RH (auditoria)
 const adj = (pts, reason, id = "emp1_task_adjustment_admin_n1") => ({ employeeId: "emp1", eventType: "task_adjustment", sourceType: "admin", sourceId: id.split("_").pop(), points: pts, reason, createdAt: serverTimestamp(), createdBy: "admin", validatedBy: "admin", idempotencyKey: id, status: "active" });
