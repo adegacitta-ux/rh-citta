@@ -832,12 +832,17 @@ service cloud.firestore {
       return timestamp.date(int(date[0:4]), int(date[5:7]), int(date[8:10]));
     }
 
+    // Hoje em São Paulo (UTC-3, sem horário de verão) como meia-noite UTC do dia local.
+    function spToday() {
+      return (request.time - duration.value(3, 'h')).date();
+    }
+
     // Data aceita: ainda não acabou em São Paulo (UTC-3), dentro da antecedência e não é dia fechado.
     function reservationDateOk(date, cfg) {
       return date is string
         && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && dayStart(date) + duration.value(27, 'h') > request.time
-        && dayStart(date) < request.time + duration.value(cfg.daysAhead, 'd')
+        && dayStart(date) >= spToday()
+        && dayStart(date) <= spToday() + duration.value(cfg.daysAhead, 'd')
         && !((dayStart(date).dayOfWeek() % 7) in cfg.closedWeekdays);
     }
 

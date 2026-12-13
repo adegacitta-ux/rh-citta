@@ -18,7 +18,8 @@ function weekday(date) { const [y, m, d] = date.split("-").map(Number); return n
 const D = spDate(3);           // data válida
 const CLOSED = spDate(4);      // dia da semana fechado
 const YESTERDAY = spDate(-1);
-const FAR = spDate(40);        // além da antecedência
+const FAR = spDate(31);        // um dia além da antecedência (30)
+const LAST = spDate(30);       // último dia aceito
 const config = {
   open: true, maxPeoplePerNight: 10, maxPeoplePerReservation: 6,
   times: ["19:00", "20:00"], closedWeekdays: [weekday(CLOSED)], daysAhead: 30,
@@ -90,6 +91,7 @@ await check("NÃO com campo extra", assertFails(book(anon, { peopleOverride: tru
 await check("NÃO com telefone com letras", assertFails(book(anon, { phone: "abc1234567" })));
 await check("NÃO com data de criação inventada", assertFails(book(anon, { createdAt: new Date("2020-01-01") })));
 await check("NÃO sem aceite de privacidade", assertFails(book(anon, { privacyAccepted: false })));
+await check("público reserva no último dia da antecedência", assertSucceeds(book(anon, { date: LAST })));
 await check("público reserva hoje", assertSucceeds(book(anon, { date: spDate(0) })));
 await check("público NÃO edita a reserva", assertFails(updateDoc(doc(anon, "reservations/old"), { people: 1 })));
 await check("público NÃO apaga a reserva", assertFails(deleteDoc(doc(anon, "reservations/old"))));
