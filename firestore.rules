@@ -650,6 +650,37 @@ service cloud.firestore {
         && getAfter(xpProfilePath(emp)).data.lastEventId == eventId;
     }
 
+    // Horas trabalhadas: +1 XP por hora completa, criado pelo próprio colaborador depois que o ponto
+    // foi fechado. As horas são recalculadas aqui com a entrada e a saída gravadas no ponto
+    // (horários do servidor ou do RH), sem aprovação. Id fixo por registro de ponto = uma vez só.
+    // Máximo 12 XP por ponto; só pontos com entrada a partir de 13/12/2026 (sem retroativo).
+    function employeeCreatesWorkedHoursEvent(eventId) {
+      let d = request.resource.data;
+      let emp = employeeIdForAuth();
+      let e = get(/databases/$(database)/documents/time_entries/$(d.sourceId)).data;
+      let ms = e.exitAt.toMillis() - e.entryAt.toMillis();
+      return isActiveEmployee()
+        && d.keys().hasOnly(['employeeId','eventType','sourceType','sourceId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
+        && d.keys().hasAll(['employeeId','eventType','sourceType','sourceId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
+        && d.employeeId == emp
+        && d.eventType == 'worked_hours' && d.sourceType == 'attendance'
+        && d.reason == 'Horas trabalhadas'
+        && d.status == 'active'
+        && d.createdBy == request.auth.uid
+        && d.validatedBy == null
+        && d.createdAt == request.time
+        && d.sourceId is string
+        && eventId == emp + '_worked_hours_attendance_' + d.sourceId
+        && d.idempotencyKey == eventId
+        && e.employeeId == emp
+        && e.entryAt is timestamp && e.exitAt is timestamp
+        && e.entryAt >= timestamp.date(2026, 12, 13)
+        && d.points is int && d.points >= 1 && d.points <= 12
+        && d.points * 3600000 <= ms
+        && (d.points == 12 || (d.points + 1) * 3600000 > ms)
+        && getAfter(xpProfilePath(emp)).data.lastEventId == eventId;
+    }
+
     // Reconhecimento: o RH envia XP quando alguém ajuda além do combinado. Só positivo (1 a 50),
     // com motivo, quem enviou registrado e o saldo somado no mesmo lote.
     function adminCreatesRecognitionEvent(eventId) {
@@ -710,6 +741,7 @@ service cloud.firestore {
           && request.resource.data.status == 'active'
           && getAfter(xpProfilePath(request.resource.data.employeeId)).data.lastEventId == eventId)
         || employeeCreatesPunctualityEvent(eventId)
+        || employeeCreatesWorkedHoursEvent(eventId)
         || adminCreatesRecognitionEvent(eventId);
       allow update, delete: if false;
     }
@@ -750,7 +782,7 @@ service cloud.firestore {
         && levelUpId == employeeIdForAuth() + '_' + string(request.resource.data.level)
         && request.resource.data.createdAt == request.time
         && request.resource.data.totalXp == get(xpProfilePath(employeeIdForAuth())).data.totalXp
-        && request.resource.data.totalXp >= {'2': 150, '3': 600, '4': 2000, '5': 6000}[string(request.resource.data.level)];
+        && request.resource.data.totalXp >= {'2': 200, '3': 750, '4': 2500, '5': 8000}[string(request.resource.data.level)];
       allow update, delete: if false;
     }
 

@@ -152,20 +152,20 @@ await check("colaborador NÃO lista saldos (ranking)", assertFails(getDocs(colle
 await check("NÃO registra nível 2 com 30 XP", assertFails(setDoc(doc(emp, "gamificationLevelUps/emp1_2"), { employeeId: "emp1", level: 2, totalXp: 30, createdAt: serverTimestamp() })));
 const seedXp = (total) => env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: total, lastEventId: "seed", updatedAt: Timestamp.now() }); });
 const levelUp = (db, level, totalXp, id = "emp1_" + level) => setDoc(doc(db, "gamificationLevelUps/" + id), { employeeId: "emp1", level, totalXp, createdAt: serverTimestamp() });
-await seedXp(120);
-await check("NÃO registra nível 2 com 120 XP (mínimo agora é 150)", assertFails(levelUp(emp, 2, 120)));
-await seedXp(160);
-await check("registra nível 2 com 160 XP", assertSucceeds(levelUp(emp, 2, 160)));
-await check("NÃO registra o mesmo nível duas vezes", assertFails(levelUp(emp, 2, 160)));
-await check("NÃO registra nível 3 sem XP", assertFails(levelUp(emp, 3, 160)));
-await check("NÃO registra nível de outra pessoa", assertFails(levelUp(emp2, 2, 160, "emp1_2b")));
-await check("NÃO registra nível 5 com saldo diferente do perfil", assertFails(levelUp(emp, 5, 6000)));
-await seedXp(5999);
-await check("NÃO registra nível 5 (Ícone) com 5.999 XP", assertFails(levelUp(emp, 5, 5999)));
-await check("registra nível 4 (Lenda) com 5.999 XP", assertSucceeds(levelUp(emp, 4, 5999)));
-await seedXp(6000);
-await check("registra nível 5 (Ícone) com 6.000 XP", assertSucceeds(levelUp(emp, 5, 6000)));
-await check("NÃO registra nível 6 (não existe)", assertFails(levelUp(emp, 6, 6000)));
+await seedXp(199);
+await check("NÃO registra nível 2 com 199 XP (mínimo agora é 200)", assertFails(levelUp(emp, 2, 199)));
+await seedXp(210);
+await check("registra nível 2 com 210 XP", assertSucceeds(levelUp(emp, 2, 210)));
+await check("NÃO registra o mesmo nível duas vezes", assertFails(levelUp(emp, 2, 210)));
+await check("NÃO registra nível 3 sem XP", assertFails(levelUp(emp, 3, 210)));
+await check("NÃO registra nível de outra pessoa", assertFails(levelUp(emp2, 2, 210, "emp1_2b")));
+await check("NÃO registra nível 5 com saldo diferente do perfil", assertFails(levelUp(emp, 5, 8000)));
+await seedXp(7999);
+await check("NÃO registra nível 5 (Ícone) com 7.999 XP", assertFails(levelUp(emp, 5, 7999)));
+await check("registra nível 4 (Lenda) com 7.999 XP", assertSucceeds(levelUp(emp, 4, 7999)));
+await seedXp(8000);
+await check("registra nível 5 (Ícone) com 8.000 XP", assertSucceeds(levelUp(emp, 5, 8000)));
+await check("NÃO registra nível 6 (não existe)", assertFails(levelUp(emp, 6, 8000)));
 await seedXp(120);
 
 // 6. Correção do RH (auditoria)
@@ -303,6 +303,43 @@ await check("reconhecimento: mesmo id NÃO soma de novo", assertFails(sendRec(ad
 await check("reconhecimento: colaborador lê os próprios reconhecimentos", assertSucceeds(getDocs(query(collection(emp4, "gamificationEvents"), where("employeeId", "==", "emp4"), where("eventType", "==", "recognition")))));
 await check("reconhecimento: outro colaborador NÃO lê", assertFails(getDocs(query(collection(emp, "gamificationEvents"), where("employeeId", "==", "emp4"), where("eventType", "==", "recognition")))));
 await check("reconhecimento: saldo final = 13", assertSucceeds((async () => { const s = await getDoc(doc(emp4, "gamificationProfiles/emp4")); if (s.data().totalXp !== 13) throw new Error("saldo " + s.data().totalXp); })()));
+
+// 11. Horas trabalhadas (+1 XP por hora completa de ponto fechado, automático, máx. 12)
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  const te = (inAt, outAt, extra = {}) => ({ employeeId: "emp4", uid: "emp4", entryAt: inAt, exitAt: outAt, source: "employee", ...extra });
+  await setDoc(doc(db, "time_entries/H_ok"), te(br("2026-12-15", "19:00"), br("2026-12-16", "01:45")));   // 6h45 → 6
+  await setDoc(doc(db, "time_entries/H_aberto"), te(br("2026-12-16", "19:00"), null));
+  await setDoc(doc(db, "time_entries/H_longo"), te(br("2026-12-17", "08:00"), br("2026-12-18", "02:00"))); // 18h → 12
+  await setDoc(doc(db, "time_entries/H_antigo"), te(br("2026-12-11", "19:00"), br("2026-12-12", "01:00"))); // antes de 13/12
+  await setDoc(doc(db, "time_entries/H_outro"), te(br("2026-12-15", "19:00"), br("2026-12-16", "01:00"), { employeeId: "emp2", uid: "emp2" }));
+  await setDoc(doc(db, "time_entries/H_rh"), te(br("2026-12-19", "19:00"), br("2026-12-20", "00:30"), { source: "admin" })); // ponto lançado/fechado pelo RH
+});
+const hev = (entryId, pts, extra = {}) => ({ employeeId: "emp4", eventType: "worked_hours", sourceType: "attendance", sourceId: entryId, points: pts, reason: "Horas trabalhadas", createdAt: serverTimestamp(), createdBy: "emp4", validatedBy: null, idempotencyKey: "emp4_worked_hours_attendance_" + entryId, status: "active", ...extra });
+async function hours(db, entryId, pts, { prev, evExtra = {}, id = null, total = null } = {}) {
+  const evId = id || "emp4_worked_hours_attendance_" + entryId;
+  const b = writeBatch(db);
+  b.set(doc(db, "gamificationEvents/" + evId), hev(entryId, pts, { idempotencyKey: evId, ...evExtra }));
+  b.set(doc(db, "gamificationProfiles/emp4"), { employeeId: "emp4", totalXp: total ?? prev + pts, lastEventId: evId, updatedAt: serverTimestamp() });
+  return b.commit();
+}
+await check("horas: NÃO dá 7 XP por 6h45", assertFails(hours(emp4, "H_ok", 7, { prev: 13 })));
+await check("horas: NÃO dá 5 XP por 6h45 (tem que ser exato)", assertFails(hours(emp4, "H_ok", 5, { prev: 13 })));
+await check("horas: NÃO cria sem somar o saldo", assertFails(setDoc(doc(emp4, "gamificationEvents/emp4_worked_hours_attendance_H_ok"), hev("H_ok", 6))));
+await check("horas: NÃO aceita 'validado pelo RH' falso", assertFails(hours(emp4, "H_ok", 6, { prev: 13, evExtra: { validatedBy: "admin" } })));
+await check("horas: NÃO aceita id fora do padrão", assertFails(hours(emp4, "H_ok", 6, { prev: 13, id: "emp4_worked_hours_attendance_x" })));
+await check("horas: 6h45 dá +6 XP", assertSucceeds(hours(emp4, "H_ok", 6, { prev: 13 })));
+await check("horas: mesmo ponto NÃO dá de novo", assertFails(hours(emp4, "H_ok", 6, { prev: 19 })));
+await check("horas: ponto em aberto NÃO dá XP", assertFails(hours(emp4, "H_aberto", 1, { prev: 19 })));
+await check("horas: NÃO passa de 12 XP", assertFails(hours(emp4, "H_longo", 18, { prev: 19 })));
+await check("horas: 18h dá o máximo de 12 XP", assertSucceeds(hours(emp4, "H_longo", 12, { prev: 19 })));
+await check("horas: ponto antes de 13/12 NÃO dá XP", assertFails(hours(emp4, "H_antigo", 6, { prev: 31 })));
+await check("horas: NÃO usa o ponto de outra pessoa", assertFails(hours(emp4, "H_outro", 6, { prev: 31 })));
+await check("horas: ponto fechado pelo RH também conta (5h30 → 5)", assertSucceeds(hours(emp4, "H_rh", 5, { prev: 31 })));
+await check("horas: inativo NÃO ganha", assertFails((async () => { const b = writeBatch(inactive); b.set(doc(inactive, "gamificationEvents/emp3_worked_hours_attendance_H_ok"), hev("H_ok", 6, { employeeId: "emp3", createdBy: "emp3", idempotencyKey: "emp3_worked_hours_attendance_H_ok" })); b.set(doc(inactive, "gamificationProfiles/emp3"), { employeeId: "emp3", totalXp: 6, lastEventId: "emp3_worked_hours_attendance_H_ok", updatedAt: serverTimestamp() }); await b.commit(); })()));
+await check("horas: RH NÃO cria XP de horas em nome do colaborador", assertFails((async () => { const b = writeBatch(admin); b.set(doc(admin, "gamificationEvents/emp4_worked_hours_attendance_H_aberto"), hev("H_aberto", 1, { createdBy: "admin" })); b.set(doc(admin, "gamificationProfiles/emp4"), { employeeId: "emp4", totalXp: 37, lastEventId: "emp4_worked_hours_attendance_H_aberto", updatedAt: serverTimestamp() }); await b.commit(); })()));
+await check("horas: evento é imutável", assertFails(updateDoc(doc(emp4, "gamificationEvents/emp4_worked_hours_attendance_H_ok"), { points: 12 })));
+await check("horas: saldo final = 36", assertSucceeds((async () => { const s = await getDoc(doc(emp4, "gamificationProfiles/emp4")); if (s.data().totalXp !== 36) throw new Error("saldo " + s.data().totalXp); })()));
 
 for (const [s, n] of results) console.log(s, n);
 console.log(results.filter((r) => r[0] === "OK ").length + "/" + results.length);

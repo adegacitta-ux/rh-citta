@@ -61,7 +61,7 @@ Modelo que já gerou tarefas é **arquivado**, nunca apagado. Na primeira abertu
   - **Reabrir** volta a tarefa para pendente, com motivo. O XP já ganho fica, e refazer não soma de novo.
   - **Não foi feita** cancela a tarefa e tira o XP com um evento de ajuste, tudo na mesma transação.
   - Cada correção fica em `corrections[]` (quem, quando, motivo), e o colaborador vê o motivo.
-- Níveis (desde 13/12/2026): Filhote 0–149 · Aprendiz 150–599 · Parceiro 600–1.999 · Lenda do Boteco 2.000–5.999 · Ícone do Città 6.000+ (~1 ano vindo 4 noites por semana).
+- Níveis (desde 13/12/2026, com XP de horas): Filhote 0–199 · Aprendiz 200–749 · Parceiro 750–2.499 · Lenda do Boteco 2.500–7.999 · Ícone do Città 8.000+ (~1 ano vindo 4 noites por semana, ~38 XP por noite).
 - A capivara é um desenho original em SVG, a mesma personagem em todos os níveis. Ela ganha broto, avental, cachecol com broche e coroa.
 - A comemoração aparece uma vez por nível (registro em `gamificationLevelUps`) e respeita "reduzir movimento".
 - XP não é dinheiro: não mexe em diárias, taxa, bônus, ponto nem elegibilidade. Um teste garante que o código do checklist não toca coleções financeiras.
@@ -135,3 +135,9 @@ Pedido do Ronan: "Tem como eu avaliar antes de já liberar os pontos?"
 - Usa a mesma coleção `missing_items` dos itens faltantes da cozinha (`turnSource: "compras"` para os pedidos da lista). Status: open (Novo), aware (RH viu/Ciente), provided (Comprado), cancelled (Removido).
 - Regras: leitura para todo colaborador ativo; colaborador só cria em nome próprio e só pode passar o próprio item de open → cancelled. Ninguém apaga. Sem índice novo (consultas `status in` e `workDay in`).
 - Lógica pura em compras.mjs (compras.test.mjs); tela em compras.js. Testes de regra em tests/checklist-rules.emulator.mjs.
+
+## XP por hora trabalhada (13/12)
+- +1 XP por hora completa de ponto fechado (6h45 → 6 XP), no máximo 12 por ponto. Automático, sem aprovação: o app do colaborador grava o evento `worked_hours` (fonte `attendance`, id `{emp}_worked_hours_attendance_{pontoId}`) ao registrar a saída, ou ao abrir o Ponto se o RH fechou o ponto ou a 1ª tentativa falhou (olha os pontos dos últimos 30 dias).
+- As regras recalculam as horas com entrada e saída gravadas no ponto e só aceitam pontos com entrada a partir de 13/12/2026 (sem retroativo).
+- Se o RH corrigir a saída depois, o XP já dado não muda; use "Ajuste" no XP se precisar.
+- Aviso dourado no Ponto: "⏱️ Você ganhou +N XP pelas horas trabalhadas."
