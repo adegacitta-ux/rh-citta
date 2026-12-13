@@ -11,7 +11,7 @@ import { buildDashboard } from "./dashboard.mjs?v=20261211-gorjeta1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts } from "./pay-history.mjs?v=20261212-hist1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
-import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp } from "./checklist.js?v=20261213-niveis1";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261213-horas1";
 import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
 
@@ -819,6 +819,17 @@ function announcePunctuality(employeeId,entry,timeLabel){
   clockFeedback("⏰ Parabéns por ser pontual!"+(timeLabel&&timeLabel!=="—"?" Entrada às "+timeLabel+".":"")+" Você ganhou +1 XP.","pontual");
  }).catch(()=>{});
 }
+// +1 XP por hora completa dos pontos fechados (na saída ou depois, se o RH fechou o ponto).
+let hoursXpRunning=false;
+function announceWorkedHours(employeeId,entries){
+ if(hoursXpRunning)return;
+ hoursXpRunning=true;
+ awardWorkedHoursXp(employeeId,entries).then(xp=>{
+  if(!xp)return;
+  // Espera a tela da saída terminar de se atualizar para o aviso não ser apagado.
+  setTimeout(()=>clockFeedback("⏱️ Você ganhou +"+xp+" XP pelas horas trabalhadas. Valeu!","pontual"),clockActionInFlight?900:0);
+ }).catch(()=>{}).finally(()=>{hoursXpRunning=false;});
+}
 async function loadEmployeeClock(employeeId,options={}){
  const source=(options&&options.source)||"default";
  const silent=!!(options&&options.silent);
@@ -835,6 +846,7 @@ async function loadEmployeeClock(employeeId,options={}){
   updateEmployeeClockReminder(open);
   // Se o XP de pontualidade não entrou na hora da entrada (sem internet etc.), tenta de novo.
   if(open&&!silent&&!clockActionInFlight)announcePunctuality(employeeId,open,clockTimeLabel(open.entryAt));
+  announceWorkedHours(employeeId,entries);
   // Saída feita há pouco (até 12 h): mostra o check verde de "tudo certo" no lugar do status.
   const last=entries[0],lastExitMs=last&&last.exitAt?.toMillis?.();
   const done=!open&&!!lastExitMs&&Date.now()-lastExitMs<CLOCK_DONE_WINDOW_MS;

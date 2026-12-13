@@ -108,13 +108,13 @@ Níveis iniciais propostos:
 
 | Nível | Nome | XP acumulado |
 |---|---|---:|
-| 1 | Filhote | 0–149 |
-| 2 | Aprendiz | 150–599 |
-| 3 | Parceiro | 600–1.999 |
-| 4 | Lenda do Boteco | 2.000–5.999 |
-| 5 | Ícone do Città | 6.000+ |
+| 1 | Filhote | 0–199 |
+| 2 | Aprendiz | 200–749 |
+| 3 | Parceiro | 750–2.499 |
+| 4 | Lenda do Boteco | 2.500–7.999 |
+| 5 | Ícone do Città | 8.000+ |
 
-Ritmo ajustado em 13/12/2026 (antes: 100/250/500, Lenda saía em ~3 semanas). Com ~31 XP por noite, Aprendiz sai em ~5 noites, Parceiro em ~1 mês (fixo), Lenda em ~4 meses e Ícone do Città em ~1 ano vindo 4 noites por semana.
+Ritmo ajustado em 13/12/2026 (antes: 100/250/500, Lenda saía em ~3 semanas), já contando +1 XP por hora trabalhada. Com ~38 XP por noite (tarefas + pontualidade + horas), Aprendiz sai em ~5 noites, Parceiro em ~1 mês (fixo), Lenda em ~4 meses e Ícone do Città em ~1 ano vindo 4 noites por semana.
 
 A capivara mantém o mesmo rosto e personalidade, evoluindo em detalhes, roupas e acessórios. A identidade visual deve combinar com o Città.
 

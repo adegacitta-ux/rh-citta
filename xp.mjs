@@ -8,21 +8,22 @@ export const XP_TASK_MAX = 50;
 export const XP_ADJUST_MAX = 500;
 export const XP_DEFAULT_TASK = 10;
 
-export const XP_EVENT_TYPES = ["task_completed", "task_adjustment", "punctuality", "recognition"];
+export const XP_EVENT_TYPES = ["task_completed", "task_adjustment", "punctuality", "recognition", "worked_hours"];
 // Fontes futuras já previstas (só "checklist" e "admin" existem hoje).
 export const XP_SOURCE_TYPES = ["checklist", "admin", "attendance", "punctuality", "training", "quality", "individual_goal", "team_goal"];
 
 // Níveis da capivara. Mudou aqui? Mude também o mapa de mínimos em firestore.rules.
 export const LEVELS = [
   { level: 1, name: "Filhote", min: 0 },
-  { level: 2, name: "Aprendiz", min: 150 },
-  { level: 3, name: "Parceiro", min: 600 },
-  { level: 4, name: "Lenda do Boteco", min: 2000 },
-  { level: 5, name: "Ícone do Città", min: 6000 },
+  { level: 2, name: "Aprendiz", min: 200 },
+  { level: 3, name: "Parceiro", min: 750 },
+  { level: 4, name: "Lenda do Boteco", min: 2500 },
+  { level: 5, name: "Ícone do Città", min: 8000 },
 ];
-// Ritmo (13/12/2026): com as tarefas iniciais (~30 XP por noite aprovada + 1 de pontualidade),
-// Aprendiz sai em ~5 noites, Parceiro em ~1 mês para quem é fixo, Lenda em ~4 meses e o
-// Ícone do Città em ~1 ano vindo 4 noites por semana. Os mínimos também estão nas regras
+// Ritmo (13/12/2026, revisto com 1 XP por hora): tarefas iniciais (~30 XP por noite aprovada)
+// + 1 de pontualidade + ~7 XP de horas = ~38 XP por noite. Aprendiz sai em ~5 noites, Parceiro
+// em ~1 mês para quem é fixo, Lenda em ~4 meses e o Ícone do Città em ~1 ano vindo 4 noites
+// por semana. Os mínimos também estão nas regras
 // (gamificationLevelUps) e precisam mudar juntos.
 
 export function cleanTaskXp(value) {
@@ -170,4 +171,36 @@ export function unseenRecognitions(events = [], seenIds = [], nowMs = Date.now()
   return events
     .filter((e) => e && e.eventType === "recognition" && e.status === "active" && !seen.has(e.idempotencyKey) && ms(e) >= since)
     .sort((a, b) => ms(a) - ms(b));
+}
+
+// --- Horas trabalhadas: +1 XP por hora completa de ponto fechado ---
+// Automático (sem aprovação): as regras recalculam as horas com os horários do SERVIDOR gravados
+// no ponto (entrada e saída). Um evento por registro de ponto (id fixo), no máximo 12 XP, e só
+// para entradas a partir de 13/12/2026 (não dá XP retroativo).
+export const WORKED_HOURS = {
+  maxPoints: 12,
+  sinceMs: Date.UTC(2026, 11, 13), // 13/12/2026 00:00 UTC (igual a timestamp.date(2026, 12, 13) nas regras)
+  lookbackDays: 30,
+};
+const msOf = (t) => (t?.toMillis ? t.toMillis() : t instanceof Date ? t.getTime() : Number(t));
+export function workedHoursPoints(entryAt, exitAt) {
+  const a = msOf(entryAt), b = msOf(exitAt);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return 0;
+  return Math.min(WORKED_HOURS.maxPoints, Math.floor((b - a) / 3600000));
+}
+export function workedHoursEvent({ employeeId, entry, actorUid }) {
+  if (!employeeId || !entry?.id || entry.employeeId !== employeeId || !entry.exitAt) return null;
+  if (!(msOf(entry.entryAt) >= WORKED_HOURS.sinceMs)) return null;
+  const points = workedHoursPoints(entry.entryAt, entry.exitAt);
+  if (points < 1) return null;
+  const idempotencyKey = xpIdempotencyKey({ employeeId, eventType: "worked_hours", sourceType: "attendance", sourceId: entry.id });
+  return {
+    id: idempotencyKey,
+    data: { employeeId, eventType: "worked_hours", sourceType: "attendance", sourceId: entry.id, points, reason: "Horas trabalhadas", createdBy: actorUid, validatedBy: null, idempotencyKey, status: "active" },
+  };
+}
+// Pontos fechados que ainda podem render XP de horas (dos últimos `lookbackDays` dias).
+export function hoursToClaim(entries = [], employeeId, nowMs = Date.now()) {
+  const since = Math.max(WORKED_HOURS.sinceMs, nowMs - WORKED_HOURS.lookbackDays * 86400000);
+  return entries.filter((e) => e && e.exitAt && e.employeeId === employeeId && msOf(e.entryAt) >= since && workedHoursPoints(e.entryAt, e.exitAt) >= 1);
 }

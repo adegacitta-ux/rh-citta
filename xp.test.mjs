@@ -1,32 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cleanTaskXp, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, xpBalance, XP_TASK_MAX, brasiliaParts, punctualityDay, punctualityEvent, recognitionEvent, unseenRecognitions, LEVELS } from "./xp.mjs";
+import { cleanTaskXp, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, xpBalance, XP_TASK_MAX, brasiliaParts, punctualityDay, punctualityEvent, recognitionEvent, unseenRecognitions, LEVELS, workedHoursPoints, workedHoursEvent, hoursToClaim, WORKED_HOURS } from "./xp.mjs";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs";
 
 const item = { id: "t_T1_emp_sS1", employeeId: "emp", title: "Repor vinhos", xpPoints: 10 };
 
 test("níveis da capivara nos limites da tabela", () => {
-  assert.deepEqual([0, 149, 150, 599, 600, 1999, 2000, 5999, 6000, 99999].map((x) => levelFor(x).name),
+  assert.deepEqual([0, 199, 200, 749, 750, 2499, 2500, 7999, 8000, 99999].map((x) => levelFor(x).name),
     ["Filhote", "Filhote", "Aprendiz", "Aprendiz", "Parceiro", "Parceiro", "Lenda do Boteco", "Lenda do Boteco", "Ícone do Città", "Ícone do Città"]);
   assert.equal(levelFor(-5).level, 1);
 });
 
 test("barra até o próximo nível", () => {
-  assert.deepEqual([levelProgress(75).percent, levelProgress(75).toNext], [50, 75]);
-  assert.deepEqual([levelProgress(375).percent, levelProgress(375).next.name], [50, "Parceiro"]);
-  assert.deepEqual([levelProgress(4000).percent, levelProgress(4000).next.name], [50, "Ícone do Città"]);
-  assert.equal(levelProgress(7000).percent, 100);
-  assert.equal(levelProgress(7000).next, null);
+  assert.deepEqual([levelProgress(100).percent, levelProgress(100).toNext], [50, 100]);
+  assert.deepEqual([levelProgress(475).percent, levelProgress(475).next.name], [50, "Parceiro"]);
+  assert.deepEqual([levelProgress(5250).percent, levelProgress(5250).next.name], [50, "Ícone do Città"]);
+  assert.equal(levelProgress(9000).percent, 100);
+  assert.equal(levelProgress(9000).next, null);
 });
 
 test("evolução registrada uma vez só (inclusive pulando nível)", () => {
-  assert.deepEqual(levelsToRecord(120, []), []);
-  assert.deepEqual(levelsToRecord(160, []), [2]);
-  assert.deepEqual(levelsToRecord(160, [2]), []);
-  assert.deepEqual(levelsToRecord(700, [2]), [3]);
-  assert.deepEqual(levelsToRecord(2100, []), [2, 3, 4]);
-  assert.deepEqual(levelsToRecord(6000, [2, 3, 4]), [5]);
+  assert.deepEqual(levelsToRecord(199, []), []);
+  assert.deepEqual(levelsToRecord(210, []), [2]);
+  assert.deepEqual(levelsToRecord(210, [2]), []);
+  assert.deepEqual(levelsToRecord(800, [2]), [3]);
+  assert.deepEqual(levelsToRecord(2600, []), [2, 3, 4]);
+  assert.deepEqual(levelsToRecord(8000, [2, 3, 4]), [5]);
   assert.equal(levelUpId("emp", 3), "emp_3");
 });
 
@@ -144,4 +144,39 @@ test("capivara: nível 5 tem capa e auréola, níveis fora do intervalo ficam en
   assert.match(capivaraSVG(9), /capivara-l5/);
   assert.match(capivaraSVG(0), /capivara-l1/);
   assert.ok(CAPIVARA_LEVEL_TEXT[5]);
+});
+
+const H = 3600000;
+const t0 = Date.UTC(2026, 11, 13, 22, 0); // 13/12 19h Brasília
+test("horas: 1 XP por hora completa, máximo 12", () => {
+  assert.equal(workedHoursPoints(t0, t0 + 59 * 60000), 0);
+  assert.equal(workedHoursPoints(t0, t0 + H), 1);
+  assert.equal(workedHoursPoints(t0, t0 + 6 * H + 59 * 60000), 6);
+  assert.equal(workedHoursPoints(t0, t0 + 20 * H), 12);
+  assert.equal(workedHoursPoints(t0 + H, t0), 0);
+  assert.equal(workedHoursPoints(new Date(t0), { toMillis: () => t0 + 3 * H }), 3);
+});
+
+test("horas: evento com id fixo por ponto, só ponto fechado, do dono e a partir de 13/12", () => {
+  const entry = { id: "E1", employeeId: "emp", entryAt: t0, exitAt: t0 + 7.5 * H };
+  const ev = workedHoursEvent({ employeeId: "emp", entry, actorUid: "emp" });
+  assert.equal(ev.id, "emp_worked_hours_attendance_E1");
+  assert.deepEqual([ev.data.points, ev.data.eventType, ev.data.sourceType, ev.data.sourceId, ev.data.reason, ev.data.validatedBy], [7, "worked_hours", "attendance", "E1", "Horas trabalhadas", null]);
+  assert.equal(workedHoursEvent({ employeeId: "emp", entry: { ...entry, exitAt: null }, actorUid: "emp" }), null);
+  assert.equal(workedHoursEvent({ employeeId: "outro", entry, actorUid: "outro" }), null);
+  assert.equal(workedHoursEvent({ employeeId: "emp", entry: { ...entry, exitAt: t0 + 30 * 60000 }, actorUid: "emp" }), null);
+  const old = { ...entry, entryAt: WORKED_HOURS.sinceMs - H, exitAt: WORKED_HOURS.sinceMs + 5 * H };
+  assert.equal(workedHoursEvent({ employeeId: "emp", entry: old, actorUid: "emp" }), null);
+});
+
+test("horas: só pontos fechados recentes entram na fila", () => {
+  const list = [
+    { id: "a", employeeId: "emp", entryAt: t0, exitAt: t0 + 5 * H },
+    { id: "b", employeeId: "emp", entryAt: t0 + 24 * H, exitAt: null },
+    { id: "c", employeeId: "emp", entryAt: t0 - 2 * 86400000, exitAt: t0 - 2 * 86400000 + 5 * H },
+    { id: "d", employeeId: "x", entryAt: t0, exitAt: t0 + 5 * H },
+    { id: "e", employeeId: "emp", entryAt: t0, exitAt: t0 + 20 * 60000 },
+  ];
+  assert.deepEqual(hoursToClaim(list, "emp", t0 + 2 * 86400000).map((e) => e.id), ["a"]);
+  assert.deepEqual(hoursToClaim(list, "emp", t0 + 60 * 86400000).map((e) => e.id), []);
 });
