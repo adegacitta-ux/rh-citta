@@ -11,8 +11,8 @@ import {
   STARTER_TEMPLATES, shiftLabel, isDeclaredDone, MISSING_STATUS, cleanMissingName, approvalGain, reviewQueue
 } from "./checklist.mjs?v=20261213-semhora1";
 import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=20261211-conq3";
-import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, RECOGNITION_POINTS, RECOGNITION_REASONS, XP_RECOGNITION_MAX, LEVELS } from "./xp.mjs?v=20261212-reconhece1";
-import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261211-check1";
+import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, RECOGNITION_POINTS, RECOGNITION_REASONS, XP_RECOGNITION_MAX, LEVELS } from "./xp.mjs?v=20261213-niveis1";
+import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261213-niveis1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 
 const ITEMS = "checklist_items";
@@ -60,7 +60,7 @@ function xpCard(totalXp, { compact = false } = {}) {
       <b class="ck-level-name">${esc(p.name)}</b>
       <span class="ck-xp-total"><b data-ck-xp>${p.xp}</b> XP</span>
       <div class="ck-xp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.percent}"><i style="width:${p.percent}%"></i></div>
-      <small class="ck-xp-next">${p.next ? `Faltam ${p.toNext} XP para ${esc(p.next.name)}` : "Nível máximo. Lenda!"}</small>
+      <small class="ck-xp-next">${p.next ? `Faltam ${p.toNext} XP para ${esc(p.next.name)}` : "Nível máximo. Ícone do Città!"}</small>
     </div>
   </div>`;
 }
@@ -270,13 +270,13 @@ export async function refreshEmployeeDevelopment(force = false) {
       <div class="emp-card ck-levels"><h3>Níveis da capivara</h3>
         <ol class="ck-level-path">${LEVELS.map((l) => `<li class="${l.level < cur ? "is-done" : l.level === cur ? "is-current" : "is-locked"}">
           <span class="ck-level-art">${capivaraSVG(l.level, { size: 56, title: l.name })}</span>
-          <div><b>${l.level}. ${esc(l.name)}</b><small>${l.min} XP${l.level === cur ? " · você está aqui" : l.level < cur ? " · conquistado" : ""}</small></div>
+          <div><b>${l.level}. ${esc(l.name)}</b><small>${l.min.toLocaleString("pt-BR")} XP${l.level === cur ? " · você está aqui" : l.level < cur ? " · conquistado" : ""}</small></div>
         </li>`).join("")}</ol>
       </div>
       <div class="emp-card ck-achievements"><h3>Conquistas</h3>
         <div class="ck-medals">
           <div class="ck-medal${tasksDone ? "" : " is-locked"}"><span>✅</span><b>Primeira tarefa</b><small>${tasksDone ? tasksDone + " tarefa" + (tasksDone === 1 ? "" : "s") + " com XP" : "Conclua uma tarefa"}</small></div>
-          ${LEVELS.filter((l) => l.level >= 2).map((l) => { const u = ups.get(l.level); return `<div class="ck-medal${u ? "" : " is-locked"}"><span>${l.level === 4 ? "👑" : l.level === 3 ? "⭐" : "🎽"}</span><b>${esc(l.name)}</b><small>${u ? "em " + esc(dateTimeLabel(u.createdAt).slice(0, 5)) : l.min + " XP"}</small></div>`; }).join("")}
+          ${LEVELS.filter((l) => l.level >= 2).map((l) => { const u = l.level <= cur ? ups.get(l.level) : null; return `<div class="ck-medal${u ? "" : " is-locked"}"><span>${l.level === 5 ? "🏆" : l.level === 4 ? "👑" : l.level === 3 ? "⭐" : "🎽"}</span><b>${esc(l.name)}</b><small>${u ? "em " + esc(dateTimeLabel(u.createdAt).slice(0, 5)) : l.min.toLocaleString("pt-BR") + " XP"}</small></div>`; }).join("")}
         </div>
       </div>
       <details class="emp-card ck-history" open><summary>⭐ Histórico de XP</summary>

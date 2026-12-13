@@ -746,11 +746,11 @@ service cloud.firestore {
       allow create: if isActiveEmployee()
         && request.resource.data.keys().hasOnly(['employeeId','level','totalXp','createdAt'])
         && request.resource.data.employeeId == employeeIdForAuth()
-        && request.resource.data.level in [2, 3, 4]
+        && request.resource.data.level in [2, 3, 4, 5]
         && levelUpId == employeeIdForAuth() + '_' + string(request.resource.data.level)
         && request.resource.data.createdAt == request.time
         && request.resource.data.totalXp == get(xpProfilePath(employeeIdForAuth())).data.totalXp
-        && request.resource.data.totalXp >= {'2': 100, '3': 250, '4': 500}[string(request.resource.data.level)];
+        && request.resource.data.totalXp >= {'2': 150, '3': 600, '4': 2000, '5': 6000}[string(request.resource.data.level)];
       allow update, delete: if false;
     }
 

@@ -1,29 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cleanTaskXp, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, xpBalance, XP_TASK_MAX, brasiliaParts, punctualityDay, punctualityEvent, recognitionEvent, unseenRecognitions } from "./xp.mjs";
+import { cleanTaskXp, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, xpBalance, XP_TASK_MAX, brasiliaParts, punctualityDay, punctualityEvent, recognitionEvent, unseenRecognitions, LEVELS } from "./xp.mjs";
+import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs";
 
 const item = { id: "t_T1_emp_sS1", employeeId: "emp", title: "Repor vinhos", xpPoints: 10 };
 
 test("níveis da capivara nos limites da tabela", () => {
-  assert.deepEqual([0, 99, 100, 249, 250, 499, 500, 5000].map((x) => levelFor(x).name),
-    ["Filhote", "Filhote", "Aprendiz", "Aprendiz", "Parceiro", "Parceiro", "Lenda do Boteco", "Lenda do Boteco"]);
+  assert.deepEqual([0, 149, 150, 599, 600, 1999, 2000, 5999, 6000, 99999].map((x) => levelFor(x).name),
+    ["Filhote", "Filhote", "Aprendiz", "Aprendiz", "Parceiro", "Parceiro", "Lenda do Boteco", "Lenda do Boteco", "Ícone do Città", "Ícone do Città"]);
   assert.equal(levelFor(-5).level, 1);
 });
 
 test("barra até o próximo nível", () => {
-  assert.deepEqual([levelProgress(50).percent, levelProgress(50).toNext], [50, 50]);
-  assert.deepEqual([levelProgress(175).percent, levelProgress(175).next.name], [50, "Parceiro"]);
-  assert.equal(levelProgress(600).percent, 100);
-  assert.equal(levelProgress(600).next, null);
+  assert.deepEqual([levelProgress(75).percent, levelProgress(75).toNext], [50, 75]);
+  assert.deepEqual([levelProgress(375).percent, levelProgress(375).next.name], [50, "Parceiro"]);
+  assert.deepEqual([levelProgress(4000).percent, levelProgress(4000).next.name], [50, "Ícone do Città"]);
+  assert.equal(levelProgress(7000).percent, 100);
+  assert.equal(levelProgress(7000).next, null);
 });
 
 test("evolução registrada uma vez só (inclusive pulando nível)", () => {
-  assert.deepEqual(levelsToRecord(90, []), []);
-  assert.deepEqual(levelsToRecord(120, []), [2]);
-  assert.deepEqual(levelsToRecord(120, [2]), []);
-  assert.deepEqual(levelsToRecord(300, [2]), [3]);
-  assert.deepEqual(levelsToRecord(520, []), [2, 3, 4]);
+  assert.deepEqual(levelsToRecord(120, []), []);
+  assert.deepEqual(levelsToRecord(160, []), [2]);
+  assert.deepEqual(levelsToRecord(160, [2]), []);
+  assert.deepEqual(levelsToRecord(700, [2]), [3]);
+  assert.deepEqual(levelsToRecord(2100, []), [2, 3, 4]);
+  assert.deepEqual(levelsToRecord(6000, [2, 3, 4]), [5]);
   assert.equal(levelUpId("emp", 3), "emp_3");
 });
 
@@ -120,4 +123,25 @@ test("reconhecimento: aviso só dos não vistos e recentes, mais antigo primeiro
     mk("outro", "2026-12-19T22:00:00Z", { eventType: "task_adjustment" }),
   ], ["visto"], now);
   assert.deepEqual(list.map((e) => e.idempotencyKey), ["a", "b"]);
+});
+
+test("níveis: mínimos das regras do Firestore iguais aos do app", () => {
+  const rules = readFileSync(new URL("./firestore.rules", import.meta.url), "utf8");
+  const m = rules.match(/totalXp >= (\{[^}]*\})\[string\(request\.resource\.data\.level\)\]/);
+  assert.ok(m, "mapa de mínimos encontrado nas regras");
+  const map = JSON.parse(m[1].replace(/'/g, '"'));
+  const app = Object.fromEntries(LEVELS.filter((l) => l.level >= 2).map((l) => [String(l.level), l.min]));
+  assert.deepEqual(map, app);
+  assert.match(rules, /request\.resource\.data\.level in \[2, 3, 4, 5\]/);
+});
+
+test("capivara: nível 5 tem capa e auréola, níveis fora do intervalo ficam entre 1 e 5", () => {
+  const svg5 = capivaraSVG(5);
+  assert.match(svg5, /cap-cape/);
+  assert.match(svg5, /cap-halo/);
+  assert.match(svg5, /cap-crown/);
+  assert.doesNotMatch(capivaraSVG(4), /cap-cape/);
+  assert.match(capivaraSVG(9), /capivara-l5/);
+  assert.match(capivaraSVG(0), /capivara-l1/);
+  assert.ok(CAPIVARA_LEVEL_TEXT[5]);
 });
