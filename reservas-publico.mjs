@@ -1,0 +1,156 @@
+// Página pública de reservas (reservar.html): regras puras, sem Firebase, para testar com `node --test`.
+// Configuração em reservation_public/config (qualquer pessoa lê; só o RH grava).
+// Ocupação em reservation_counts/{AAAA-MM-DD} = { date, people, lastReservationId } (só números, sem dados de cliente).
+
+export const PUBLIC_RESERVATION_URL = "https://adegacitta-ux.github.io/rh-citta/reservar.html";
+export const DELIVERY_URL = "https://cittabotecodevinhos.saipos.com/home";
+export const ADDRESS_URL = "https://maps.app.goo.gl/cRDLGqDh521WbKmFA";
+export const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+// Perguntas iniciais pedidas pelo Ronan (13/12/2026). Respostas em branco não aparecem para o cliente.
+export const DEFAULT_FAQ = [
+  { q: "Qual o horário de funcionamento?", a: "", hint: "Ex.: Quarta a sábado, das 18h à 0h. Domingo, das 12h às 18h." },
+  { q: "Quem reserva ganha alguma coisa?", a: "", hint: "Ex.: Aniversariante do mês ganha uma taça de vinho (apresentar documento)." },
+  { q: "Até que horas a mesa fica reservada?", a: "", hint: "Ex.: Seguramos a mesa por 30 minutos após o horário marcado." }
+];
+
+export const DEFAULT_CONFIG = {
+  open: false,
+  maxPeoplePerNight: 0,
+  maxPeoplePerReservation: 15,
+  times: ["18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00"],
+  closedWeekdays: [],
+  daysAhead: 60,
+  faq: DEFAULT_FAQ.map(({ q, a }) => ({ q, a }))
+};
+
+const TIME_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function intIn(value, min, max, fallback) {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
+}
+
+// Junta o que veio do Firestore com os padrões e descarta lixo.
+export function normalizeConfig(raw) {
+  const data = raw && typeof raw === "object" ? raw : {};
+  const times = Array.isArray(data.times) ? [...new Set(data.times.filter(t => TIME_RE.test(String(t))))].sort() : DEFAULT_CONFIG.times.slice();
+  const closed = Array.isArray(data.closedWeekdays) ? [...new Set(data.closedWeekdays.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [];
+  const faq = Array.isArray(data.faq)
+    ? data.faq.map(item => ({ q: String(item?.q || "").trim().slice(0, 120), a: String(item?.a || "").trim().slice(0, 600) })).filter(item => item.q).slice(0, 10)
+    : DEFAULT_CONFIG.faq.map(item => ({ ...item }));
+  return {
+    open: data.open === true,
+    maxPeoplePerNight: intIn(data.maxPeoplePerNight, 0, 1000, 0),
+    maxPeoplePerReservation: intIn(data.maxPeoplePerReservation, 1, 100, DEFAULT_CONFIG.maxPeoplePerReservation),
+    times,
+    closedWeekdays: closed,
+    daysAhead: intIn(data.daysAhead, 1, 180, DEFAULT_CONFIG.daysAhead),
+    faq
+  };
+}
+
+// "18:00, 18h30 19:00" -> ["18:00","18:30","19:00"]
+export function parseTimesText(text) {
+  const out = [];
+  String(text || "").split(/[\s,;]+/).forEach(part => {
+    const m = part.trim().match(/^(\d{1,2})(?:[:h](\d{2})?)?h?$/i);
+    if (!m) return;
+    const hh = Number(m[1]), mm = Number(m[2] || 0);
+    if (hh > 23 || mm > 59) return;
+    out.push(String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0"));
+  });
+  return [...new Set(out)].sort();
+}
+
+export function weekdayOf(date) {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+export function addDays(date, days) {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+export function saoPauloToday(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+export function onlyDigits(value) { return String(value || "").replace(/\D/g, ""); }
+
+// Quantas pessoas ainda cabem na noite (nunca negativo).
+export function remainingSeats(config, booked) {
+  return Math.max(0, (Number(config.maxPeoplePerNight) || 0) - (Number(booked) || 0));
+}
+
+// Por que a data não pode ser escolhida ("" = pode).
+export function dateProblem(config, date, today) {
+  if (!DATE_RE.test(String(date || ""))) return "Escolha a data.";
+  if (date < today) return "Escolha uma data a partir de hoje.";
+  if (date > addDays(today, config.daysAhead)) return "Aceitamos reservas para até " + config.daysAhead + " dias.";
+  if (config.closedWeekdays.includes(weekdayOf(date))) return "Não abrimos nesse dia da semana. Escolha outra data.";
+  return "";
+}
+
+// Valida o formulário. Devolve { ok, errors, data }.
+export function validateReservation(form, config, today, booked) {
+  const errors = [];
+  const name = String(form.name || "").trim().replace(/\s+/g, " ");
+  const phone = onlyDigits(form.phone);
+  const people = Number(form.people);
+  const note = String(form.note || "").trim().slice(0, 140);
+  if (!config.open || config.maxPeoplePerNight < 1) errors.push("As reservas pelo site estão fechadas no momento.");
+  if (name.length < 2 || name.length > 80) errors.push("Informe seu nome.");
+  if (phone.length < 10 || phone.length > 13) errors.push("Informe um WhatsApp com DDD.");
+  const dp = dateProblem(config, form.date, today);
+  if (dp) errors.push(dp);
+  if (!config.times.includes(form.time)) errors.push("Escolha um horário.");
+  if (!Number.isInteger(people) || people < 1) errors.push("Informe quantas pessoas.");
+  else if (people > config.maxPeoplePerReservation) errors.push("Para mais de " + config.maxPeoplePerReservation + " pessoas, fale com a gente no WhatsApp.");
+  else if (!dp && people > remainingSeats(config, booked)) {
+    const left = remainingSeats(config, booked);
+    errors.push(left ? "Nesta data só temos lugar para mais " + left + (left === 1 ? " pessoa." : " pessoas.") : "Esta data já está lotada. Escolha outra.");
+  }
+  if (form.privacy !== true) errors.push("Autorize o uso do nome e telefone para a reserva.");
+  return {
+    ok: errors.length === 0,
+    errors,
+    data: { name, phone, date: form.date, time: form.time, people, note }
+  };
+}
+
+export function publicFaq(config) {
+  return config.faq.filter(item => item.q && item.a);
+}
+
+export function formatDateBR(date) {
+  const [y, m, d] = date.split("-").map(Number);
+  return WEEKDAYS[weekdayOf(date)] + ", " + String(d).padStart(2, "0") + "/" + String(m).padStart(2, "0") + "/" + y;
+}
+
+export function formatPhoneBR(phone) {
+  const d = onlyDigits(phone).replace(/^55(?=\d{10,11}$)/, "");
+  if (d.length === 11) return "(" + d.slice(0, 2) + ") " + d.slice(2, 7) + "-" + d.slice(7);
+  if (d.length === 10) return "(" + d.slice(0, 2) + ") " + d.slice(2, 6) + "-" + d.slice(6);
+  return d;
+}
+
+export function whatsappLink(phone) {
+  const d = onlyDigits(phone);
+  return "https://wa.me/" + (d.length <= 11 ? "55" + d : d);
+}
+
+// Texto para a resposta automática do WhatsApp Business.
+export function autoReplyText(url = PUBLIC_RESERVATION_URL) {
+  return [
+    "Olá! Obrigado por falar com o Città Boteco de Vinhos 🍷",
+    "",
+    "📅 Reservas (e dúvidas sobre horário e reserva): " + url,
+    "🛵 Delivery: " + DELIVERY_URL,
+    "📍 Endereço: " + ADDRESS_URL,
+    "",
+    "Se precisar de algo mais, é só escrever aqui que respondemos assim que possível."
+  ].join("\n");
+}

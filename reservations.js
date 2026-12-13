@@ -1,7 +1,11 @@
 import { auth, db } from "./firebase.js";
 import { parseReservationGuests } from "./reservas-parse.mjs?v=20261211-reslista2";
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, serverTimestamp, query, where
+  normalizeConfig, parseTimesText, DEFAULT_FAQ, WEEKDAYS, PUBLIC_RESERVATION_URL, autoReplyText,
+  formatPhoneBR, whatsappLink
+} from "./reservas-publico.mjs?v=20261213-reservar1";
+import {
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, serverTimestamp, query, where, runTransaction
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";
@@ -13,6 +17,8 @@ let reservationTokenClient = null;
 let currentDate = "";
 let currentReservations = [];
 let daySettings = { walkIns: 0 };
+let publicConfig = normalizeConfig(null);
+let dayCount = 0;
 let releaseRefreshTimer = null;
 let monthlyReservations = [];
 let monthlySettings = [];
@@ -154,10 +160,12 @@ async function listReservationsForDate(date) {
   return events.filter(event => eventBelongsToDate(event, date) && isReservationEvent(event));
 }
 async function loadSavedData() {
-  const [reservationSnap, settingsSnap] = await Promise.all([
+  const [reservationSnap, settingsSnap, countSnap] = await Promise.all([
     getDocs(query(collection(db, "reservations"), where("date", "==", currentDate))),
-    getDoc(doc(db, "reservation_day_settings", currentDate))
+    getDoc(doc(db, "reservation_day_settings", currentDate)),
+    getDoc(doc(db, "reservation_counts", currentDate))
   ]);
+  dayCount = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
   currentReservations = reservationSnap.docs.map(item => ({ id: item.id, ...item.data() }))
     .filter(item => item.status !== "cancelled")
     .sort((a, b) => (a.name || "").localeCompare(b.name || "", "pt-BR"));
@@ -381,7 +389,7 @@ function renderReservationData() {
   const walkIns = Math.max(0, Number(daySettings.walkIns) || 0);
   const expected = basePeople + walkIns;
   stats.innerHTML = [
-    '<article class="stat-card"><div class="stat-top"><span>Reservas no dia</span><span>▦</span></div><strong>' + counts.activeReservations + '</strong><small>Registros encontrados</small></article>',
+    '<article class="stat-card"><div class="stat-top"><span>Reservas no dia</span><span>▦</span></div><strong>' + counts.activeReservations + '</strong><small>' + (publicConfig.maxPeoplePerNight ? 'Pelo site: ' + dayCount + ' de ' + publicConfig.maxPeoplePerNight + ' lugares' : 'Registros encontrados') + '</small></article>',
     '<article class="stat-card"><div class="stat-top"><span>Pessoas reservadas</span><span>♙</span></div><strong>' + counts.booked + '</strong><small>Soma das reservas do dia</small></article>',
     '<article class="stat-card"><div class="stat-top"><span>Clientes sem reserva</span><span>+</span></div><strong>' + walkIns + '</strong><small>Estimativa informada</small></article>',
     '<article class="stat-card"><div class="stat-top"><span>Público usado no cálculo</span><span>◎</span></div><strong>' + expected + '</strong><small>Reservas + clientes sem reserva estimados</small></article>'
@@ -392,7 +400,7 @@ function renderReservationData() {
     '</small></div><span class="reservation-provisional">Parâmetros iniciais</span></div><div class="reservation-staff-grid">' +
     staffingMarkup(expected) + '</div><div id="staffingEmployeePicker" class="staffing-employee-picker" hidden></div><p class="muted reservation-note">A previsão considera 100% das pessoas reservadas. Clientes sem reserva devem ser estimados manualmente. O ERP ainda não aplica uma taxa histórica de comparecimento.</p><div class="reservation-scale-action"><button class="btn btn-dark" id="scheduleTeamForDate" type="button">Escalar equipe para este dia</button><small>Abre a agenda de freelancers com a data já preenchida.</small></div>';
   if (!currentReservations.length) {
-    list.innerHTML = '<p class="muted">Nenhuma reserva importada para esta data. Conecte a agenda e clique em “Importar / atualizar reservas”.</p>';
+    list.innerHTML = '<p class="muted">Nenhuma reserva para esta data. As do site aparecem aqui sozinhas; as da agenda, em “Importar / atualizar reservas”.</p>';
     return;
   }
   const missingNotice = counts.missingCount ? "<div class=\"reservation-missing-note\">" + counts.missingCount + " reserva(s) sem quantidade de pessoas. Informe a quantidade abaixo para que entrem no dimensionamento.</div>" : "";
@@ -411,6 +419,7 @@ function renderReservationData() {
         '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-save-reservation="' + escapeHtml(item.id) + '">Salvar</button></div></div>'
       : "";
     // Uma linha por grupo quando a descrição traz "Nome - N pessoas".
+    if (item.source === "site") return siteReservationRow(item, cancelled, badge);
     const guests = parseReservationGuests(item.description);
     const details = guests.length
       ? '<ul class="reservation-guests">' + guests.map(guest =>
@@ -421,6 +430,127 @@ function renderReservationData() {
       '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b></div>' + badge + '</div>' + details + missingControl + '</article>';
   }).join("");
 }
+// Reserva feita pela página pública (reservar.html): horário, WhatsApp e observação.
+function siteReservationRow(item, cancelled, badge) {
+  const phone = formatPhoneBR(item.phone);
+  return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
+    '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b><small>🌐 Site · ' + escapeHtml(item.time || "") + (phone ? ' · <a href="' + escapeHtml(whatsappLink(item.phone)) + '" target="_blank" rel="noopener">' + escapeHtml(phone) + '</a>' : '') + '</small>' +
+    (item.note ? '<small>' + escapeHtml(item.note) + '</small>' : '') + '</div>' + badge + '</div>' +
+    (cancelled ? '' : '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-cancel-site-reservation="' + escapeHtml(item.id) + '">Cancelar reserva</button></div>') +
+    '</article>';
+}
+// Cancela e devolve os lugares para a página pública.
+async function cancelSiteReservation(id) {
+  const item = currentReservations.find(r => r.id === id);
+  if (!item || !confirm("Cancelar a reserva de " + (item.name || "cliente") + " (" + item.people + " pessoas)? Os lugares voltam a ficar livres no site.")) return;
+  await runTransaction(db, async tx => {
+    const ref = doc(db, "reservations", id);
+    const countRef = doc(db, "reservation_counts", item.date);
+    const [snap, countSnap] = await Promise.all([tx.get(ref), tx.get(countRef)]);
+    if (!snap.exists() || snap.data().status === "cancelled") return;
+    const current = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
+    tx.update(ref, { status: "cancelled", updatedAt: serverTimestamp() });
+    tx.set(countRef, { date: item.date, people: Math.max(0, current - (Number(snap.data().people) || 0)), lastReservationId: id });
+  });
+  await loadSavedData();
+  setStatus("Reserva cancelada. Os lugares voltaram para o site.", false);
+}
+
+async function loadPublicConfig() {
+  const snap = await getDoc(doc(db, "reservation_public", "config"));
+  publicConfig = normalizeConfig(snap.exists() ? snap.data() : null);
+  if (!snap.exists()) publicConfig.faq = DEFAULT_FAQ.map(({ q, a }) => ({ q, a }));
+  return publicConfig;
+}
+function faqHint(question) {
+  const found = DEFAULT_FAQ.find(item => item.q === question);
+  return found ? found.hint : "Resposta para o cliente";
+}
+function publicFaqRow(item, index) {
+  return '<div class="rv-admin-faq" data-faq-row="' + index + '"><input data-faq-q maxlength="120" value="' + escapeHtml(item.q) + '" placeholder="Pergunta">' +
+    '<textarea data-faq-a maxlength="600" rows="2" placeholder="' + escapeHtml(faqHint(item.q)) + '">' + escapeHtml(item.a) + '</textarea>' +
+    '<button type="button" class="text-button" data-faq-remove>Remover</button></div>';
+}
+function renderPublicPanel() {
+  const host = document.getElementById("publicReservationPanel");
+  if (!host) return;
+  const c = publicConfig;
+  const pending = c.faq.filter(item => !item.a).length;
+  host.innerHTML = '<summary><span>🌐 Página de reservas dos clientes</span><b class="rv-admin-state ' + (c.open && c.maxPeoplePerNight ? 'on' : 'off') + '">' + (c.open && c.maxPeoplePerNight ? 'Aberta' : 'Fechada') + '</b></summary>' +
+    '<div class="rv-admin-body">' +
+    '<div class="rv-admin-link"><a href="' + PUBLIC_RESERVATION_URL + '" target="_blank" rel="noopener">' + PUBLIC_RESERVATION_URL.replace("https://", "") + '</a><button type="button" class="btn btn-outline btn-small" data-copy-text="' + escapeHtml(PUBLIC_RESERVATION_URL) + '">Copiar link</button></div>' +
+    (pending ? '<p class="rv-admin-warn">' + pending + ' dúvida(s) sem resposta. Sem resposta, a pergunta não aparece para o cliente.</p>' : '') +
+    '<label class="rv-admin-toggle"><input type="checkbox" id="rvAdminOpen"' + (c.open ? ' checked' : '') + '> Receber reservas pelo site</label>' +
+    '<div class="rv-admin-grid"><label>Lotação por noite (pessoas)<input id="rvAdminCap" type="number" min="0" max="1000" value="' + (c.maxPeoplePerNight || "") + '" placeholder="Ex.: 60"></label>' +
+    '<label>Máximo por reserva<input id="rvAdminMaxRes" type="number" min="1" max="100" value="' + c.maxPeoplePerReservation + '"></label>' +
+    '<label>Reservas até quantos dias à frente<input id="rvAdminDays" type="number" min="1" max="180" value="' + c.daysAhead + '"></label>' +
+    '<label class="wide">Horários que o cliente pode escolher<input id="rvAdminTimes" value="' + escapeHtml(c.times.join(", ")) + '" placeholder="18:00, 18:30, 19:00"></label></div>' +
+    '<div class="rv-admin-days"><span>Dias fechados (sem reserva)</span><div>' + WEEKDAYS.map((label, day) =>
+      '<label><input type="checkbox" data-closed-day="' + day + '"' + (c.closedWeekdays.includes(day) ? ' checked' : '') + '> ' + label + '</label>').join("") + '</div></div>' +
+    '<div class="rv-admin-faqs"><span>Dúvidas frequentes (aparecem recolhidas na página)</span><div id="rvAdminFaqList">' + c.faq.map(publicFaqRow).join("") + '</div>' +
+    '<button type="button" class="text-button" id="rvAdminAddFaq">+ Adicionar pergunta</button></div>' +
+    '<div class="rv-admin-actions"><button type="button" class="btn btn-dark" id="rvAdminSave">Salvar página</button><span id="rvAdminStatus" class="muted" role="status"></span></div>' +
+    '<details class="rv-admin-whats"><summary>Texto para a resposta automática do WhatsApp</summary><pre>' + escapeHtml(autoReplyText()) + '</pre>' +
+    '<button type="button" class="btn btn-outline btn-small" data-copy-text="' + escapeHtml(autoReplyText()) + '">Copiar texto</button></details>' +
+    '</div>';
+}
+async function savePublicConfig() {
+  const status = document.getElementById("rvAdminStatus");
+  const cap = Number(document.getElementById("rvAdminCap").value || 0);
+  const maxRes = Number(document.getElementById("rvAdminMaxRes").value);
+  const days = Number(document.getElementById("rvAdminDays").value);
+  const times = parseTimesText(document.getElementById("rvAdminTimes").value);
+  const open = document.getElementById("rvAdminOpen").checked;
+  const closed = [...document.querySelectorAll("[data-closed-day]:checked")].map(input => Number(input.dataset.closedDay));
+  const faq = [...document.querySelectorAll("[data-faq-row]")].map(row => ({
+    q: row.querySelector("[data-faq-q]").value.trim().slice(0, 120),
+    a: row.querySelector("[data-faq-a]").value.trim().slice(0, 600)
+  })).filter(item => item.q);
+  const problem = !Number.isInteger(cap) || cap < 0 || cap > 1000 ? "Lotação deve ser de 0 a 1.000 pessoas."
+    : !Number.isInteger(maxRes) || maxRes < 1 || maxRes > 100 ? "Máximo por reserva deve ser de 1 a 100."
+    : !Number.isInteger(days) || days < 1 || days > 180 ? "Dias à frente deve ser de 1 a 180."
+    : open && !cap ? "Informe a lotação por noite para abrir a página."
+    : open && !times.length ? "Informe ao menos um horário (ex.: 19:00)."
+    : "";
+  if (problem) { status.textContent = problem; status.className = "form-error"; return; }
+  await setDoc(doc(db, "reservation_public", "config"), {
+    open, maxPeoplePerNight: cap, maxPeoplePerReservation: maxRes, daysAhead: days, times, closedWeekdays: closed, faq,
+    updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid
+  });
+  await loadPublicConfig();
+  renderPublicPanel();
+  document.getElementById("publicReservationPanel").open = true;
+  const after = document.getElementById("rvAdminStatus");
+  after.textContent = "Salvo. A página já mostra as mudanças.";
+  after.className = "muted is-success";
+  renderReservationData();
+}
+function bindPublicPanel() {
+  const host = document.getElementById("publicReservationPanel");
+  host.addEventListener("click", async event => {
+    const copy = event.target.closest("[data-copy-text]");
+    if (copy) {
+      const text = copy.dataset.copyText;
+      try { await navigator.clipboard.writeText(text); const old = copy.textContent; copy.textContent = "Copiado!"; setTimeout(() => { copy.textContent = old; }, 2000); }
+      catch (error) { prompt("Copie:", text); }
+      return;
+    }
+    if (event.target.closest("[data-faq-remove]")) { event.target.closest("[data-faq-row]").remove(); return; }
+    if (event.target.id === "rvAdminAddFaq") {
+      const list = document.getElementById("rvAdminFaqList");
+      list.insertAdjacentHTML("beforeend", publicFaqRow({ q: "", a: "" }, list.children.length + 1));
+      list.lastElementChild.querySelector("[data-faq-q]").focus();
+      return;
+    }
+    if (event.target.id === "rvAdminSave") {
+      event.target.disabled = true;
+      try { await savePublicConfig(); }
+      catch (error) { console.error(error); const s = document.getElementById("rvAdminStatus"); s.textContent = "Não foi possível salvar: " + error.message; s.className = "form-error"; }
+      finally { const b = document.getElementById("rvAdminSave"); if (b) b.disabled = false; }
+    }
+  });
+}
+
 async function saveReservationCount(id) {
   const input = document.querySelector('[data-people-input="' + CSS.escape(id) + '"]');
   const value = input ? Number(input.value) : NaN;
@@ -449,6 +579,7 @@ async function saveWalkIns() {
 }
 export async function renderReservationsPage(container) {
   container.innerHTML = '<div class="welcome-row"><div><div class="eyebrow">PLANEJAMENTO OPERACIONAL</div><h1>Reservas</h1><p class="muted">Consulte as reservas do Google Calendar e estime a equipe necessária.</p></div><span class="demo-tag">ACESSO ADMINISTRATIVO</span></div>' +
+    '<details class="panel rv-admin" id="publicReservationPanel"><summary>🌐 Página de reservas dos clientes</summary></details>' +
     '<div class="panel reservation-connect-panel"><div><div class="eyebrow">GOOGLE CALENDAR · SOMENTE LEITURA</div><h2>Agenda de reservas</h2><p class="muted">O ERP consulta a agenda adegacitta@gmail.com. Nenhum evento será criado, editado ou excluído.</p></div><div class="reservation-connect-actions"><label>Data de operação<input id="reservationDate" type="date"></label><button class="btn btn-outline" id="connectReservations" type="button">Conectar agenda</button><button class="btn btn-dark" id="syncReservations" type="button">Importar / atualizar reservas</button></div><p class="calendar-sync-status" id="reservationSyncStatus" role="status">Conecte sua agenda para importar as reservas. O acesso será somente de leitura.</p></div>' +
     '<div class="reservation-view-switch"><button type="button" class="btn btn-outline active" id="showDailyReservations">Visão diária</button><button type="button" class="btn btn-outline" id="showMonthlyReservations">Visão mensal</button></div>' +
     '<section id="reservationDailyView">' +
@@ -496,6 +627,12 @@ export async function renderReservationsPage(container) {
     if (reservationToken) await importReservations();
   });
   document.getElementById("reservationStaffing").addEventListener("click", async event => {
+    // O botão é recriado a cada atualização da lista, por isso o clique é tratado aqui (delegação).
+    if (event.target.closest("#scheduleTeamForDate")) {
+      if (typeof window.rhCittaOpenScaleForDate === "function") window.rhCittaOpenScaleForDate(currentDate);
+      else setStatus("Não foi possível abrir a escala. Atualize a página e tente novamente.", true);
+      return;
+    }
     const card = event.target.closest("[data-staff-role]");
     if (!card) return;
     const picker = document.getElementById("staffingEmployeePicker");
@@ -519,23 +656,24 @@ export async function renderReservationsPage(container) {
       picker.innerHTML = '<p class="form-error">Não foi possível carregar os freelancers: ' + escapeHtml(error.message) + '</p>';
     }
   });
-  document.getElementById("scheduleTeamForDate").addEventListener("click", () => {
-    if (typeof window.rhCittaOpenScaleForDate === "function") window.rhCittaOpenScaleForDate(currentDate);
-    else setStatus("Não foi possível abrir a escala. Atualize a página e tente novamente.", true);
-  });
   document.getElementById("saveWalkIns").addEventListener("click", async () => {
     try { await saveWalkIns(); }
     catch (error) { console.error(error); setStatus("Não foi possível salvar a estimativa: " + error.message, true); }
   });
   document.getElementById("reservationList").addEventListener("click", async event => {
     const save = event.target.closest("[data-save-reservation]");
+    const cancel = event.target.closest("[data-cancel-site-reservation]");
     try {
       if (save) await saveReservationCount(save.dataset.saveReservation);
+      if (cancel) await cancelSiteReservation(cancel.dataset.cancelSiteReservation);
     } catch (error) {
       console.error(error);
       setStatus("Não foi possível atualizar a reserva: " + error.message, true);
     }
   });
+  bindPublicPanel();
+  try { await loadPublicConfig(); renderPublicPanel(); }
+  catch (error) { console.error(error); setStatus("Não foi possível carregar a página de reservas: " + error.message, true); }
   try { await loadSavedData(); }
   catch (error) { console.error(error); setStatus("Não foi possível carregar os dados salvos: " + error.message, true); }
 }

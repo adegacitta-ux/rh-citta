@@ -1,0 +1,81 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  normalizeConfig, parseTimesText, weekdayOf, addDays, dateProblem, validateReservation, remainingSeats,
+  publicFaq, formatPhoneBR, whatsappLink, autoReplyText, formatDateBR, DEFAULT_CONFIG, PUBLIC_RESERVATION_URL
+} from "./reservas-publico.mjs";
+
+const cfg = normalizeConfig({ open: true, maxPeoplePerNight: 20, maxPeoplePerReservation: 8, times: ["20:00", "19:00", "xx"], closedWeekdays: [1], daysAhead: 30,
+  faq: [{ q: "Horário?", a: "18h à 0h" }, { q: "Ganha algo?", a: "" }] });
+const TODAY = "2026-12-13"; // domingo
+const form = (extra = {}) => ({ name: " Maria  Silva ", phone: "(19) 98888-7777", date: "2026-12-19", time: "20:00", people: 4, note: "", privacy: true, ...extra });
+
+test("config: padrões começam fechados e com as 3 dúvidas do Ronan", () => {
+  const c = normalizeConfig(null);
+  assert.equal(c.open, false);
+  assert.equal(c.maxPeoplePerNight, 0);
+  assert.equal(c.faq.length, 3);
+  assert.ok(c.faq.every(item => item.a === ""));
+  assert.deepEqual(c.times, DEFAULT_CONFIG.times);
+});
+
+test("config: limpa horários inválidos e ordena", () => {
+  assert.deepEqual(cfg.times, ["19:00", "20:00"]);
+  assert.equal(normalizeConfig({ maxPeoplePerNight: -5 }).maxPeoplePerNight, 0);
+  assert.equal(normalizeConfig({ maxPeoplePerNight: 2.5 }).maxPeoplePerNight, 0);
+});
+
+test("parseTimesText aceita 19h, 19h30, 19:00 e separadores variados", () => {
+  assert.deepEqual(parseTimesText("19h, 19h30; 20:00 21 25:00 abc"), ["19:00", "19:30", "20:00", "21:00"]);
+});
+
+test("datas: dia da semana (domingo = 0) e soma de dias", () => {
+  assert.equal(weekdayOf("2026-12-13"), 0);
+  assert.equal(weekdayOf("2026-12-14"), 1);
+  assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+});
+
+test("dateProblem: passado, longe demais e dia fechado", () => {
+  assert.equal(dateProblem(cfg, "2026-12-19", TODAY), "");
+  assert.equal(dateProblem(cfg, TODAY, TODAY), "");
+  assert.match(dateProblem(cfg, "2026-12-12", TODAY), /a partir de hoje/);
+  assert.match(dateProblem(cfg, "2027-02-01", TODAY), /30 dias/);
+  assert.match(dateProblem(cfg, "2026-12-14", TODAY), /Não abrimos/);
+});
+
+test("validateReservation: aceita e limpa os dados", () => {
+  const r = validateReservation(form(), cfg, TODAY, 0);
+  assert.equal(r.ok, true, r.errors.join());
+  assert.equal(r.data.name, "Maria Silva");
+  assert.equal(r.data.phone, "19988887777");
+});
+
+test("validateReservation: lotação e limites", () => {
+  assert.match(validateReservation(form(), cfg, TODAY, 18).errors[0], /mais 2 pessoas/);
+  assert.match(validateReservation(form(), cfg, TODAY, 20).errors[0], /lotada/);
+  assert.match(validateReservation(form({ people: 9 }), cfg, TODAY, 0).errors[0], /mais de 8/);
+  assert.match(validateReservation(form({ phone: "1234" }), cfg, TODAY, 0).errors[0], /DDD/);
+  assert.match(validateReservation(form({ time: "23:00" }), cfg, TODAY, 0).errors[0], /horário/);
+  assert.match(validateReservation(form({ privacy: false }), cfg, TODAY, 0).errors[0], /Autorize/);
+  assert.match(validateReservation(form(), { ...cfg, open: false }, TODAY, 0).errors[0], /fechadas/);
+  assert.equal(remainingSeats(cfg, 25), 0);
+});
+
+test("publicFaq esconde pergunta sem resposta", () => {
+  assert.deepEqual(publicFaq(cfg).map(item => item.q), ["Horário?"]);
+});
+
+test("telefone e WhatsApp", () => {
+  assert.equal(formatPhoneBR("19988887777"), "(19) 98888-7777");
+  assert.equal(formatPhoneBR("1933334444"), "(19) 3333-4444");
+  assert.equal(whatsappLink("19988887777"), "https://wa.me/5519988887777");
+  assert.equal(whatsappLink("5519988887777"), "https://wa.me/5519988887777");
+});
+
+test("texto da resposta automática traz reserva, delivery e endereço", () => {
+  const text = autoReplyText();
+  assert.ok(text.includes(PUBLIC_RESERVATION_URL));
+  assert.ok(text.includes("saipos.com"));
+  assert.ok(text.includes("maps.app.goo.gl/cRDLGqDh521WbKmFA"));
+  assert.equal(formatDateBR("2026-12-19"), "Sáb, 19/12/2026");
+});
