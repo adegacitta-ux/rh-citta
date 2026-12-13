@@ -10,6 +10,7 @@ import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts } from "./pa
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp } from "./checklist.js?v=20261213-niveis1";
+import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
 
 // Google Calendar — agenda exclusiva do RH Città
@@ -65,8 +66,66 @@ function renderLogin(message="Entre com sua conta Google para continuar."){
       ${iosAppRedirectLogin||!iosInstalledApp()?`<button class="btn btn-dark auth-submit" type="button" id="googleBtn">Continuar com Google</button>`:`<button class="text-button" type="button" id="googleBtn">Tentar entrar aqui mesmo</button>`}
       ${iosAppRedirectLogin?`<p class="auth-foot auth-ios-alt">Não deu certo? <a href="${escapeHtml(safariAppLink())}">Abrir no Safari</a></p>`:""}
       <p class="auth-foot">Primeiro acesso? Faça login com sua conta Google e complete seu cadastro. A liberação depende da aprovação administrativa.</p>
-    </section></main>`;
+      <p class="auth-foot auth-privacy-link"><a href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener">Política de privacidade</a></p>
+    </section></main>${cookieNoticeHtml()}`;
   document.getElementById("googleBtn").addEventListener("click",googleSignIn);
+  bindCookieNotice();
+}
+// Aviso de cookies na tela de login: o app só usa armazenamento necessário (login e preferências).
+function cookieNoticeSeen(){try{return localStorage.getItem(COOKIE_NOTICE_KEY)==="1";}catch(e){return false;}}
+function markCookieNoticeSeen(){try{localStorage.setItem(COOKIE_NOTICE_KEY,"1");}catch(e){}}
+function cookieNoticeHtml(){
+  if(cookieNoticeSeen())return "";
+  return `<div class="cookie-bar" id="cookieBar" role="region" aria-label="Aviso de cookies"><p>🍪 Usamos só o armazenamento necessário para o login e para lembrar suas escolhas. Nada de cookies de propaganda ou rastreamento. <a href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener">Saiba mais</a></p><button class="btn btn-dark" type="button" id="cookieOk">Entendi</button></div>`;
+}
+function bindCookieNotice(){
+  document.getElementById("cookieOk")?.addEventListener("click",()=>{markCookieNoticeSeen();document.getElementById("cookieBar")?.remove();});
+}
+// Aceite da política de privacidade (LGPD): uma vez por conta e por versão do texto.
+// Se as regras novas ainda não foram publicadas (permission-denied), o app segue funcionando sem pedir.
+async function privacyAccepted(user){
+  const cacheKey=consentCacheKey(user.uid);
+  try{if(localStorage.getItem(cacheKey))return true;}catch(e){}
+  try{
+    const snap=await getDoc(doc(db,"privacy_consents",consentDocId(user.uid)));
+    if(snap.exists()){try{localStorage.setItem(cacheKey,"1");}catch(e){}return true;}
+    return false;
+  }catch(error){
+    if(error&&error.code==="permission-denied"){console.warn("RH Città - aceite de privacidade indisponível (publique as regras do Firestore).");return true;}
+    throw error;
+  }
+}
+function renderPrivacyConsent(user){
+  shell.innerHTML=`
+    <main class="auth-screen"><section class="auth-card privacy-card">
+      <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
+      <div class="eyebrow">PRIVACIDADE • LGPD</div><h1>Seus dados no Città</h1>
+      <p class="muted">Antes de continuar, veja o que o app guarda e por quê. Só você e o RH do Città veem seus dados.</p>
+      <ul class="privacy-list">${PRIVACY_SUMMARY.map(i=>`<li><span aria-hidden="true">${i.icon}</span><div><b>${escapeHtml(i.title)}</b> ${escapeHtml(i.text)}</div></li>`).join("")}</ul>
+      <details class="privacy-more"><summary>ⓘ Cookies e seus direitos</summary><p>Não usamos cookies de propaganda nem de rastreamento, só o necessário para o login e para lembrar suas escolhas. Você pode pedir acesso, correção ou exclusão dos seus dados a qualquer momento.</p></details>
+      <a class="privacy-policy-link" href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener">Ler a política de privacidade completa ›</a>
+      <label class="privacy-check"><input type="checkbox" id="privacyCheck"><span>Li e estou de acordo com a política de privacidade.</span></label>
+      <p class="form-error" id="privacyError" role="alert"></p>
+      <button class="btn btn-dark auth-submit" id="privacyAccept" type="button" disabled>Aceitar e continuar</button>
+      <button class="text-button" id="logoutBtn" type="button">Sair da conta</button>
+    </section></main>`;
+  const check=document.getElementById("privacyCheck"),button=document.getElementById("privacyAccept"),errorEl=document.getElementById("privacyError");
+  check.addEventListener("change",()=>{button.disabled=!check.checked;});
+  document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
+  button.addEventListener("click",async()=>{
+    if(!check.checked)return;
+    button.disabled=true;button.textContent="Salvando...";errorEl.textContent="";
+    try{
+      await setDoc(doc(db,"privacy_consents",consentDocId(user.uid)),{uid:user.uid,email:user.email||"",version:PRIVACY_VERSION,accepted:true,acceptedAt:serverTimestamp()});
+      try{localStorage.setItem(consentCacheKey(user.uid),"1");}catch(e){}
+      markCookieNoticeSeen();
+      await checkAccess(user);
+    }catch(error){
+      console.error("RH Città - erro ao salvar aceite de privacidade:",error);
+      errorEl.textContent="Não foi possível salvar. Verifique a internet e tente novamente.";
+      button.disabled=false;button.textContent="Aceitar e continuar";
+    }
+  });
 }
 // iPhone/iPad com o app aberto pelo ícone da tela inicial (modo "standalone"): a janela do login
 // do Google (signInWithPopup) abre preta e não volta. Ali o login é feito pelo Safari.
@@ -231,6 +290,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
             <div class="status-panel approved"><span class="status-dot"></span><div><b>Cadastro aprovado</b><small>Você já faz parte da equipe cadastrada do Città.</small></div></div>
             <p class="muted">Bem-vindo(a), ${escapeHtml(name)}. Seu cadastro está ativo. Consulte suas escalas, registre seu ponto e acompanhe as informações liberadas pelo RH neste painel.</p>
             ${user.email?`<p class="muted">Conta: ${escapeHtml(user.email)}</p>`:""}
+            <a class="emp-privacy-link" href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener">Política de privacidade</a>
           </div>
         </details>
         <button class="emp-logout" id="logoutBtn" type="button" aria-label="Sair da conta">Sair</button>
@@ -986,6 +1046,7 @@ async function checkAccess(user){
     const adminSnap=await getDoc(doc(db,"admins",user.uid));
     if(adminSnap.exists()&&adminSnap.data().active===true){currentAdmin=true;renderAdmin();return;}
     currentAdmin=false;
+    if(!(await privacyAccepted(user))){renderPrivacyConsent(user);return;}
     const employee=await resolveEmployee(user);
     if(employee&&employee.profile.status==='inactive'){renderInactiveEmployee(user,employee.profile);return;}
     if(employee&&employee.profile.status==='active'){
@@ -1040,7 +1101,7 @@ function renderAdmin(){
 function birthdayLabel(x){if(/^\d{2}\/\d{2}$/.test(x?.birthday||""))return x.birthday;const m=/^\d{4}-(\d{2})-(\d{2})/.exec(x?.birthDate||"");return m?m[2]+"/"+m[1]:"";}
 // Backup sob demanda (só RH): baixa um .json com todas as coleções. Custa uma leitura por
 // documento, então é para usar de vez em quando (ex.: uma vez por mês), não todo dia.
-const BACKUP_COLLECTIONS=["checklist_templates","checklist_items","gamificationEvents","gamificationProfiles","gamificationLevelUps","missing_items","employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","pay_adjustments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","goal_bonus_rules","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","reservations","reservation_day_settings","payroll_entries","payroll_closures","gamificationTips","team_message"];
+const BACKUP_COLLECTIONS=["checklist_templates","checklist_items","gamificationEvents","gamificationProfiles","gamificationLevelUps","missing_items","employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","pay_adjustments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","goal_bonus_rules","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","privacy_consents","reservations","reservation_day_settings","payroll_entries","payroll_closures","gamificationTips","team_message"];
 function backupValue(value){if(value===null||value===undefined)return value;if(typeof value.toDate==="function")return value.toDate().toISOString();if(Array.isArray(value))return value.map(backupValue);if(typeof value==="object"){const out={};Object.entries(value).forEach(([k,v])=>out[k]=backupValue(v));return out;}return value;}
 async function buildBackup(){
  const data={exportedAt:new Date().toISOString(),exportedBy:auth.currentUser?.email||auth.currentUser?.uid||"",collections:{}},failed=[];let total=0;
@@ -3655,12 +3716,16 @@ async function loadEmployees(){
  try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){employeeCache.clear();target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||((a.fullName||"").localeCompare(b.fullName||"","pt-BR")));
   employeeCache=new Map(rows.map(p=>[p.id,p]));
+  // Aceite da política de privacidade (LGPD) da versão atual. Falha aqui não impede a lista.
+  let consents=null;
+  try{const cs=await getDocs(query(collection(db,"privacy_consents"),where("version","==",PRIVACY_VERSION)));consents=consentsByUid(cs.docs.map(d=>d.data()));}catch(error){console.warn("RH Città - não foi possível ler os aceites de privacidade:",error);}
+  const consentLabel=p=>{if(!consents||p.status==="rejected")return "";const c=employeeConsent(p,consents);return c?" • <span class='lgpd-ok'>LGPD ✓"+(c.at?" "+escapeHtml(c.at.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})):"")+"</span>":(p.status==="active"?" • <span class='lgpd-pending'>LGPD pendente</span>":"");};
   const rateInput=document.getElementById("manualEmployeeRate");if(rateInput&&!rateInput.value){const sug=suggestedHourlyRate();if(sug)rateInput.value=String(sug).replace(".",",");}
   moveInternalEmployeeFields(snap.docs).catch(error=>console.warn("RH Città - não foi possível mover dados internos:",error));
   const filterValue=document.getElementById("employeeStatusFilter")?.value||"all";
   const visibleRows=filterValue==="all"?rows:rows.filter(p=>p.status===filterValue);
   if(!visibleRows.length){target.innerHTML="<p class='muted'>Nenhum cadastro nesta categoria.</p>";return;}
-  target.innerHTML=visibleRows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="inactive"?"Inativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+(normalizeRoles(p.roles).length?" • "+normalizeRoles(p.roles).map(roleLabel).map(escapeHtml).join(", "):"")+(p.status==="active"&&!(Number(p.hourlyRate)>0)?" • <b class='pay-warn'>Sem valor da hora</b>":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="inactive"?"is-inactive":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button>"+(p.status==="active"?"<button class='btn btn-outline deactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Inativar</button>":p.status==="inactive"?"<button class='btn btn-outline reactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Reativar</button>":"")+(p.status==="pending"&&!p.linkedUid?"<button class='text-button employee-delete-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Excluir cadastro</button>":"")+"</div></article>";}).join("");
+  target.innerHTML=visibleRows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="inactive"?"Inativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+consentLabel(p)+(normalizeRoles(p.roles).length?" • "+normalizeRoles(p.roles).map(roleLabel).map(escapeHtml).join(", "):"")+(p.status==="active"&&!(Number(p.hourlyRate)>0)?" • <b class='pay-warn'>Sem valor da hora</b>":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="inactive"?"is-inactive":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button>"+(p.status==="active"?"<button class='btn btn-outline deactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Inativar</button>":p.status==="inactive"?"<button class='btn btn-outline reactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Reativar</button>":"")+(p.status==="pending"&&!p.linkedUid?"<button class='text-button employee-delete-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Excluir cadastro</button>":"")+"</div></article>";}).join("");
   target.querySelectorAll(".edit-employee-btn").forEach(btn=>btn.addEventListener("click",()=>openEmployeeEditor(btn.dataset.employeeId)));
   target.querySelectorAll(".approve-btn").forEach(btn=>btn.addEventListener("click",()=>approveEmployee(btn.dataset.uid,btn)));
   target.querySelectorAll(".employee-delete-btn").forEach(btn=>btn.addEventListener("click",()=>deletePendingEmployee(btn.dataset.employeeId)));

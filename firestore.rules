@@ -794,6 +794,27 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Aceite da política de privacidade (LGPD): um registro por conta e versão
+    // ({uid}_{AAAA-MM-DD}). Quem entrou só cria o próprio aceite; ninguém edita nem apaga
+    // (prova de quem aceitou, quando e qual versão). O RH consulta todos.
+    match /privacy_consents/{consentId} {
+      allow get: if isAdmin()
+        || (signedIn() && consentId.matches('^' + request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+      allow list: if isAdmin();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll(['uid', 'email', 'version', 'accepted', 'acceptedAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'version', 'accepted', 'acceptedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.version is string
+        && request.resource.data.version.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && consentId == request.auth.uid + '_' + request.resource.data.version
+        && request.resource.data.accepted == true
+        && request.resource.data.acceptedAt == request.time
+        && request.resource.data.email is string
+        && request.resource.data.email == request.auth.token.get('email', '');
+      allow update, delete: if false;
+    }
+
     match /{collectionId}/{document=**} {
       // Keep the catch-all from overriding the immutable closure rule above.
       // `document` is a path, not a string, so the collection name is compared directly.
@@ -807,7 +828,8 @@ service cloud.firestore {
         && collectionId != 'gamificationProfiles'
         && collectionId != 'gamificationLevelUps'
         && collectionId != 'missing_items'
-        && collectionId != 'pay_adjustments';
+        && collectionId != 'pay_adjustments'
+        && collectionId != 'privacy_consents';
     }
   }
 }
