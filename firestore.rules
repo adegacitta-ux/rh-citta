@@ -815,6 +815,94 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ---------- Página pública de reservas (reservar.html, sem login) ----------
+    // Configuração (lotação, horários, dúvidas): qualquer pessoa lê; só o RH grava.
+    match /reservation_public/{docId} {
+      allow get: if docId == 'config';
+      allow list: if false;
+      allow write: if isAdmin();
+    }
+
+    function reservationConfig() {
+      return get(/databases/$(database)/documents/reservation_public/config).data;
+    }
+
+    // Dia (AAAA-MM-DD) como timestamp à meia-noite UTC.
+    function dayStart(date) {
+      return timestamp.date(int(date[0:4]), int(date[5:7]), int(date[8:10]));
+    }
+
+    // Hoje em São Paulo (UTC-3, sem horário de verão) como meia-noite UTC do dia local.
+    function spToday() {
+      return (request.time - duration.value(3, 'h')).date();
+    }
+
+    // Data aceita: ainda não acabou em São Paulo (UTC-3), dentro da antecedência e não é dia fechado.
+    function reservationDateOk(date, cfg) {
+      return date is string
+        && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && dayStart(date) >= spToday()
+        && dayStart(date) <= spToday() + duration.value(cfg.daysAhead, 'd')
+        && !((dayStart(date).dayOfWeek() % 7) in cfg.closedWeekdays);
+    }
+
+    // Ocupação por noite: só números, nenhum dado de cliente. O público só soma junto com uma reserva nova.
+    match /reservation_counts/{date} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if request.resource.data.keys().hasOnly(['date', 'people', 'lastReservationId'])
+        && request.resource.data.date == date
+        && request.resource.data.lastReservationId is string
+        && !exists(/databases/$(database)/documents/reservations/$(request.resource.data.lastReservationId))
+        && existsAfter(/databases/$(database)/documents/reservations/$(request.resource.data.lastReservationId))
+        && getAfter(/databases/$(database)/documents/reservations/$(request.resource.data.lastReservationId)).data.date == date
+        && request.resource.data.people == getAfter(/databases/$(database)/documents/reservations/$(request.resource.data.lastReservationId)).data.people;
+      allow update: if request.resource.data.keys().hasOnly(['date', 'people', 'lastReservationId'])
+        && request.resource.data.date == date
+        && request.resource.data.lastReservationId is string
+        && request.resource.data.lastReservationId != resource.data.get('lastReservationId', '')
+        && !exists(/databases/$(database)/documents/reservations/$(request.resource.data.lastReservationId))
+        && existsAfter(/databases/$(database)/documents/reservations/$(request.resource.data.lastReservationId))
+        && getAfter(/databases/$(database)/documents/reservations/$(request.resource.data.lastReservationId)).data.date == date
+        && request.resource.data.people == resource.data.people
+          + getAfter(/databases/$(database)/documents/reservations/$(request.resource.data.lastReservationId)).data.people;
+      allow delete: if isAdmin();
+    }
+
+    // Reservas: leitura e edição só do RH (regra geral no fim). O público só cria reserva do site,
+    // na mesma gravação que soma a ocupação do dia, e só se couber na lotação da noite.
+    match /reservations/{reservationId} {
+      allow create: if request.resource.data.keys().hasAll([
+          'source', 'date', 'time', 'name', 'phone', 'people', 'note', 'status',
+          'privacyAccepted', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'source', 'date', 'time', 'name', 'phone', 'people', 'note', 'status',
+          'privacyAccepted', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.source == 'site'
+        && request.resource.data.status == 'pending'
+        && request.resource.data.privacyAccepted == true
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.phone is string
+        && request.resource.data.phone.matches('^[0-9]{10,13}$')
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 140
+        && request.resource.data.people is int
+        && request.resource.data.people >= 1
+        && reservationConfig().open == true
+        && request.resource.data.people <= reservationConfig().maxPeoplePerReservation
+        && request.resource.data.time is string
+        && request.resource.data.time in reservationConfig().times
+        && reservationDateOk(request.resource.data.date, reservationConfig())
+        && getAfter(/databases/$(database)/documents/reservation_counts/$(request.resource.data.date)).data.lastReservationId == reservationId
+        && getAfter(/databases/$(database)/documents/reservation_counts/$(request.resource.data.date)).data.people <= reservationConfig().maxPeoplePerNight;
+    }
+
     match /{collectionId}/{document=**} {
       // Keep the catch-all from overriding the immutable closure rule above.
       // `document` is a path, not a string, so the collection name is compared directly.

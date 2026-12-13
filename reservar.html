@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#713C36">
+  <meta name="description" content="Reserve sua mesa no Città Boteco de Vinhos e veja as dúvidas mais comuns.">
+  <title>Reservas | Città Boteco de Vinhos</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=20261208">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{--paper:#f7f6f2;--wine:#713c36;--wine-dark:#5a2f2a;--gold:#b2945c;--ink:#24241f;--muted:#77776f;--line:#e8e6df}
+    *{box-sizing:border-box}
+    [hidden]{display:none!important}
+    body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 "DM Sans",Arial,sans-serif}
+    .rv-wrap{max-width:520px;margin:0 auto;padding:20px 16px 40px}
+    .rv-brand{display:flex;align-items:center;gap:12px;margin:4px 0 18px}
+    .rv-mark{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--wine);color:#fff;font:700 22px "Playfair Display",Georgia,serif}
+    .rv-brand strong{display:block;letter-spacing:3px;font-size:15px}
+    .rv-brand small{display:block;font-size:11px;color:var(--muted);letter-spacing:1.2px}
+    h1{font:700 28px/1.15 "Playfair Display",Georgia,serif;margin:0 0 6px;color:var(--wine)}
+    .rv-intro{margin:0 0 18px;color:var(--muted)}
+    .rv-card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px;box-shadow:0 6px 24px #24241f0a}
+    .rv-card h2{font:700 18px "Playfair Display",Georgia,serif;margin:0 0 10px}
+    .rv-faq details{border-top:1px solid var(--line)}
+    .rv-faq details:first-of-type{border-top:0}
+    .rv-faq summary{cursor:pointer;list-style:none;padding:12px 28px 12px 0;font-weight:600;position:relative}
+    .rv-faq summary::-webkit-details-marker{display:none}
+    .rv-faq summary::after{content:"+";position:absolute;right:4px;top:9px;font-size:20px;color:var(--wine)}
+    .rv-faq details[open] summary::after{content:"–"}
+    .rv-faq p{margin:0 0 12px;color:#4d4d46;white-space:pre-line}
+    form{display:grid;gap:12px}
+    label{display:grid;gap:6px;font-size:13px;font-weight:600;color:#55554d}
+    input,select,textarea{width:100%;min-height:46px;border:1px solid #dcd9d0;border-radius:10px;padding:10px 12px;font:16px "DM Sans",Arial,sans-serif;color:var(--ink);background:#fff}
+    textarea{min-height:64px;resize:vertical}
+    input:focus,select:focus,textarea:focus{outline:2px solid #713c3633;border-color:var(--wine)}
+    .rv-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .rv-people{display:flex;align-items:center;gap:8px}
+    .rv-people button{width:46px;height:46px;border-radius:10px;border:1px solid #dcd9d0;background:#fff;font-size:22px;color:var(--wine);cursor:pointer}
+    .rv-people input{text-align:center;font-weight:700}
+    .rv-consent{display:flex;gap:9px;align-items:flex-start;font-weight:400;line-height:1.45}
+    .rv-consent input{width:18px;min-height:18px;margin-top:2px;flex:0 0 auto;accent-color:var(--wine)}
+    .rv-hint{font-size:12px;font-weight:500;color:var(--muted);min-height:1em}
+    .rv-hint.warn{color:#a35a1f}.rv-hint.full{color:#a3332b}
+    .rv-btn{min-height:50px;border:0;border-radius:12px;background:var(--wine);color:#fff;font:700 16px "DM Sans",Arial,sans-serif;cursor:pointer}
+    .rv-btn:disabled{opacity:.6;cursor:default}
+    .rv-msg{padding:12px 14px;border-radius:10px;font-size:14px}
+    .rv-msg.error{background:#fff0ef;color:#963d36}
+    .rv-done{text-align:center}
+    .rv-done .rv-check{display:grid;place-items:center;width:64px;height:64px;margin:4px auto 10px;border-radius:50%;background:#eaf4e6;color:#3f6d3b;font-size:32px}
+    .rv-done dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;text-align:left;margin:14px auto;max-width:300px}
+    .rv-done dt{color:var(--muted)}.rv-done dd{margin:0;font-weight:600}
+    .rv-links{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .rv-links a{display:flex;align-items:center;justify-content:center;gap:6px;min-height:48px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--wine);font-weight:700;text-decoration:none}
+    .rv-closed{color:#4d4d46}
+    .rv-honeypot{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+    .rv-foot{font-size:11px;color:var(--muted);text-align:center;margin-top:18px}
+    .rv-foot a{color:var(--muted)}
+    @media(max-width:360px){.rv-row{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <main class="rv-wrap">
+    <div class="rv-brand"><span class="rv-mark">C</span><span><strong>CITTÀ</strong><small>BOTECO DE VINHOS</small></span></div>
+    <h1>Reserve sua mesa</h1>
+    <p class="rv-intro">Leva menos de um minuto. Antes, veja as dúvidas mais comuns.</p>
+
+    <section class="rv-card rv-faq" id="faqCard" hidden>
+      <h2>Dúvidas frequentes</h2>
+      <div id="faqList"></div>
+    </section>
+
+    <section class="rv-card" id="formCard">
+      <p class="rv-hint" id="loadingNote">Carregando…</p>
+      <form id="reservationForm" hidden novalidate>
+        <label>Seu nome<input id="rvName" maxlength="80" autocomplete="name" required></label>
+        <label>WhatsApp com DDD<input id="rvPhone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="(19) 99999-9999" required></label>
+        <div class="rv-row">
+          <label>Data<input id="rvDate" type="date" required></label>
+          <label>Horário<select id="rvTime" required></select></label>
+        </div>
+        <span class="rv-hint" id="dateHint" aria-live="polite"></span>
+        <label>Quantas pessoas
+          <span class="rv-people"><button type="button" id="peopleMinus" aria-label="Menos uma pessoa">−</button><input id="rvPeople" type="number" inputmode="numeric" min="1" value="2" required><button type="button" id="peoplePlus" aria-label="Mais uma pessoa">+</button></span>
+        </label>
+        <label>Observação (opcional)<textarea id="rvNote" maxlength="140" placeholder="Ex.: aniversário, cadeirinha de bebê"></textarea></label>
+        <label class="rv-consent"><input id="rvPrivacy" type="checkbox" required><span>Autorizo o Città a usar meu nome e WhatsApp só para esta reserva.</span></label>
+        <label class="rv-honeypot" aria-hidden="true">Não preencher<input id="rvWebsite" tabindex="-1" autocomplete="off"></label>
+        <div id="formMessage" aria-live="polite"></div>
+        <button class="rv-btn" id="rvSubmit" type="submit">Reservar</button>
+      </form>
+      <div id="closedNote" class="rv-closed" hidden>
+        <h2>Reservas pelo site fechadas</h2>
+        <p>No momento não estamos recebendo reservas por aqui. Fale com a gente no WhatsApp.</p>
+      </div>
+      <div id="doneNote" class="rv-done" hidden></div>
+    </section>
+
+    <section class="rv-links">
+      <a id="deliveryLink" href="#" target="_blank" rel="noopener">🛵 Delivery</a>
+      <a id="addressLink" href="#" target="_blank" rel="noopener">📍 Como chegar</a>
+    </section>
+    <p class="rv-foot">Seus dados ficam só com a administração do Città. Sem cookies de propaganda. <a href="./privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>
+  </main>
+  <script type="module" src="./reservar.js?v=20261213-reservar1"></script>
+</body>
+</html>

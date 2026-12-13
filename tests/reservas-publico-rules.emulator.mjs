@@ -1,0 +1,113 @@
+// Regras da página pública de reservas (reservation_public, reservation_counts, reservations do site).
+// Roda no emulador (fora do `node --test`):
+//   node tests/reservas-publico-rules.emulator.mjs firestore.rules   (emulador do Firestore na porta 8080)
+import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, writeBatch, runTransaction, serverTimestamp } from "firebase/firestore";
+import { readFileSync } from "node:fs";
+
+const env = await initializeTestEnvironment({
+  projectId: "demo-rh-reservas",
+  firestore: { rules: readFileSync(process.argv[2], "utf8"), host: "127.0.0.1", port: 8080 },
+});
+
+function spDate(offsetDays) {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+function weekday(date) { const [y, m, d] = date.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); }
+const D = spDate(3);           // data válida
+const CLOSED = spDate(4);      // dia da semana fechado
+const YESTERDAY = spDate(-1);
+const FAR = spDate(31);        // um dia além da antecedência (30)
+const LAST = spDate(30);       // último dia aceito
+const config = {
+  open: true, maxPeoplePerNight: 10, maxPeoplePerReservation: 6,
+  times: ["19:00", "20:00"], closedWeekdays: [weekday(CLOSED)], daysAhead: 30,
+  faq: [{ q: "Horário?", a: "18h à 0h" }]
+};
+async function seed(extra = {}) {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, "admins/admin"), { active: true });
+    await setDoc(doc(db, "reservation_public/config"), { ...config, ...extra });
+    await setDoc(doc(db, "reservations/old"), { date: D, name: "Fulano", phone: "19999999999", people: 2, status: "pending" });
+  });
+}
+await seed();
+const admin = env.authenticatedContext("admin").firestore();
+const ana = env.authenticatedContext("ana", { email: "a@x.com", email_verified: true }).firestore();
+const anon = env.unauthenticatedContext().firestore();
+let ok = 0, fail = 0;
+async function check(name, p) { try { await p; ok++; console.log("OK ", name); } catch (e) { fail++; console.log("FALHOU", name, e?.message || e); } }
+
+const body = (extra = {}) => ({
+  source: "site", date: D, time: "20:00", name: "Maria Silva", phone: "19988887777", people: 4, note: "",
+  status: "pending", privacyAccepted: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra
+});
+// Reserva + contador numa gravação só (como a página faz).
+function book(db, extra = {}, countPatch = null) {
+  const data = body(extra);
+  return runTransaction(db, async tx => {
+    const cref = doc(db, "reservation_counts", data.date);
+    const snap = await tx.get(cref);
+    const current = snap.exists() ? snap.data().people : 0;
+    const rref = doc(collection(db, "reservations"));
+    tx.set(rref, data);
+    tx.set(cref, { date: data.date, people: current + data.people, lastReservationId: rref.id, ...(countPatch ? countPatch(rref.id, current) : {}) });
+  });
+}
+
+await check("público lê a configuração", assertSucceeds(getDoc(doc(anon, "reservation_public/config"))));
+await check("público NÃO lista reservation_public", assertFails(getDocs(collection(anon, "reservation_public"))));
+await check("público NÃO grava a configuração", assertFails(setDoc(doc(anon, "reservation_public/config"), { ...config, maxPeoplePerNight: 999 })));
+await check("colaborador NÃO grava a configuração", assertFails(setDoc(doc(ana, "reservation_public/config"), config)));
+await check("RH grava a configuração", assertSucceeds(setDoc(doc(admin, "reservation_public/config"), config)));
+await check("público lê ocupação do dia (inexistente)", assertSucceeds(getDoc(doc(anon, "reservation_counts", D))));
+await check("público NÃO lê reservas", assertFails(getDoc(doc(anon, "reservations/old"))));
+await check("público NÃO lista reservas", assertFails(getDocs(collection(anon, "reservations"))));
+await check("colaborador NÃO lê reservas", assertFails(getDoc(doc(ana, "reservations/old"))));
+await check("público NÃO lista ocupação", assertFails(getDocs(collection(anon, "reservation_counts"))));
+
+await check("público reserva 4 pessoas", assertSucceeds(book(anon)));
+await check("ocupação do dia = 4", (async () => { const s = await getDoc(doc(anon, "reservation_counts", D)); if (s.data().people !== 4) throw new Error("people=" + s.data().people); })());
+await check("público reserva mais 6 (chega a 10 = lotação)", assertSucceeds(book(anon, { people: 6 })));
+await check("NÃO passa da lotação (1 a mais)", assertFails(book(anon, { people: 1 })));
+await seed();
+await check("NÃO reserva sem somar no contador", assertFails(setDoc(doc(collection(anon, "reservations")), body())));
+await check("NÃO soma menos que as pessoas da reserva", assertFails(book(anon, {}, () => ({ people: 1 }))));
+await check("NÃO zera o contador", assertFails(book(anon, {}, () => ({ people: 0 }))));
+await check("NÃO mexe no contador sem reserva nova", assertFails(setDoc(doc(anon, "reservation_counts", D), { date: D, people: 0, lastReservationId: "old" })));
+await check("NÃO apaga contador (público)", assertFails(deleteDoc(doc(anon, "reservation_counts", D))));
+await check("NÃO acima do máximo por reserva", assertFails(book(anon, { people: 7 })));
+await check("NÃO com 0 pessoas", assertFails(book(anon, { people: 0 })));
+await check("NÃO com horário fora da lista", assertFails(book(anon, { time: "23:00" })));
+await check("NÃO em dia fechado", assertFails(book(anon, { date: CLOSED })));
+await check("NÃO em data passada", assertFails(book(anon, { date: YESTERDAY })));
+await check("NÃO além da antecedência", assertFails(book(anon, { date: FAR })));
+await check("NÃO com status já confirmado", assertFails(book(anon, { status: "arrived" })));
+await check("NÃO com source diferente", assertFails(book(anon, { source: "google" })));
+await check("NÃO com campo extra", assertFails(book(anon, { peopleOverride: true })));
+await check("NÃO com telefone com letras", assertFails(book(anon, { phone: "abc1234567" })));
+await check("NÃO com data de criação inventada", assertFails(book(anon, { createdAt: new Date("2020-01-01") })));
+await check("NÃO sem aceite de privacidade", assertFails(book(anon, { privacyAccepted: false })));
+await check("público reserva no último dia da antecedência", assertSucceeds(book(anon, { date: LAST })));
+await check("público reserva hoje", assertSucceeds(book(anon, { date: spDate(0) })));
+await check("público NÃO edita a reserva", assertFails(updateDoc(doc(anon, "reservations/old"), { people: 1 })));
+await check("público NÃO apaga a reserva", assertFails(deleteDoc(doc(anon, "reservations/old"))));
+await check("RH lê reservas do site", assertSucceeds(getDocs(collection(admin, "reservations"))));
+await check("RH cancela e devolve lugares", assertSucceeds((async () => {
+  const b = writeBatch(admin);
+  b.update(doc(admin, "reservations/old"), { status: "cancelled" });
+  b.set(doc(admin, "reservation_counts", spDate(0)), { date: spDate(0), people: 0, lastReservationId: "old" });
+  await b.commit();
+})()));
+
+await seed({ open: false });
+await check("NÃO reserva com página fechada", assertFails(book(anon)));
+await seed({ closedWeekdays: [weekday(D)] });
+await check("dia da semana (domingo=0) confere com o celular", assertFails(book(anon)));
+
+await env.cleanup();
+console.log(`\n${ok} OK, ${fail} FALHOU`);
+process.exit(fail ? 1 : 0);
