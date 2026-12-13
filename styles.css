@@ -1370,3 +1370,22 @@ button.gm-stage{cursor:pointer}
 .shop-copy-msg{white-space:pre-line}
 .shop-admin+.shop-admin{margin-top:12px}
 @media (max-width:600px){.shop-row .ck-review-actions{width:100%}}
+/* Privacidade (LGPD) e aviso de cookies */
+.privacy-card .auth-brand{margin-bottom:22px}
+.privacy-list{list-style:none;margin:16px 0 10px;padding:0;display:grid;gap:10px}
+.privacy-list li{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;color:#4d4b45}
+.privacy-list li>span{font-size:17px;line-height:1.2;flex:0 0 auto}
+.privacy-list b{color:#24241f}
+.privacy-more{font-size:12px;color:#6f6d65;margin:4px 0 8px}
+.privacy-more summary{cursor:pointer;color:var(--brand-purple);font-weight:600}
+.privacy-more p{margin:6px 0 0;line-height:1.55}
+.privacy-policy-link,.emp-privacy-link{display:inline-block;font-size:12px;font-weight:600;color:var(--brand-purple)}
+.privacy-card label.privacy-check{display:flex;align-items:flex-start;gap:10px;font-size:13px;font-weight:500;margin:16px 0 4px;line-height:1.45;cursor:pointer}
+.privacy-card .privacy-check input{width:20px;min-height:20px;height:20px;margin:0;flex:0 0 auto;accent-color:var(--brand-purple)}
+.privacy-card .auth-submit:disabled{opacity:.45}
+.auth-privacy-link{margin-top:8px}.auth-privacy-link a{color:#888}
+.cookie-bar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:50;max-width:520px;margin:0 auto;display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #e8e6df;border-radius:14px;padding:12px 14px;box-shadow:0 12px 36px #24241f26}
+.cookie-bar p{margin:0;font-size:12px;line-height:1.5;color:#4d4b45}
+.cookie-bar a{color:var(--brand-purple);font-weight:600}
+.cookie-bar .btn{flex:0 0 auto;padding:9px 14px}
+.lgpd-ok{color:#53724e}.lgpd-pending{color:#98743e;font-weight:600}
