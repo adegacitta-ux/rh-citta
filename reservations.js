@@ -2,8 +2,8 @@ import { auth, db } from "./firebase.js";
 import { parseReservationGuests } from "./reservas-parse.mjs?v=20261211-reslista2";
 import {
   normalizeConfig, parseTimesText, DEFAULT_FAQ, WEEKDAYS, PUBLIC_RESERVATION_URL, autoReplyText,
-  formatPhoneBR, whatsappLink, confirmationLink, holdAnswer, formatDateBR
-} from "./reservas-publico.mjs?v=20261214-confirmar1";
+  formatPhoneBR, whatsappLink, confirmationLink, holdAnswer, formatDateBR, reminderLink, phoneInText
+} from "./reservas-publico.mjs?v=20261214-lembrete1";
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, serverTimestamp, query, where, runTransaction
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
@@ -408,8 +408,11 @@ function renderReservationData() {
     list.innerHTML = '<p class="muted">Nenhuma reserva para esta data. As do site aparecem aqui sozinhas; as da agenda, em “Importar / atualizar reservas”.</p>';
     return;
   }
+  const isToday = currentDate === todayInSaoPaulo();
+  const reminderNotice = isToday && currentReservations.some(item => item.status !== "cancelled" && item.status !== "released" && (item.source !== "site" || item.status === "confirmed"))
+    ? '<div class="rv-reminder-note">⏰ Reservas de hoje: toque em “Lembrar” para mandar “te esperamos hoje” pelo WhatsApp.</div>' : "";
   const missingNotice = counts.missingCount ? "<div class=\"reservation-missing-note\">" + counts.missingCount + " reserva(s) sem quantidade de pessoas. Informe a quantidade abaixo para que entrem no dimensionamento.</div>" : "";
-  list.innerHTML = missingNotice + currentReservations.map(item => {
+  list.innerHTML = reminderNotice + missingNotice + currentReservations.map(item => {
     const cancelled = item.status === "cancelled" || item.status === "released";
     const peopleNumber = Number(item.people);
     const hasPeople = item.people != null && Number.isFinite(peopleNumber) && peopleNumber > 0;
@@ -424,26 +427,32 @@ function renderReservationData() {
         '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-save-reservation="' + escapeHtml(item.id) + '">Salvar</button></div></div>'
       : "";
     // Uma linha por grupo quando a descrição traz "Nome - N pessoas".
-    if (item.source === "site") return siteReservationRow(item, cancelled, badge);
+    if (item.source === "site") return siteReservationRow(item, cancelled, badge, false, isToday);
     const guests = parseReservationGuests(item.description);
     const details = guests.length
       ? '<ul class="reservation-guests">' + guests.map(guest =>
           '<li><span><b>' + escapeHtml(guest.name || "Sem nome") + '</b>' + (guest.note ? '<small>' + escapeHtml(guest.note) + '</small>' : '') + '</span>' +
-          (guest.people ? '<strong>' + guest.people + '</strong>' : '') + '</li>').join("") + '</ul>'
+          '<span class="rv-guest-end">' + (isToday && !cancelled && guest.name ? reminderButton({ name: guest.name, people: guest.people, phone: phoneInText(guest.name + " " + guest.note) }) : '') +
+          (guest.people ? '<strong>' + guest.people + '</strong>' : '') + '</span></li>').join("") + '</ul>'
       : '<small>' + escapeHtml((item.description || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180) || "Sem observações") + '</small>';
     return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
-      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b></div>' + badge + '</div>' + details + missingControl + '</article>';
+      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b></div>' + badge + '</div>' + details + missingControl +
+      (isToday && !cancelled && !guests.length ? '<div class="reservation-row-actions rv-site-actions">' + reminderButton({ name: "", people: hasPeople ? peopleNumber : 0, phone: phoneInText(item.name + " " + item.description) }) + '</div>' : '') + '</article>';
   }).join("");
 }
 // Reserva feita pela página pública (reservar.html): horário, WhatsApp e observação.
 // Pedido do site só vale depois que a equipe confirma pelo WhatsApp (status pending -> confirmed).
-function siteReservationRow(item, cancelled, badge, showDate) {
+// Botão de lembrete no dia: abre o WhatsApp com "te esperamos hoje" (sem telefone, a pessoa escolhe o contato).
+function reminderButton(reservation) {
+  return '<a class="btn btn-outline btn-small rv-remind" href="' + escapeHtml(reminderLink(reservation, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">⏰ Lembrar</a>';
+}
+function siteReservationRow(item, cancelled, badge, showDate, isToday) {
   const phone = formatPhoneBR(item.phone);
   const pending = !cancelled && item.status !== "confirmed";
   const state = cancelled ? '' : pending ? '<span class="rv-site-state pending">A confirmar</span>' : '<span class="rv-site-state ok">✓ Confirmada</span>';
   const actions = cancelled ? '' : '<div class="reservation-row-actions rv-site-actions">' +
     (pending ? '<a class="btn btn-dark btn-small rv-whats" href="' + escapeHtml(confirmationLink(item, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">💬 Confirmar no WhatsApp</a>' +
-      '<button class="btn btn-outline btn-small" type="button" data-confirm-site-reservation="' + escapeHtml(item.id) + '">✓ Marcar confirmada</button>' : '') +
+      '<button class="btn btn-outline btn-small" type="button" data-confirm-site-reservation="' + escapeHtml(item.id) + '">✓ Marcar confirmada</button>' : (isToday ? reminderButton(item) : '')) +
     '<button class="btn btn-outline btn-small" type="button" data-cancel-site-reservation="' + escapeHtml(item.id) + '">Cancelar reserva</button></div>';
   return '<article class="reservation-row' + (pending ? ' rv-site-pending' : '') + '" data-reservation-row="' + escapeHtml(item.id) + '">' +
     '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b> ' + state + '<small>🌐 Site · ' + (showDate ? escapeHtml(formatDateBR(item.date)) + ' · ' : '') + escapeHtml(item.time || "") + (phone ? ' · <a href="' + escapeHtml(whatsappLink(item.phone)) + '" target="_blank" rel="noopener">' + escapeHtml(phone) + '</a>' : '') + '</small>' +

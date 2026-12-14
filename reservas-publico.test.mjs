@@ -91,3 +91,26 @@ test("mensagem de confirmação pelo WhatsApp", () => {
   assert.equal(holdAnswer({ faq: [{ q: "Até que horas a mesa fica reservada?", a: "Até 20h" }] }), "Até 20h");
   assert.equal(holdAnswer({ faq: [{ q: "Até que horas a mesa fica reservada?", a: "" }] }), "");
 });
+
+import { reminderMessage, reminderLink, phoneInText } from "./reservas-publico.mjs";
+test("lembrete do dia: texto com hoje, horário e pessoas", () => {
+  const msg = reminderMessage({ name: "Ana Souza", time: "20:00", people: 4 }, "Seguramos a mesa até 20h.");
+  assert.match(msg, /Olá, Ana!/);
+  assert.match(msg, /te esperamos \*hoje às 20:00\* \(4 pessoas\)\./);
+  assert.match(msg, /Seguramos a mesa até 20h\./);
+  assert.match(reminderMessage({ name: "CAROL - 16" }), /Olá, Carol!/);
+  assert.match(reminderMessage({ name: "Bia", people: 1 }), /\*hoje à noite\* \(1 pessoa\)\./);
+  assert.match(reminderMessage({ name: "" }), /^Olá! .*\n.*\*hoje à noite\*\.$/m);
+});
+test("lembrete do dia: link com e sem telefone", () => {
+  const withPhone = reminderLink({ name: "Ana", phone: "(19) 99847-9340", time: "19:00", people: 2 });
+  assert.ok(withPhone.startsWith("https://wa.me/5519998479340?text="));
+  assert.match(decodeURIComponent(withPhone), /hoje às 19:00/);
+  assert.ok(reminderLink({ name: "Carol", people: 16 }).startsWith("https://wa.me/?text="));
+});
+test("telefone escrito na agenda", () => {
+  assert.equal(phoneInText("Ana (19) 99847-9340 - 4 pessoas"), "19998479340");
+  assert.equal(phoneInText("tel +55 19 3451-1234"), "1934511234");
+  assert.equal(phoneInText("CAROL - 16 PESSOAS (PARTE SUPERIOR)"), "");
+  assert.equal(phoneInText(""), "");
+});
