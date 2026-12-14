@@ -3,25 +3,26 @@
 **Projeto:** RH Città  
 **Módulo:** Aplicativo do colaborador  
 **Fase:** Especificação funcional  
-**Escopo desta fase:** acolhimento e cultura da casa, em texto, e requisitos de navegação/saída da conta.
+**Escopo desta fase:** acolhimento e cultura da casa em texto, conclusão registrada, liberação da Academia Città e logout.
 
 ## 1. Objetivo
 
 Oferecer a cada novo colaborador uma recepção simples, acolhedora e coerente com a cultura do Città, diretamente no aplicativo do colaborador.
 
-A experiência deve transmitir que o Città é um ambiente leve e descomplicado, sem criar burocracia nem atrapalhar as atividades operacionais.
+A integração apresenta a história e a cultura da casa. Sua conclusão é pré-requisito para liberar os cursos e as aulas da Academia Città. Essa exigência não pode bloquear o registro de ponto.
 
 ## 2. Princípios e restrições
 
 - A experiência deve funcionar bem em celular.
 - O conteúdo inicial será somente em texto. Vídeos e outros recursos ficam para uma etapa futura.
 - O módulo de ponto deve continuar livre e acessível para o colaborador desde o primeiro acesso.
-- A leitura das boas-vindas não pode ser pré-requisito para registrar entrada ou saída.
+- A leitura/conclusão da integração é pré-requisito apenas para acessar os cursos e as aulas da Academia Città.
 - Não bloquear, atrasar ou esconder as funções de ponto por causa do onboarding.
-- Esta entrega é uma especificação; não autoriza mudanças no fluxo de ponto, autenticação, permissões ou dados existentes, exceto a ação explícita de encerrar a sessão descrita nesta especificação.
+- A conclusão deve ficar registrada permanentemente, associada ao colaborador e com data e horário.
 - Não criar cadastro paralelo de colaboradores nem duplicar dados do RH.
+- Preservar os fluxos, autenticação, permissões e dados existentes, alterando somente o necessário para implementar os requisitos descritos.
 
-## 3. Conteúdo da tela
+## 3. Conteúdo da integração
 
 ### Título
 
@@ -31,83 +32,90 @@ A experiência deve transmitir que o Città é um ambiente leve e descomplicado,
 
 Que bom ter você aqui. Nosso Bar é leve, descomplicado e feito pra todo mundo se sentir bem.
 
-### Seção: Boas-vindas
+### Nossa história: de um recomeço a um sonho compartilhado
 
-Aqui você vai encontrar um ambiente acolhedor, atendimento simples e a nossa proposta de vinho descomplicado.
+Em 2021, depois de uma demissão, o Ronan decidiu transformar um momento difícil em uma nova oportunidade.
 
-### Seção: Primeiros passos
+Com a ajuda da Kátia, começou a vender vinhos por delivery, diretamente de casa. Era o início de um sonho construído aos poucos, com coragem, dedicação e muita vontade de fazer acontecer.
+
+O projeto foi crescendo, conquistando clientes e mostrando que aquela ideia poderia se tornar algo maior.
+
+Até que chegou um dia muito especial: **18 de novembro de 2023**, a data em que inauguramos o Città Boteco de Vinhos.
+
+O que começou com algumas entregas feitas de casa se transformou em um espaço de encontros, música, comida, amizades e, claro, muito vinho.
+
+Nossa proposta sempre foi mostrar que vinho não precisa ser complicado. Aqui, acreditamos em vinho descomplicado, atendimento leve e pessoas à vontade para aproveitar o momento.
+
+Hoje, o Città é feito por muito mais do que paredes, mesas e garrafas. É feito por pessoas que contribuem diariamente para que cada cliente tenha uma experiência especial.
+
+**E agora você também faz parte dessa história.**
+
+Seja bem-vindo ao Città! Nossa história continua sendo escrita todos os dias, e queremos contar com você nessa jornada.
+
+### Primeiros passos
 
 1. Conheça a equipe.
-2. Veja nosso cardápio simples.
+2. Conheça nosso ambiente e nossa proposta.
 3. Saiba como funciona o atendimento.
-4. Marque seu ponto.
+4. Conheça a Academia Città e os treinamentos disponíveis depois de concluir esta integração.
+5. Marque seu ponto — essa função já fica disponível desde o primeiro acesso.
 
-### Ação principal
+## 4. Conclusão da integração e liberação da Academia
 
-**Marcar ponto**
+- A integração deve ser apresentada ao colaborador antes de liberar o acesso aos cursos e às aulas da Academia Città.
+- Ao terminar o conteúdo, o colaborador deve encontrar uma ação clara: **“Concluir integração”**.
+- Ao confirmar, o sistema deve registrar a conclusão vinculada ao cadastro autenticado do colaborador.
+- Registrar a data e o horário da conclusão.
+- O registro deve permanecer salvo mesmo após logout, novo login ou troca de dispositivo.
+- A conclusão já registrada não deve ser apagada nem ter sua data original sobrescrita por acessos posteriores.
+- Depois da conclusão, liberar **todos os cursos e todas as aulas disponíveis** na Academia Città para o colaborador.
+- Não exigir aprovação manual do administrador para liberar os cursos após a conclusão, salvo se houver uma regra já existente na Academia que precise ser preservada e compatibilizada.
+- A integração não deve exigir prova, nota ou avaliação nesta primeira fase.
 
-A ação deve levar à funcionalidade de ponto já existente no aplicativo. Não criar um segundo mecanismo de registro.
+## 5. Ponto
 
-## 4. Comportamento esperado — boas-vindas e ponto
+- A funcionalidade de ponto permanece disponível normalmente desde o primeiro acesso, antes, durante e depois da integração.
+- O item “Marcar ponto” deve direcionar para a funcionalidade de ponto existente, respeitando as regras atuais de autenticação, localização e registro.
+- A integração e a liberação da Academia não podem alterar cálculos, permissões, regras do Firestore ou histórico do ponto.
+- Não criar um segundo mecanismo de registro de ponto.
 
-- A seção Boas-vindas deve estar disponível dentro do aplicativo do colaborador.
-- O colaborador deve conseguir consultar o conteúdo sem depender de vídeos, downloads ou serviços externos.
-- A funcionalidade de ponto permanece disponível normalmente, inclusive para quem ainda não leu o conteúdo.
-- O item “Marcar ponto” deve direcionar para o ponto existente, respeitando as regras atuais de autenticação, localização e registro.
-- A implementação não deve alterar cálculos, permissões, regras do Firestore ou histórico do ponto.
-
-## 5. Sair da conta (logout)
+## 6. Sair da conta (logout)
 
 O aplicativo do colaborador deve oferecer uma opção clara para encerrar a sessão.
 
 ### Requisitos
 
-- Exibir a opção **“Sair”** ou **“Fazer logout”** em local fácil de encontrar, preferencialmente no menu ou na área de perfil do colaborador.
-- Ao acionar a opção, encerrar a sessão do usuário pelo Firebase Authentication, usando o mecanismo de autenticação já existente no projeto.
+- Exibir a opção **“Sair”** em local fácil de encontrar, preferencialmente no menu ou na área de perfil do colaborador.
+- Ao acionar a opção, encerrar a sessão pelo Firebase Authentication, usando o mecanismo de autenticação já existente no projeto.
 - Após o logout, redirecionar o usuário para a tela de login existente.
-- Não excluir cadastro, dados do colaborador, histórico ou registros do Firestore.
+- Não excluir cadastro, dados do colaborador, histórico, conclusão da integração ou registros do Firestore.
 - Não apagar dados locais nem marcações de ponto pendentes de sincronização quando o dispositivo estiver offline.
-- Ao entrar novamente, carregar os dados vinculados à conta autenticada do próprio colaborador.
+- Ao entrar novamente, carregar os dados vinculados à conta autenticada do próprio colaborador, incluindo o status e a data da conclusão da integração.
 - Não criar um fluxo de autenticação paralelo nem alterar os provedores ou regras de acesso existentes.
 
-### Critérios de aceite do logout
+## 7. Critérios de aceite
 
-- [ ] A opção “Sair” fica visível e acessível na experiência do colaborador.
-- [ ] Acionar “Sair” encerra a sessão Firebase Authentication atual.
-- [ ] O usuário é direcionado à tela de login após sair.
-- [ ] O logout não apaga dados do colaborador nem registros existentes.
+- [ ] A tela apresenta o título, a mensagem de boas-vindas e a história do Città conforme esta especificação.
+- [ ] A experiência funciona em telas móveis e o conteúdo inicial é textual.
+- [ ] O colaborador consegue acessar o ponto desde o primeiro acesso, sem concluir a integração.
+- [ ] Antes da conclusão, os cursos e as aulas da Academia permanecem bloqueados para o colaborador.
+- [ ] A ação “Concluir integração” registra colaborador, data e horário.
+- [ ] O registro permanece após logout, novo login e troca de dispositivo.
+- [ ] A data original de conclusão não é sobrescrita por acessos posteriores.
+- [ ] Após a conclusão, todos os cursos e aulas disponíveis ficam liberados.
+- [ ] Não há exigência de avaliação ou aprovação manual nesta primeira fase.
+- [ ] A opção “Sair” encerra a sessão Firebase Authentication e retorna à tela de login.
+- [ ] O logout não apaga dados do colaborador, conclusão da integração ou registros existentes.
 - [ ] Dados e marcações pendentes de sincronização não são descartados por causa do logout.
-- [ ] Um novo login permite recuperar os dados da própria conta.
-
-## 6. Fora do escopo desta fase
-
-Deixar para etapas futuras, mediante nova definição:
-
-- Vídeo de boas-vindas gravado pelo responsável.
-- Tour interativo pelo estabelecimento.
-- Apresentação individual dos integrantes da equipe.
-- Checklist formal de documentos, acessos ou treinamentos.
-- Confirmações obrigatórias de leitura.
-- Trilhas de treinamento e integração com a Academia Città.
-- Avaliação do primeiro dia ou coleta estruturada de feedback.
-- Automação de tarefas administrativas de admissão.
-
-## 7. Critérios de aceite gerais
-
-- [ ] A tela apresenta o título e os textos aprovados nesta especificação.
-- [ ] A seção funciona em telas móveis.
-- [ ] O conteúdo é textual, sem dependência de vídeo.
-- [ ] O colaborador consegue acessar o ponto sem concluir ou abrir as boas-vindas.
-- [ ] A ação “Marcar ponto” encaminha para a funcionalidade de ponto existente.
 - [ ] Nenhuma regra ou dado do ponto é alterado.
-- [ ] Nenhum fluxo do RH existente é removido ou substituído.
-- [ ] A implementação permanece integrada à arquitetura atual do RH Città, sem criar outro aplicativo ou Firebase.
-- [ ] O logout atende aos critérios definidos na seção 5.
+- [ ] Nenhum fluxo existente do RH ou da Academia é removido ou substituído.
 
 ## 8. Orientação para implementação
 
-Antes de codificar, inspecionar a navegação atual do aplicativo do colaborador e identificar o ponto correto para incluir a seção e a opção de logout. Reutilizar componentes, estilos e rotas existentes sempre que possível.
+Antes de codificar, inspecionar a navegação atual do aplicativo do colaborador, o modelo de dados do RH Città e a integração existente com a Academia Città. Identificar como o colaborador é relacionado entre os sistemas e reutilizar essa identidade, sem criar cadastros duplicados.
 
-Implementar de forma isolada e incremental. Não fazer merge nem publicar sem revisão. Executar os testes existentes e acrescentar testes para garantir que o onboarding não bloqueia nem modifica o registro de ponto e que o logout encerra somente a sessão, sem descartar dados pendentes.
+Implementar de forma isolada e incremental. A liberação dos cursos deve ser controlada por um estado de conclusão confiável, validado também nas regras de acesso necessárias — não apenas escondendo botões na interface. Não enfraquecer regras de segurança do Firestore nem confiar em um valor editável pelo próprio cliente sem validação adequada.
 
-**Decisões registradas:** acolhimento e cultura da casa em texto; ponto totalmente acessível desde o início; opção de logout no aplicativo do colaborador, sem perda de dados ou marcações pendentes.
+Preservar integralmente o ponto e a fila de sincronização offline. Testar conclusão, persistência após novo login, bloqueio/liberação da Academia, logout e ponto offline. Não fazer merge nem publicar sem revisão.
+
+**Decisões registradas:** integração textual com a história do Città; conclusão obrigatória antes de liberar todos os cursos e aulas da Academia; registro permanente com data e horário; ponto acessível desde o primeiro login; logout sem perda de dados ou marcações pendentes.
