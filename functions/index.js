@@ -1,17 +1,20 @@
 // Funções do RH Città (plano Blaze):
 // 1) reserva feita pela página pública (reservar.html) -> evento na agenda do Google adegacitta@gmail.com;
+// 1b) a cada 15 min, soma as reservas digitadas direto na agenda (lotação do site conta site + agenda);
 // 2) XP novo -> aviso no celular do colaborador que ligou os avisos (xpNoCelular).
 // A agenda precisa estar compartilhada com a conta de serviço da função ("Fazer alterações nos eventos").
 // Passo a passo: docs/RESERVAS-AGENDA.md
 import { setGlobalOptions } from "firebase-functions/v2";
 import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/firestore";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import { defineString } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { GoogleAuth } from "google-auth-library";
-import { CALENDAR_ID, buildEvent, eventIdFor, eventSummary, isSiteReservation, becameCancelled, becameConfirmed } from "./agenda.mjs";
+import { CALENDAR_ID, buildEvent, eventIdFor, eventSummary, isSiteReservation, becameCancelled, becameConfirmed,
+  calendarCountsByDate, countChanges, plusDays, TIME_ZONE } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 
 // Região = mesma do banco Firestore (o script de publicação descobre e grava em .env).
@@ -68,6 +71,46 @@ export const reservaCanceladaNaAgenda = onDocumentUpdated("reservations/{reserva
     return;
   }
   logger.info("Reserva cancelada removida da agenda", { id });
+});
+
+// Reservas digitadas direto na agenda -> reservation_calendar_counts/{data} {people, reservations}.
+// As regras do Firestore somam isso com as reservas do site antes de aceitar um pedido novo.
+// Roda a cada 15 minutos (Cloud Scheduler: até 3 tarefas grátis por conta; leitura da agenda é grátis).
+export const lotacaoDaAgenda = onSchedule({ schedule: "every 15 minutes", timeZone: TIME_ZONE, timeoutSeconds: 120 }, async () => {
+  const db = getFirestore();
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+  const cfg = await db.doc("reservation_public/config").get();
+  const daysAhead = Math.min(180, Math.max(1, Number(cfg.exists && cfg.data().daysAhead) || 60));
+  const last = plusDays(today, daysAhead);
+  const events = [];
+  let pageToken = "";
+  do {
+    const params = new URLSearchParams({
+      singleEvents: "true", maxResults: "2500", showDeleted: "false",
+      timeMin: today + "T00:00:00-03:00", timeMax: plusDays(last, 1) + "T06:00:00-03:00"
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const res = await calendar("GET", BASE + "?" + params.toString());
+    if (res.status !== 200) {
+      logger.error("Agenda não listou as reservas", { status: res.status, body: res.data });
+      return;
+    }
+    events.push(...(res.data.items || []));
+    pageToken = res.data.nextPageToken || "";
+  } while (pageToken);
+  const counts = calendarCountsByDate(events, today, last);
+  const snap = await db.collection("reservation_calendar_counts").where("date", ">=", today).get();
+  const existing = {};
+  snap.docs.forEach(d => { existing[d.id] = { people: Number(d.data().people) || 0, reservations: Number(d.data().reservations) || 0 }; });
+  const changes = countChanges(counts, existing);
+  if (changes.length) {
+    const batch = db.batch();
+    changes.forEach(c => batch.set(db.doc("reservation_calendar_counts/" + c.date), {
+      date: c.date, people: c.people, reservations: c.reservations, updatedAt: FieldValue.serverTimestamp()
+    }));
+    await batch.commit();
+  }
+  logger.info("Lotação da agenda", { events: events.length, dates: Object.keys(counts).length, changed: changes.length });
 });
 
 // XP novo (tarefa aprovada, reconhecimento, horas, pontualidade) -> aviso no celular.

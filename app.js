@@ -1,6 +1,6 @@
 import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
-import { renderReservationsPage } from "./reservations.js?v=20261214-lembrete1";
+import { renderReservationsPage } from "./reservations.js?v=20261214-lotacao1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261212-hist1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
@@ -1170,7 +1170,7 @@ function renderAdmin(){
 function birthdayLabel(x){if(/^\d{2}\/\d{2}$/.test(x?.birthday||""))return x.birthday;const m=/^\d{4}-(\d{2})-(\d{2})/.exec(x?.birthDate||"");return m?m[2]+"/"+m[1]:"";}
 // Backup sob demanda (só RH): baixa um .json com todas as coleções. Custa uma leitura por
 // documento, então é para usar de vez em quando (ex.: uma vez por mês), não todo dia.
-const BACKUP_COLLECTIONS=["checklist_templates","checklist_items","gamificationEvents","gamificationProfiles","gamificationLevelUps","missing_items","employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","pay_adjustments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","goal_bonus_rules","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","privacy_consents","reservations","reservation_day_settings","reservation_public","reservation_counts","payroll_entries","payroll_closures","gamificationTips","team_message"];
+const BACKUP_COLLECTIONS=["checklist_templates","checklist_items","gamificationEvents","gamificationProfiles","gamificationLevelUps","missing_items","employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","pay_adjustments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","goal_bonus_rules","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","privacy_consents","reservations","reservation_day_settings","reservation_public","reservation_counts","reservation_calendar_counts","payroll_entries","payroll_closures","gamificationTips","team_message"];
 function backupValue(value){if(value===null||value===undefined)return value;if(typeof value.toDate==="function")return value.toDate().toISOString();if(Array.isArray(value))return value.map(backupValue);if(typeof value==="object"){const out={};Object.entries(value).forEach(([k,v])=>out[k]=backupValue(v));return out;}return value;}
 async function buildBackup(){
  const data={exportedAt:new Date().toISOString(),exportedBy:auth.currentUser?.email||auth.currentUser?.uid||"",collections:{}},failed=[];let total=0;

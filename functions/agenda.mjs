@@ -68,3 +68,68 @@ export function becameCancelled(before, after) {
 export function becameConfirmed(before, after) {
   return Boolean(before && after) && after.source === "site" && before.status !== "confirmed" && after.status === "confirmed";
 }
+
+// ---- Lotação: reservas digitadas direto na agenda também ocupam lugar na noite ----
+// Mesma leitura da tela Reservas do RH (reservations.js): evento com "reserva" no título/descrição,
+// quantidade = soma de "N pessoas" da descrição (ou do título). Eventos criados pelo site ficam de fora
+// (já estão em reservation_counts).
+export function isSiteEvent(event) {
+  return Boolean(event && event.extendedProperties && event.extendedProperties.private && event.extendedProperties.private.rhCittaReservationId);
+}
+export function isCalendarReservation(event) {
+  if (!event || event.status === "cancelled" || isSiteEvent(event)) return false;
+  return /reserva/i.test((event.summary || "") + "\n" + (event.description || ""));
+}
+export function peopleInEvent(event) {
+  const pattern = /(\d{1,3})\s*(?:pessoas?|pax|adultos?|clientes?)/gi;
+  const collect = text => [...String(text || "").matchAll(pattern)].map(m => Number(m[1]));
+  const fromDescription = collect(event.description);
+  const counts = fromDescription.length ? fromDescription : collect(event.summary);
+  return counts.reduce((sum, value) => sum + value, 0);
+}
+function plusDays(date, days) {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+// Dias (São Paulo) em que o evento acontece; evento de dia inteiro pode ocupar vários dias.
+export function eventDays(event) {
+  if (event.start && event.start.date) {
+    const days = [];
+    const given = event.end && event.end.date;
+    const end = given && given > event.start.date ? given : plusDays(event.start.date, 1);
+    for (let d = event.start.date; d < end && days.length < 31; d = plusDays(d, 1)) days.push(d);
+    return days;
+  }
+  if (event.start && event.start.dateTime) {
+    return [new Date(event.start.dateTime).toLocaleDateString("en-CA", { timeZone: TIME_ZONE })];
+  }
+  return [];
+}
+// { "2026-12-19": { people: 22, reservations: 2 }, ... } só para datas entre from e to (inclusive).
+export function calendarCountsByDate(events, from, to) {
+  const counts = {};
+  for (const event of events || []) {
+    if (!isCalendarReservation(event)) continue;
+    const people = peopleInEvent(event);
+    for (const day of eventDays(event)) {
+      if (day < from || day > to) continue;
+      counts[day] = counts[day] || { people: 0, reservations: 0 };
+      counts[day].people += people;
+      counts[day].reservations += 1;
+    }
+  }
+  return counts;
+}
+// Quais documentos gravar: datas novas/alteradas e datas que ficaram sem reserva (vão para 0).
+export function countChanges(counts, existing) {
+  const changes = [];
+  for (const [date, value] of Object.entries(counts)) {
+    const old = existing[date];
+    if (!old || old.people !== value.people || old.reservations !== value.reservations) changes.push({ date, ...value });
+  }
+  for (const [date, old] of Object.entries(existing)) {
+    if (!counts[date] && (old.people || old.reservations)) changes.push({ date, people: 0, reservations: 0 });
+  }
+  return changes.sort((a, b) => a.date.localeCompare(b.date));
+}
+export { plusDays };

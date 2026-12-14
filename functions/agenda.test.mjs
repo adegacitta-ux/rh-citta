@@ -52,3 +52,33 @@ test("confirmação detectada só na mudança para confirmed", () => {
   assert.equal(becameConfirmed({ ...data, status: "confirmed" }, { ...data, status: "confirmed" }), false);
   assert.equal(becameConfirmed({ ...data, source: "google" }, { ...data, source: "google", status: "confirmed" }), false);
 });
+
+import { isCalendarReservation, peopleInEvent, eventDays, calendarCountsByDate, countChanges } from "./agenda.mjs";
+test("lotação: conta reservas da agenda, sem as do site nem canceladas", () => {
+  const events = [
+    { summary: "Reservas", description: "CAROL - 16 PESSOAS (PARTE SUPERIOR)<br>Sueli - 6 pessoas", start: { date: "2026-12-19" }, end: { date: "2026-12-20" } },
+    { summary: "Reserva Ana 4 pessoas", start: { dateTime: "2026-12-19T20:00:00-03:00" } },
+    { summary: "Reserva (a confirmar) 20:00 - Maria - 4 pessoas", start: { dateTime: "2026-12-19T20:00:00-03:00" }, extendedProperties: { private: { rhCittaReservationId: "x" } } },
+    { summary: "Reserva Zé 10 pessoas", status: "cancelled", start: { dateTime: "2026-12-19T20:00:00-03:00" } },
+    { summary: "Dentista", description: "2 pessoas", start: { dateTime: "2026-12-19T15:00:00-03:00" } },
+    { summary: "Reserva sem quantidade", start: { dateTime: "2026-12-20T01:30:00-03:00" } },
+    { summary: "Reserva 2 pessoas", start: { dateTime: "2027-03-01T20:00:00-03:00" } }
+  ];
+  assert.equal(isCalendarReservation(events[2]), false);
+  assert.equal(isCalendarReservation(events[3]), false);
+  assert.equal(peopleInEvent(events[0]), 22);
+  assert.deepEqual(eventDays({ start: { dateTime: "2026-12-20T01:30:00Z" } }), ["2026-12-19"]);
+  assert.deepEqual(eventDays({ start: { date: "2026-12-19" }, end: { date: "2026-12-21" } }), ["2026-12-19", "2026-12-20"]);
+  assert.deepEqual(calendarCountsByDate(events, "2026-12-14", "2027-02-12"), {
+    "2026-12-19": { people: 26, reservations: 2 },
+    "2026-12-20": { people: 0, reservations: 1 }
+  });
+});
+test("lotação: só grava o que mudou e zera data que perdeu reservas", () => {
+  const counts = { "2026-12-19": { people: 26, reservations: 2 }, "2026-12-20": { people: 4, reservations: 1 } };
+  const existing = { "2026-12-19": { people: 26, reservations: 2 }, "2026-12-20": { people: 2, reservations: 1 }, "2026-12-27": { people: 8, reservations: 1 }, "2026-12-28": { people: 0, reservations: 0 } };
+  assert.deepEqual(countChanges(counts, existing), [
+    { date: "2026-12-20", people: 4, reservations: 1 },
+    { date: "2026-12-27", people: 0, reservations: 0 }
+  ]);
+});

@@ -36,8 +36,15 @@ demora um pouco para liberar as APIs recém-ligadas).
 - `reservaCanceladaNaAgenda`: quando a reserva do site muda para `cancelled`, apaga o evento.
 - O botão **Importar** da tela Reservas ignora esses eventos (eles já estão no RH),
   para a mesma reserva não aparecer duas vezes.
-- Reservas digitadas à mão na agenda **não** entram na lotação da página. A lotação conta só
-  as reservas feitas pelo site.
+- `lotacaoDaAgenda` (a cada 15 min, Cloud Scheduler): lê a agenda de hoje até a antecedência
+  configurada, soma as pessoas das reservas digitadas à mão (mesma leitura da tela Reservas:
+  "N pessoas" na descrição ou no título; sem quantidade = 0) e grava
+  `reservation_calendar_counts/{data}` `{date, people, reservations, updatedAt}`. Eventos criados
+  pelo site ficam de fora (já estão em `reservation_counts`).
+- A regra de `reservations` só aceita pedido novo se **site + agenda** couber na lotação da noite.
+  Uma reserva digitada na agenda leva até 15 min para contar.
+- Precisa publicar as regras do Firestore e as funções (o script liga a API do Cloud Scheduler;
+  até 3 tarefas por mês são grátis, usamos 1).
 
 ## Publicar de novo depois de mudar `functions/`
 

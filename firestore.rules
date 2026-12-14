@@ -901,6 +901,18 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Pessoas reservadas direto na agenda do Google, por dia. Quem grava é a função lotacaoDaAgenda
+    // (Admin SDK, a cada 15 min). O público só lê um dia por vez para saber quantos lugares sobram.
+    match /reservation_calendar_counts/{date} {
+      allow get: if true;
+      allow list: if false;
+    }
+    function calendarPeople(date) {
+      return exists(/databases/$(database)/documents/reservation_calendar_counts/$(date))
+        ? get(/databases/$(database)/documents/reservation_calendar_counts/$(date)).data.get('people', 0)
+        : 0;
+    }
+
     // Reservas: leitura e edição só do RH (regra geral no fim). O público só cria reserva do site,
     // na mesma gravação que soma a ocupação do dia, e só se couber na lotação da noite.
     match /reservations/{reservationId} {
@@ -932,7 +944,8 @@ service cloud.firestore {
         && request.resource.data.time in reservationConfig().times
         && reservationDateOk(request.resource.data.date, reservationConfig())
         && getAfter(/databases/$(database)/documents/reservation_counts/$(request.resource.data.date)).data.lastReservationId == reservationId
-        && getAfter(/databases/$(database)/documents/reservation_counts/$(request.resource.data.date)).data.people <= reservationConfig().maxPeoplePerNight;
+        && getAfter(/databases/$(database)/documents/reservation_counts/$(request.resource.data.date)).data.people
+          + calendarPeople(request.resource.data.date) <= reservationConfig().maxPeoplePerNight;
     }
 
     // Avisos de XP no celular: cada pessoa guarda só os tokens dos próprios aparelhos (até 5).
