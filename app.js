@@ -2685,9 +2685,12 @@ async function confirmAllShifts(user,employeeId){
  const buttons=[...document.querySelectorAll("[data-confirm-all-shifts]")];
  buttons.forEach(b=>{b.disabled=true;b.textContent="Confirmando…";});
  try{
-  const batch=writeBatch(db);
-  ids.forEach(id=>batch.update(doc(db,"shifts",id),{responseStatus:"confirmed",responseAt:serverTimestamp()}));
-  await batch.commit();
+  // Lote do Firestore aceita até 500 gravações: divide em blocos de 450.
+  for(let i=0;i<ids.length;i+=450){
+   const batch=writeBatch(db);
+   ids.slice(i,i+450).forEach(id=>batch.update(doc(db,"shifts",id),{responseStatus:"confirmed",responseAt:serverTimestamp()}));
+   await batch.commit();
+  }
   shiftPromptState.done=ids.length;
   navigator.vibrate?.(40);
   await loadEmployeeAgenda(user,employeeId);
