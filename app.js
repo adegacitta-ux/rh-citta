@@ -7,7 +7,7 @@ import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mj
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261213-pago1";
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths } from "./escala-mes.mjs?v=20261212-fixo1";
-import { buildDashboard } from "./dashboard.mjs?v=20261211-gorjeta1";
+import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
 import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPauloIso, rainLabel, weatherIcon, WEATHER_CACHE_KEY } from "./weather.mjs?v=20261214-tempo1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
@@ -1396,16 +1396,17 @@ async function loadPainel(){
  body.innerHTML='<p class="muted">Calculando...</p>';
  try{
   const month=to.slice(0,7);
-  const [clockSnap,paySnap,nightSnap,employeeSnap,goalSnap]=await Promise.all([
+  const [clockSnap,paySnap,nightSnap,employeeSnap,goalSnap,adjSnap]=await Promise.all([
    getDocs(clockEntriesRangeQuery(from,to)),
    getDocs(query(collection(db,"daily_payments"),where("date",">=",from),where("date","<=",to))),
    getDocs(query(collection(db,"service_nights"),where("date",">=",from),where("date","<=",to))),
    getDocs(collection(db,"employees")),
-   getDoc(doc(db,"goals",month))
+   getDoc(doc(db,"goals",month)),
+   getDocs(query(collection(db,"pay_adjustments"),where("date",">=",from),where("date","<=",to)))
   ]);
   const shifts=clockSnap.docs.map(d=>d.data()).filter(e=>e.entryAt&&(e.employeeId||e.uid)).map(e=>({employeeId:e.employeeId||e.uid,name:e.employeeName,day:clockEntryDayKey(e.entryAt),minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null})).filter(s=>s.day>=from&&s.day<=to);
   const nights=nightSnap.docs.map(d=>d.data());
-  const people=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights,employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()})),specialDay:await specialDayResolver()});
+  const people=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights,adjustments:adjSnap.docs.map(d=>({id:d.id,...d.data()})),employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()})),specialDay:await specialDayResolver()});
   painelState={from,to,month,goal:goalSnap.exists()?goalSnap.data():null,...buildDashboard({people,nights})};
   renderPainel();
  }catch(error){console.error("Erro no dashboard:",error);body.innerHTML='<p class="form-error">Não foi possível montar o dashboard. Verifique a conexão e tente novamente.</p>';}
@@ -1432,6 +1433,8 @@ function renderPainel(){
   <article class="painel-tile"><span>Custo médio por noite</span><b>${money(t.avgCostPerNight)}</b><small>${t.avgPeoplePerNight.toLocaleString("pt-BR")} pessoas por noite</small></article>
   <article class="painel-tile"><span>Faturamento estimado</span><b>${t.fee?money(t.revenue):"—"}</b><small>${t.fee?"Taxa de 10% lançada: "+money(t.fee):"Lance a taxa das noites"}</small></article>
   <article class="painel-tile"><span>Horas sobre o faturamento</span><b>${t.hourCostPercent===null?"—":t.hourCostPercent.toLocaleString("pt-BR")+"%"}</b><small>Quanto o valor-hora pesa no caixa</small></article>
+  <article class="painel-tile painel-tile-tip"><span>Gorjetas</span><b>${money(t.tipAmount)}</b><small>Total lançado no período</small></article>
+  <article class="painel-tile painel-tile-deduction"><span>Descontos</span><b>${t.deductionAmount>0?"−":""}${money(t.deductionAmount)}</b><small>Total lançado no período</small></article>
  </div>
  ${t.open>0?`<p class="painel-open">${money(t.open)} ainda a pagar${t.problemDays?" • "+t.problemDays+(t.problemDays===1?" dia com pendência (saída ou valor-hora)":" dias com pendência (saída ou valor-hora)"):""}. <button class="text-button" type="button" data-view="dashboard">Pagar em Hoje</button></p>`:""}`;
  const maxNight=Math.max(...s.nights.map(n=>n.teamCost),1);

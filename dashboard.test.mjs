@@ -50,3 +50,24 @@ test("open shift counts as a problem day and empty period is all zeros", () => {
   assert.equal(empty.totals.teamCost, 0);
   assert.equal(empty.nights.length, 0);
 });
+
+test("dashboard: totais de gorjeta e desconto (pagos e em aberto) sem mudar o custo da equipe", () => {
+  const people = buildPayDays({
+    employees,
+    shifts: [
+      { employeeId: "a", day: "2026-12-04", minutes: 240 },
+      { employeeId: "b", day: "2026-12-05", minutes: 300 },
+    ],
+    adjustments: [
+      { id: "x1", date: "2026-12-05", employeeId: "b", kind: "tip", amount: 30 },
+      { id: "x2", date: "2026-12-05", employeeId: "b", kind: "deduction", amount: 12.5 },
+    ],
+    payments: [
+      { date: "2026-12-04", employeeId: "a", status: "paid", minutes: 240, hourAmount: 60, serviceAmount: 0, tipAmount: 20, deductionAmount: 5, totalAmount: 75 },
+    ],
+  });
+  const d = buildDashboard({ people });
+  assert.equal(d.totals.tipAmount, 50);
+  assert.equal(d.totals.deductionAmount, 17.5);
+  assert.equal(d.totals.teamCost, 160);
+});

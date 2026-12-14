@@ -19,7 +19,7 @@ export function buildDashboard({ people = [], nights = [], feeRate = 0.1 } = {})
     return byNight.get(date);
   };
   const byPerson = [];
-  const totals = { minutes: 0, hourAmount: 0, serviceAmount: 0, teamCost: 0, paid: 0, open: 0, problemDays: 0, fee: 0, revenue: 0 };
+  const totals = { minutes: 0, hourAmount: 0, serviceAmount: 0, teamCost: 0, paid: 0, open: 0, problemDays: 0, fee: 0, revenue: 0, tipAmount: 0, deductionAmount: 0 };
 
   for (const p of people) {
     const row = { employeeId: p.employeeId, name: p.name, minutes: 0, nights: 0, hourAmount: 0, serviceAmount: 0, total: 0, open: 0 };
@@ -31,6 +31,9 @@ export function buildDashboard({ people = [], nights = [], feeRate = 0.1 } = {})
       // Custo da equipe = horas + taxa. Gorjeta (dinheiro do cliente) e desconto (mercadoria)
       // ficam fora, para o dashboard não mudar quando eles são lançados.
       const total = roundMoney(hourAmount + serviceAmount);
+      // Só os totais do período (pagos ou não), à parte do custo da equipe.
+      totals.tipAmount += Number(shown.tipAmount) || 0;
+      totals.deductionAmount += Number(shown.deductionAmount) || 0;
       row.minutes += minutes; row.hourAmount += hourAmount; row.serviceAmount += serviceAmount; row.total += total;
       if (minutes > 0 || serviceAmount > 0) row.nights += 1;
       if (d.paid) totals.paid += total; else totals.open += total;
@@ -80,6 +83,8 @@ export function buildDashboard({ people = [], nights = [], feeRate = 0.1 } = {})
       serviceAmount: roundMoney(totals.serviceAmount),
       teamCost: roundMoney(totals.teamCost),
       paid: roundMoney(totals.paid),
+      tipAmount: roundMoney(totals.tipAmount),
+      deductionAmount: roundMoney(totals.deductionAmount),
       open: roundMoney(totals.open),
       problemDays: totals.problemDays,
       fee: roundMoney(totals.fee),
