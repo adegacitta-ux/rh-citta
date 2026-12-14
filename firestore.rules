@@ -206,6 +206,30 @@ service cloud.firestore {
         && resource.data.uid == employeeIdForAuth());
     }
 
+    // Avisos de indisponibilidade para a tela Hoje da gestão (14/12/2026): o colaborador só cria
+    // o próprio aviso (Não vou, mudou para Vou, Não posso trabalhar, Já posso trabalhar), com a hora
+    // do servidor e seen=false. Só o RH lê e marca como visto; ninguém mais edita.
+    match /absence_notices/{noticeId} {
+      allow read: if isAdmin();
+      allow create: if isActiveEmployee()
+        && request.resource.data.keys().hasAll(['uid', 'kind', 'date', 'refId', 'reason', 'seen', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'kind', 'date', 'refId', 'reason', 'seen', 'createdAt'])
+        && request.resource.data.uid == employeeIdForAuth()
+        && request.resource.data.kind in ['declined', 'undeclined', 'off_added', 'off_removed']
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.refId is string
+        && request.resource.data.refId.size() <= 200
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 120
+        && request.resource.data.seen == false
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen', 'seenAt'])
+        && request.resource.data.seen == true;
+      allow delete: if isAdmin();
+    }
+
 
     // Trava de duplicidade do ponto: no máximo uma entrada aberta por colaborador.
     // time_entry_locks/{employeeId} aponta para a entrada aberta. A entrada nova só

@@ -139,3 +139,28 @@ test("pending shift prompt lists only future unanswered shifts, sorted", async (
   assert.deepEqual(p.days, ["Qua 16/12", "Sex 18/12"]);
   assert.equal(pendingShiftPrompt([], "2026-12-14").count, 0);
 });
+
+test("absence notice kind: only real availability changes", async () => {
+  const { absenceNoticeKind } = await import("./escala-mes.mjs");
+  assert.equal(absenceNoticeKind("pending", "declined"), "declined");
+  assert.equal(absenceNoticeKind("confirmed", "declined"), "declined");
+  assert.equal(absenceNoticeKind("declined", "confirmed"), "undeclined");
+  assert.equal(absenceNoticeKind("pending", "confirmed"), null);
+  assert.equal(absenceNoticeKind("declined", "declined"), null);
+});
+
+test("absence notice view: text per kind, newest first, seen hidden", async () => {
+  const { absenceNoticeView } = await import("./escala-mes.mjs");
+  const ts = ms => ({ toMillis: () => ms });
+  const v = absenceNoticeView([
+    { id: "a", uid: "b", kind: "declined", date: "2026-12-16", createdAt: ts(1) },
+    { id: "b", uid: "b", kind: "off_added", date: "2026-12-18", reason: "médico", createdAt: ts(3) },
+    { id: "c", uid: "k", kind: "off_removed", date: "2026-12-12", createdAt: ts(2) },
+    { id: "d", uid: "k", kind: "undeclined", date: "2026-12-17", createdAt: ts(4) },
+    { id: "e", uid: "k", kind: "declined", date: "2026-12-17", createdAt: ts(5), seen: true },
+    { id: "f", uid: "k", kind: "hack", date: "2026-12-17", createdAt: ts(6) },
+  ], { b: "Bruno Silva", k: "Keyse" }, "2026-12-14");
+  assert.deepEqual(v.map(x => x.text), ["Keyse agora vai na Qui 17/12", "Bruno não pode trabalhar na Sex 18/12", "Keyse já pode trabalhar na Sáb 12/12", "Bruno não vai na Qua 16/12"]);
+  assert.equal(v[1].reason, "médico"); assert.equal(v[1].bad, true); assert.equal(v[0].bad, false);
+  assert.equal(v[2].past, true);
+});
