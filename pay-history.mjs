@@ -46,7 +46,7 @@ export function buildPayHistory({ payments = [], bonuses = [], employeeId = "", 
     g.serviceAmount += Number(p.serviceAmount) || 0;
     g.tipAmount += Number(p.tipAmount) || 0;
     g.deductionAmount += Number(p.deductionAmount) || 0;
-    g.days.push({ date: p.date, amount: round(p.totalAmount), minutes: Number(p.minutes) || 0 });
+    g.days.push({ date: p.date, amount: round(p.totalAmount), minutes: Number(p.minutes) || 0, tipAmount: round(p.tipAmount), deductionAmount: round(p.deductionAmount) });
   }
   for (const b of bonuses) {
     if (!b || b.status !== "paid" || !b.employeeId) continue;
@@ -93,6 +93,35 @@ export function buildPayHistory({ payments = [], bonuses = [], employeeId = "", 
     total: round(items.reduce((s, it) => s + it.amount, 0)),
     totals,
     count: items.length,
+  };
+}
+
+// Filtro "Só gorjetas" / "Só descontos": total do período, total por pessoa e os
+// pagamentos que tiveram esse valor (com os dias trabalhados em que ele foi lançado).
+export function adjustmentView(history, kind) {
+  const field = kind === "deduction" ? "deductionAmount" : "tipAmount";
+  const items = (history?.items || []).filter((it) => it.kind === "days" && it[field] > 0).map((it) => ({
+    key: it.key, employeeId: it.employeeId, name: it.name, paidDate: it.paidDate, paidTime: it.paidTime,
+    amount: it[field], days: it.days.filter((d) => d[field] > 0).map((d) => ({ date: d.date, amount: d[field] })),
+  }));
+  const people = new Map();
+  for (const it of items) {
+    const p = people.get(it.employeeId) || { employeeId: it.employeeId, name: it.name, amount: 0, days: 0 };
+    p.amount = round(p.amount + it.amount); p.days += it.days.length;
+    people.set(it.employeeId, p);
+  }
+  const byDate = [];
+  for (const it of items) {
+    let d = byDate[byDate.length - 1];
+    if (!d || d.date !== it.paidDate) { d = { date: it.paidDate, total: 0, items: [] }; byDate.push(d); }
+    d.items.push(it); d.total = round(d.total + it.amount);
+  }
+  return {
+    kind: field === "tipAmount" ? "tip" : "deduction",
+    total: round(items.reduce((s, it) => s + it.amount, 0)),
+    days: items.reduce((s, it) => s + it.days.length, 0),
+    people: [...people.values()].sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name)),
+    items, byDate,
   };
 }
 
