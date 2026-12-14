@@ -1,8 +1,8 @@
 # Academia Città (fase 2, primeira versão)
 
-- **Onde**: colaborador › Mais › Academia Città. RH › Checklists › Academia: cursos, aulas, vídeo, perguntas, prévia ("ver como a equipe vê") e quem já fez.
+- **Onde**: colaborador › Mais › Academia Città. RH › menu lateral › Academia (tela própria, abaixo de Checklists): cursos, aulas, vídeo, perguntas, prévia ("ver como a equipe vê") e quem já fez.
 - **Conteúdo no Firestore**: `academy_courses/{id}` (nome, frase, ícone, situação Rascunho/Publicado/Arquivado, ordem) e `academy_lessons/{id}` (curso, ordem, título, resumo, minutos, XP 1–100, vídeo do YouTube, texto, perguntas com 4 alternativas + certa + dica, visível ou escondida). Só o RH grava; a equipe lê só curso publicado e aula visível; ninguém apaga (arquivar/esconder).
-- **Curso inicial**: "Vinhos para Iniciantes" (`academia-curso.mjs`) é importado sozinho na primeira vez que o RH abre Checklists › Academia, com os mesmos ids de aula (progresso e XP de quem já fez continuam valendo).
+- **Curso inicial**: "Vinhos para Iniciantes" (`academia-curso.mjs`) é importado sozinho na primeira vez que o RH abre a Academia no menu lateral, com os mesmos ids de aula (progresso e XP de quem já fez continuam valendo).
 - **Regras** (`academia.mjs`, testes em `academia.test.mjs`): aulas abrem em ordem; vídeo libera a avaliação com 80% assistido (segundos realmente tocados; sem player, "Abrir no YouTube" + "Já assisti"); 5 perguntas sorteadas de 10; passa com 80%; 3 tentativas e pausa de 24 h; só dicas de revisão, sem gabarito.
 - **XP**: aula aprovada = evento `academy_lesson` (id `{emp}_academy_lesson_training_{aula}`), uma vez por aula, no mesmo saldo da capivara. Os pontos são o XP da aula no Firestore (a regra confere com `academy_lessons/{aula}.xp` e exige aula visível). Mudar o XP depois não altera o que já foi ganho.
 - **Dinheiro**: desligado. A Academia vale só XP e conquistas (medalhas calculadas no aparelho). Ligar recompensa em dinheiro é outra entrega, sem retroativo.

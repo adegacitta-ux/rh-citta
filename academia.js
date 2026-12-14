@@ -1,4 +1,4 @@
-// Academia Città — telas do colaborador (Mais › Academia Città) e do RH (Checklists › Academia).
+// Academia Città — telas do colaborador (Mais › Academia Città) e do RH (menu lateral › Academia).
 // Conteúdo no Firestore: academy_courses (cursos) e academy_lessons (aulas, vídeo e perguntas),
 // editados pelo RH. Progresso em academy_progress/{id}. Regras puras em academia.mjs (testadas) e
 // segurança no firestore.rules. Leituras: cursos publicados + aulas ativas + 1 progresso ao abrir.
@@ -11,7 +11,7 @@ import {
   ACADEMY_RULES, LIMITS, MONEY_REWARDS_ENABLED, catalogView, findLesson, seedCatalog, lessonStates, courseSummary, badgeList,
   earnedBadges, newAttempt, attemptStillValid, gradeAttempt, submittedRecord, progressAfterSubmit, progressAfterVideo,
   academyXpEvent, mergeWatched, watchedPct, renderLessonContent, adminRows, cleanCourse, cleanLesson, newId, selectQuestions
-} from "./academia.mjs?v=20261214-academia2";
+} from "./academia.mjs?v=20261214-academia3";
 
 const COURSES = "academy_courses";
 const LESSONS = "academy_lessons";
@@ -389,10 +389,21 @@ function onChange(event) {
 }
 
 // =====================================================================
-// RH — Checklists › Academia: cursos, aulas, perguntas, prévia e quem já fez
+// RH — menu lateral › Academia: cursos, aulas, perguntas, prévia e quem já fez
 // =====================================================================
 const ad = { body: null, employees: [], isCurrent: () => true, catalog: { courses: [], lessons: [] }, progress: [], view: "list", courseId: null, lessonId: null, draft: null, reportCourseId: null, busy: false, previewDraft: false, from: "course" };
 const uid = () => auth.currentUser?.uid || null;
+
+// Tela própria do RH no menu lateral (Academia), fora de Checklists.
+export async function renderAcademyPage(content) {
+  content.innerHTML = `<div class="welcome-row"><div><div class="eyebrow">TREINAMENTO DA EQUIPE</div><h1>Academia Città</h1><p class="muted">Cursos em vídeo com perguntas. Quem passa ganha XP (uma vez por aula). Sem dinheiro por enquanto.</p></div></div>
+    <div id="acAdminPage"><p class="muted">Carregando…</p></div>`;
+  const body = content.querySelector("#acAdminPage");
+  let employees = [];
+  try { employees = (await getDocs(collection(db, "employees"))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) { console.warn(e); }
+  if (!body.isConnected) return; // o RH trocou de tela enquanto carregava
+  return renderAcademyAdmin(body, employees, () => body.isConnected);
+}
 
 export async function renderAcademyAdmin(body, employees = [], isCurrent = () => true) {
   Object.assign(ad, { body, employees, isCurrent, view: "list" });

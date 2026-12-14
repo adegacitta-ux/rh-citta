@@ -15,7 +15,6 @@ import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, le
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261213-horas1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { pushState, enablePush, disablePush } from "./push.js?v=20261213-push1";
-import { renderAcademyAdmin as renderAcademyAdminView } from "./academia.js?v=20261214-academia2";
 
 const ITEMS = "checklist_items";
 const TEMPLATES = "checklist_templates";
@@ -583,7 +582,6 @@ export async function renderChecklistAdmin(content) {
       <button type="button" data-ck-tab="tarefas">Tarefas</button>
       <button type="button" data-ck-tab="xp">XP e níveis</button>
       <button type="button" data-ck-tab="historico">Histórico</button>
-      <button type="button" data-ck-tab="academia">Academia</button>
     </nav>
     <div id="ckAdminBody"><p class="muted">Carregando…</p></div>`;
   content.querySelector(".ck-admin-tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-ck-tab]"); if (b) showAdminTab(b.dataset.ckTab); });
@@ -630,7 +628,7 @@ function showAdminTab(tab) {
   const body = document.getElementById("ckAdminBody");
   if (!body) return;
   body.innerHTML = '<p class="muted">Carregando…</p>';
-  ({ hoje: renderToday, faltantes: renderMissing, tarefas: renderTemplates, xp: renderXpAdmin, historico: renderHistory, academia: renderAcademyAdmin }[tab] || renderToday)();
+  ({ hoje: renderToday, faltantes: renderMissing, tarefas: renderTemplates, xp: renderXpAdmin, historico: renderHistory }[tab] || renderToday)();
 }
 
 // --- Hoje: por data, turno, pessoa e função ---
@@ -981,12 +979,6 @@ async function loadAdminHistory(mode) {
       out.innerHTML = hist.length ? hist.map((h) => `<details class="ck-row"><summary><span class="ck-row-name">${esc(dayLabel(h.day))}</span><span class="ck-mini"><i style="width:${h.progress.percent}%"></i></span><b>${h.progress.done}/${h.progress.total}</b></summary>${h.items.sort((a, b) => (a.order || 0) - (b.order || 0)).map((it) => `<div class="ck-line"><span>${it.status === "done" ? "✅" : it.status === "cancelled" ? "✖" : "⬜"} ${esc(it.title)}</span><small>${it.status === "done" ? "feita " + esc(dateTimeLabel(it.doneAt)) + (it.xpAwarded ? " · +" + it.xpAwarded + " XP" : "") : it.status === "cancelled" ? "cancelada" : "pendente"}</small></div>`).join("")}</details>`).join("") : '<p class="muted">Sem tarefas nesses dias.</p>';
     }
   } catch (e) { console.error(e); out.innerHTML = missingRulesMessage(e); }
-}
-
-// --- Academia Città: quem já fez as aulas (tela em academia.js) ---
-function renderAcademyAdmin() {
-  const body = document.getElementById("ckAdminBody");
-  renderAcademyAdminView(body, adm.employees, () => adm.tab === "academia");
 }
 
 // --- Eventos do painel ---
