@@ -177,3 +177,33 @@ export function holdAnswer(config) {
   const item = (config.faq || []).find(entry => entry.a && /segura|reservad|toler/i.test(entry.q));
   return item ? item.a : "";
 }
+
+// Lembrete no dia da reserva (a equipe manda pelo WhatsApp para diminuir quem não aparece).
+// Serve para pedidos do site e para reservas da agenda (sem telefone: abre o WhatsApp para escolher o contato).
+export function reminderMessage(reservation, holdText = "") {
+  let first = String(reservation.name || "").trim().split(/\s+/)[0] || "";
+  if (!/\p{L}/u.test(first)) first = "";
+  else if (first === first.toUpperCase()) first = first.charAt(0) + first.slice(1).toLowerCase();
+  const people = Number(reservation.people) || 0;
+  const when = reservation.time ? "hoje às " + reservation.time : "hoje à noite";
+  return [
+    "Olá" + (first ? ", " + first : "") + "! Aqui é do Città Boteco de Vinhos 🍷",
+    "Passando para lembrar da sua reserva: te esperamos *" + when + "*" + (people ? " (" + people + (people === 1 ? " pessoa)." : " pessoas).") : "."),
+    holdText ? holdText : "",
+    "Se mudar alguma coisa, é só responder aqui. Até mais tarde!"
+  ].filter(Boolean).join("\n");
+}
+
+// Telefone escrito no texto da agenda, ex.: "Ana (19) 99999-1234 - 4 pessoas".
+export function phoneInText(text) {
+  const match = String(text || "").match(/(?:\+?55\s*)?\(?\d{2}\)?[\s.-]*9?\d{4}[\s.-]?\d{4}/);
+  if (!match) return "";
+  const d = onlyDigits(match[0]).replace(/^55(?=\d{10,11}$)/, "");
+  return d.length === 10 || d.length === 11 ? d : "";
+}
+
+export function reminderLink(reservation, holdText = "") {
+  const text = "?text=" + encodeURIComponent(reminderMessage(reservation, holdText));
+  const phone = onlyDigits(reservation.phone);
+  return (phone ? whatsappLink(phone) : "https://wa.me/") + text;
+}
