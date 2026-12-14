@@ -70,16 +70,28 @@ export function buildPayHistory({ payments = [], bonuses = [], employeeId = "", 
     if (!d || d.date !== it.paidDate) { d = { date: it.paidDate, total: 0, items: [] }; byDate.push(d); }
     d.items.push(it); d.total = round(d.total + it.amount);
   }
+  // Extrato consolidado (por pessoa e do período): horas, taxa, gorjeta, desconto e bônus.
+  const sums = () => ({ hourAmount: 0, serviceAmount: 0, tipAmount: 0, deductionAmount: 0, bonusAmount: 0 });
+  const addTo = (acc, it) => {
+    acc.hourAmount = round(acc.hourAmount + it.hourAmount);
+    acc.serviceAmount = round(acc.serviceAmount + it.serviceAmount);
+    acc.tipAmount = round(acc.tipAmount + it.tipAmount);
+    acc.deductionAmount = round(acc.deductionAmount + it.deductionAmount);
+    if (it.kind === "bonus") acc.bonusAmount = round(acc.bonusAmount + it.amount);
+  };
   const perPerson = new Map();
+  const totals = sums();
   for (const it of items) {
-    const p = perPerson.get(it.employeeId) || { employeeId: it.employeeId, name: it.name, total: 0, count: 0 };
+    const p = perPerson.get(it.employeeId) || { employeeId: it.employeeId, name: it.name, total: 0, count: 0, ...sums() };
     p.total = round(p.total + it.amount); p.count++;
+    addTo(p, it); addTo(totals, it);
     perPerson.set(it.employeeId, p);
   }
   return {
     items, byDate,
     people: [...perPerson.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)),
     total: round(items.reduce((s, it) => s + it.amount, 0)),
+    totals,
     count: items.length,
   };
 }

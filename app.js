@@ -8,7 +8,7 @@ import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMess
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths } from "./escala-mes.mjs?v=20261212-fixo1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-gorjeta1";
-import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts } from "./pay-history.mjs?v=20261212-hist1";
+import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts } from "./pay-history.mjs?v=20261214-extrato1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261213-push1";
@@ -3359,6 +3359,21 @@ function payHistItem(it){
  const detail=it.kind==="days"&&it.days.length>1?`<details class="pay-details"><summary>Ver dias</summary><ul class="pay-days">${it.days.map(d=>`<li class="pay-day"><div class="pay-day-info"><b>${dateLabel(d.date)}</b>${d.minutes?`<small>${clockFormatMinutes(d.minutes)}</small>`:""}</div><div class="pay-day-action"><strong>${money(d.amount)}</strong></div></li>`).join("")}</ul></details>`:"";
  return `<li class="pay-hist-item"><div class="pay-hist-row"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(it.name))}</span><div class="pay-who"><b>${escapeHtml(it.name)}</b><small>${escapeHtml(what)}</small>${parts.length?`<small>${parts.join(" + ")}</small>`:""}</div><div class="pay-card-total"><strong>${money(it.amount)}</strong><small>às ${escapeHtml(it.paidTime)}</small></div></div>${detail}</li>`;
 }
+// Extrato consolidado do período: quanto foi de horas, taxa, gorjeta, desconto e bônus.
+function payHistExtrato(t){
+ const rows=[["Horas",t.hourAmount,""],["Taxa de serviço",t.serviceAmount,""],["Gorjetas",t.tipAmount,"is-tip"],["Descontos",t.deductionAmount,"is-deduction"]];
+ if(t.bonusAmount>0)rows.push(["Bônus da meta",t.bonusAmount,""]);
+ return `<dl class="pay-hist-extrato">${rows.map(([label,value,cls])=>`<div class="${cls}"><dt>${label}</dt><dd>${cls==="is-deduction"&&value>0?"−":""}${money(value)}</dd></div>`).join("")}</dl>`;
+}
+function payHistParts(p){
+ const parts=[];
+ if(p.hourAmount>0)parts.push("horas "+money(p.hourAmount));
+ if(p.serviceAmount>0)parts.push("taxa "+money(p.serviceAmount));
+ parts.push(`<span class="is-tip">gorjeta ${money(p.tipAmount)}</span>`);
+ parts.push(`<span class="is-deduction">desconto ${p.deductionAmount>0?"−":""}${money(p.deductionAmount)}</span>`);
+ if(p.bonusAmount>0)parts.push("bônus "+money(p.bonusAmount));
+ return parts.join(" • ");
+}
 function renderPayHistory(){
  const list=document.getElementById("payHistList"),summary=document.getElementById("payHistSummary"),select=document.getElementById("payHistPerson");
  if(!list||!payHistoryData)return;
@@ -3370,7 +3385,7 @@ function renderPayHistory(){
  select.innerHTML=`<option value="">Todos</option>`+[...known].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,name])=>`<option value="${escapeHtml(id)}" ${id===chosen?"selected":""}>${escapeHtml(name)}</option>`).join("");
  const h=chosen?buildPayHistory({...payHistoryData,employeeId:chosen}):all;
  const who=chosen?known.get(chosen):"";
- summary.innerHTML=`<div class="pay-summary-main"><span>Total pago${who?" a "+escapeHtml(who):""}</span><b>${money(h.total)}</b><small>${h.count?h.count+(h.count===1?" pagamento":" pagamentos"):"Nenhum pagamento"}</small></div>`+(!chosen&&h.people.length>1?`<details class="pay-hist-people"><summary>Por pessoa (${h.people.length})</summary><ul>${h.people.map(p=>`<li><button class="text-button" type="button" data-hist-person="${escapeHtml(p.employeeId)}">${escapeHtml(p.name)}</button><b>${money(p.total)}</b></li>`).join("")}</ul></details>`:"");
+ summary.innerHTML=`<div class="pay-summary-main"><span>Total pago${who?" a "+escapeHtml(who):""}</span><b>${money(h.total)}</b><small>${h.count?h.count+(h.count===1?" pagamento":" pagamentos"):"Nenhum pagamento"}</small></div>`+(h.count?payHistExtrato(h.totals):"")+(!chosen&&h.people.length>1?`<details class="pay-hist-people"><summary>Por pessoa (${h.people.length})</summary><ul>${h.people.map(p=>`<li><div class="pay-hist-person-row"><button class="text-button" type="button" data-hist-person="${escapeHtml(p.employeeId)}">${escapeHtml(p.name)}</button><b>${money(p.total)}</b></div><small class="pay-hist-person-parts">${payHistParts(p)}</small></li>`).join("")}</ul></details>`:"");
  summary.querySelectorAll("[data-hist-person]").forEach(b=>b.addEventListener("click",()=>{select.value=b.dataset.histPerson;renderPayHistory();}));
  list.innerHTML=h.count?h.byDate.map(d=>`<section class="pay-hist-day"><h3><span>${escapeHtml(payHistWeekday(d.date))}</span><b>${money(d.total)}</b></h3><ul>${d.items.map(payHistItem).join("")}</ul></section>`).join(""):'<p class="pay-empty">Nenhum pagamento marcado neste período.</p>';
 }
