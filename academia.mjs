@@ -260,14 +260,23 @@ export function progressAfterSubmit(progress, employeeId, lesson, record, rules 
   cur.attempts = [...(cur.attempts || []), record].slice(-rules.keepAttempts);
   if (record.passed && !cur.passedAt) { cur.passedAt = record.submittedAt; cur.xp = lesson.xp || 0; }
   lessons[lesson.id] = cur;
-  return { employeeId, lessons };
+  return keepWelcome(progress, { employeeId, lessons });
 }
 export function progressAfterVideo(progress, employeeId, lessonId, mode, now = Date.now()) {
   const lessons = { ...(progress?.lessons || {}) };
   const cur = { ...(lessons[lessonId] || {}) };
   if (!cur.videoDoneAt) { cur.videoDoneAt = now; cur.videoMode = mode === "declarado" ? "declarado" : "player"; }
   lessons[lessonId] = cur;
-  return { employeeId, lessons };
+  return keepWelcome(progress, { employeeId, lessons });
+}
+
+// --- Boas-vindas antes da Academia (Ronan, 14/12) ---
+// A pessoa conclui as Boas-vindas uma vez; a data fica no próprio progresso (welcomeDoneAt, ms).
+// É só uma ordem de passos na tela, não vale XP nem dinheiro.
+export function welcomeDone(progress) { return Number(progress?.welcomeDoneAt) > 0; }
+function keepWelcome(progress, next) { return welcomeDone(progress) ? { ...next, welcomeDoneAt: Number(progress.welcomeDoneAt) } : next; }
+export function progressAfterWelcome(progress, employeeId, now = Date.now()) {
+  return { employeeId, lessons: { ...(progress?.lessons || {}) }, welcomeDoneAt: welcomeDone(progress) ? Number(progress.welcomeDoneAt) : now };
 }
 
 /** Linhas do painel do RH para um curso: uma por pessoa ativa. */

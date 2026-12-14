@@ -1591,3 +1591,17 @@ button.gm-stage{cursor:pointer}
 .ac-q-hint{display:block;margin-top:6px;color:#8a909b}
 .btn.is-fake{display:inline-block;opacity:.6;cursor:default}
 .ac-admin-toast{position:fixed;z-index:50;left:50%;bottom:24px;transform:translateX(-50%);padding:10px 16px;border-radius:20px;background:#262b35;color:#fff;font:600 13px "DM Sans",Arial,sans-serif;box-shadow:0 10px 24px -10px #0006}
+
+/* Boas-vindas (PR 103) */
+.emp-welcome h3{margin-top:14px}
+.emp-welcome p{margin:0 0 6px;color:#4a5160;line-height:1.5}
+.emp-welcome-open{font-size:15px;color:#262b35!important}
+.emp-welcome-steps{margin:4px 0 16px;padding-left:20px;color:#4a5160;line-height:1.7}
+.emp-welcome-banner{display:flex;align-items:stretch;gap:6px;margin:0 0 12px}
+.emp-welcome-open-btn{flex:1;display:flex;align-items:center;gap:10px;text-align:left;background:#fff;border:1px solid #e6d9c4;border-left:4px solid #713c36;border-radius:14px;padding:10px 12px;font:inherit;color:#262b35;cursor:pointer}
+.emp-welcome-open-btn span{flex:1;display:flex;flex-direction:column}
+.emp-welcome-open-btn small{color:#8a92a0;font-size:12px}
+.emp-welcome-open-btn i{font-style:normal;color:#713c36;font-size:20px}
+.emp-welcome-close{border:0;background:transparent;color:#8a92a0;font-size:16px;padding:0 8px;cursor:pointer}
+.emp-welcome-done p{margin:0 0 10px;color:#4a5160}
+.emp-welcome-ok{color:#2f6b3a!important;font-weight:600}
