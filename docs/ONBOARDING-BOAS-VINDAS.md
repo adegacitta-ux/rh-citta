@@ -18,6 +18,7 @@ A integração apresenta a história e a cultura da casa. Sua conclusão é pré
 - O módulo de ponto deve continuar livre e acessível para o colaborador desde o primeiro acesso.
 - A leitura/conclusão da integração é pré-requisito apenas para acessar os cursos e as aulas da Academia Città.
 - Não bloquear, atrasar ou esconder as funções de ponto por causa do onboarding.
+- Não incluir botão, link ou chamada “Marcar ponto” dentro da tela de boas-vindas/integração.
 - A conclusão deve ficar registrada permanentemente, associada ao colaborador e com data e horário.
 - Não criar cadastro paralelo de colaboradores nem duplicar dados do RH.
 - Preservar os fluxos, autenticação, permissões e dados existentes, alterando somente o necessário para implementar os requisitos descritos.
@@ -58,7 +59,6 @@ Seja bem-vindo ao Città! Nossa história continua sendo escrita todos os dias, 
 2. Conheça nosso ambiente e nossa proposta.
 3. Saiba como funciona o atendimento.
 4. Conheça a Academia Città e os treinamentos disponíveis depois de concluir esta integração.
-5. Marque seu ponto — essa função já fica disponível desde o primeiro acesso.
 
 ## 4. Conclusão da integração e liberação da Academia
 
@@ -75,7 +75,8 @@ Seja bem-vindo ao Città! Nossa história continua sendo escrita todos os dias, 
 ## 5. Ponto
 
 - A funcionalidade de ponto permanece disponível normalmente desde o primeiro acesso, antes, durante e depois da integração.
-- O item “Marcar ponto” deve direcionar para a funcionalidade de ponto existente, respeitando as regras atuais de autenticação, localização e registro.
+- O acesso ao ponto deve continuar pelo local/atalho próprio já existente no aplicativo, fora da tela de boas-vindas/integração.
+- Não incluir botão, link ou chamada para marcar ponto dentro do conteúdo de boas-vindas.
 - A integração e a liberação da Academia não podem alterar cálculos, permissões, regras do Firestore ou histórico do ponto.
 - Não criar um segundo mecanismo de registro de ponto.
 
@@ -97,7 +98,8 @@ O aplicativo do colaborador deve oferecer uma opção clara para encerrar a sess
 
 - [ ] A tela apresenta o título, a mensagem de boas-vindas e a história do Città conforme esta especificação.
 - [ ] A experiência funciona em telas móveis e o conteúdo inicial é textual.
-- [ ] O colaborador consegue acessar o ponto desde o primeiro acesso, sem concluir a integração.
+- [ ] A tela de boas-vindas não contém botão, link ou chamada “Marcar ponto”.
+- [ ] O colaborador consegue acessar o ponto desde o primeiro acesso, sem concluir a integração, pelo acesso próprio já existente no aplicativo.
 - [ ] Antes da conclusão, os cursos e as aulas da Academia permanecem bloqueados para o colaborador.
 - [ ] A ação “Concluir integração” registra colaborador, data e horário.
 - [ ] O registro permanece após logout, novo login e troca de dispositivo.
@@ -118,4 +120,4 @@ Implementar de forma isolada e incremental. A liberação dos cursos deve ser co
 
 Preservar integralmente o ponto e a fila de sincronização offline. Testar conclusão, persistência após novo login, bloqueio/liberação da Academia, logout e ponto offline. Não fazer merge nem publicar sem revisão.
 
-**Decisões registradas:** integração textual com a história do Città; conclusão obrigatória antes de liberar todos os cursos e aulas da Academia; registro permanente com data e horário; ponto acessível desde o primeiro login; logout sem perda de dados ou marcações pendentes.
+**Decisões registradas:** integração textual com a história do Città; conclusão obrigatória antes de liberar todos os cursos e aulas da Academia; registro permanente com data e horário; ponto acessível desde o primeiro login pelo acesso próprio do aplicativo, sem botão na tela de boas-vindas; logout sem perda de dados ou marcações pendentes.
