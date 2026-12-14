@@ -1603,3 +1603,5 @@ button.gm-stage{cursor:pointer}
 .emp-welcome-open-btn small{color:#8a92a0;font-size:12px}
 .emp-welcome-open-btn i{font-style:normal;color:#713c36;font-size:20px}
 .emp-welcome-close{border:0;background:transparent;color:#8a92a0;font-size:16px;padding:0 8px;cursor:pointer}
+.emp-welcome-done p{margin:0 0 10px;color:#4a5160}
+.emp-welcome-ok{color:#2f6b3a!important;font-weight:600}

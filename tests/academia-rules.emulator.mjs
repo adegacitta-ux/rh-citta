@@ -124,6 +124,16 @@ await check("XP: quando o RH muda o XP da aula, a regra segue o valor novo", ass
 })()));
 await check("colaborador lê o próprio evento da Academia", assertSucceeds(getDoc(doc(ana, "gamificationEvents/ana_academy_lesson_training_aula-tipos"))));
 
+// Boas-vindas antes da Academia (welcomeDoneAt em ms, no próprio progresso)
+const bia = env.authenticatedContext("bia", { email: "b@x.com", email_verified: true }).firestore();
+const bprog = (extra = {}) => ({ employeeId: "bia", lessons: {}, updatedAt: serverTimestamp(), ...extra });
+await check("boas-vindas: NÃO grava data em texto", assertFails(setDoc(doc(bia, "academy_progress/bia"), bprog({ welcomeDoneAt: "ontem" }))));
+await check("boas-vindas: grava a conclusão (ms)", assertSucceeds(setDoc(doc(bia, "academy_progress/bia"), bprog({ welcomeDoneAt: 1765720000000 }))));
+await check("boas-vindas: NÃO troca a data depois", assertFails(setDoc(doc(bia, "academy_progress/bia"), bprog({ welcomeDoneAt: 1765729999999 }))));
+await check("boas-vindas: NÃO apaga a conclusão", assertFails(setDoc(doc(bia, "academy_progress/bia"), bprog())));
+await check("boas-vindas: salvar aula mantendo a data passa", assertSucceeds(setDoc(doc(bia, "academy_progress/bia"), bprog({ welcomeDoneAt: 1765720000000, lessons: { "aula-tipos": { videoDoneAt: 1, videoMode: "player" } } }))));
+await check("boas-vindas: NÃO grava a de outra pessoa", assertFails(setDoc(doc(ana, "academy_progress/bia"), bprog({ welcomeDoneAt: 1765720000000 }))));
+
 await env.cleanup();
 console.log(`\n${ok} ok, ${fail} falharam`);
 process.exit(fail ? 1 : 0);

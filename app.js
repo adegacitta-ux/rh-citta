@@ -12,9 +12,9 @@ import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPaul
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
-import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261214-academia3";
-import { mountAcademy, refreshAcademy, renderAcademyPage } from "./academia.js?v=20261214-academia3";
-import { welcomeHtml, welcomeBannerHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-boasvindas1";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261214-boasvindas2";
+import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone } from "./academia.js?v=20261214-boasvindas2";
+import { welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-boasvindas2";
 import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices, buildHourlyServiceShares, serviceNightMethod, formatShareHours } from "./taxa.mjs?v=20261213-horas1";
 
@@ -245,7 +245,7 @@ const EMPLOYEE_TABS=[
  {id:"boasvindas",label:"Boas-vindas",more:true,icon:'<path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z"/>'},
  {id:"compras",label:"Lista de compras",more:true,icon:'<path d="M3 4h2.2l2.2 11h10.4l2-8H6.3"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/>'},
  {id:"desenvolvimento",label:"Meu Desenvolvimento",more:true,afterSixMonths:true,icon:'<path d="M4 19h16"/><path d="M7 15l3-4 3 2 4-6"/><path d="M15 7h2v2"/>'},
- {id:"academia",label:"Academia Città",more:true,afterSixMonths:true,icon:'<path d="M3 9l9-4 9 4-9 4z"/><path d="M7 11v4c0 1.5 2.5 3 5 3s5-1.5 5-3v-4"/>'},
+ {id:"academia",label:"Academia Città",more:true,icon:'<path d="M3 9l9-4 9 4-9 4z"/><path d="M7 11v4c0 1.5 2.5 3 5 3s5-1.5 5-3v-4"/>'},
  {id:"meta",label:"Meta",more:true,afterSixMonths:true,icon:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>'},
  {id:"mensagem",label:"Mensagem",more:true,afterSixMonths:true,icon:'<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/>'}
 ];
@@ -306,18 +306,28 @@ function bindEmployeeFeedback(user){
   finally{clearTimeout(slow);button.disabled=false;button.textContent=label;}
  });
 }
-// Boas-vindas (PR 103): só texto; "Marcar ponto" abre a aba Ponto que já existe. Aviso no Ponto
-// só para quem é novo, até fechar no ✕ (guardado no celular). Nada bloqueia o ponto.
-function bindEmployeeWelcome(isNewcomer){
- document.querySelector('[data-emp-view="boasvindas"]')?.addEventListener("click",e=>{if(e.target.closest("[data-welcome-ponto]"))showEmployeeTab("ponto");});
- const box=document.getElementById("employeeWelcomeBanner");if(!box)return;
- let dismissed=false;try{dismissed=!!localStorage.getItem(WELCOME_DISMISS_KEY);}catch(e){}
- if(!showWelcomeBanner({isNewcomer,dismissed})){box.innerHTML="";return;}
- box.innerHTML=welcomeBannerHtml();
- box.addEventListener("click",e=>{
-  if(e.target.closest("[data-welcome-close]")){try{localStorage.setItem(WELCOME_DISMISS_KEY,String(Date.now()));}catch(err){}box.innerHTML="";return;}
+// Boas-vindas (PR 103): só texto; "Marcar ponto" abre a aba Ponto que já existe. Concluir as
+// boas-vindas libera a Academia (Ronan, 14/12). Aviso no Ponto até concluir ou fechar no ✕.
+// Nada aqui bloqueia o ponto.
+function bindEmployeeWelcome(employeeId){
+ const view=document.querySelector('[data-emp-view="boasvindas"]');
+ const doneBox=document.getElementById("employeeWelcomeDone");
+ const banner=document.getElementById("employeeWelcomeBanner");
+ const paint=state=>{if(doneBox)doneBox.innerHTML=welcomeDoneHtml(state);};
+ const paintBanner=done=>{if(!banner)return;let dismissed=false;try{dismissed=!!localStorage.getItem(WELCOME_DISMISS_KEY);}catch(e){}banner.innerHTML=showWelcomeBanner({done,dismissed})?welcomeBannerHtml():"";};
+ view?.addEventListener("click",async e=>{
+  if(e.target.closest("[data-welcome-ponto]")){showEmployeeTab("ponto");return;}
+  if(e.target.closest("[data-welcome-academia]")){showEmployeeTab("academia");return;}
+  if(e.target.closest("[data-welcome-finish]")){
+   paint("saving");
+   try{await markWelcomeDone(employeeId);paint("done");paintBanner(true);}catch(err){console.error(err);paint("error");}
+  }
+ });
+ banner?.addEventListener("click",e=>{
+  if(e.target.closest("[data-welcome-close]")){try{localStorage.setItem(WELCOME_DISMISS_KEY,String(Date.now()));}catch(err){}banner.innerHTML="";return;}
   if(e.target.closest("[data-welcome-open]"))showEmployeeTab("boasvindas");
  });
+ loadWelcomeDone(employeeId).then(done=>{paint(done?"done":"todo");paintBanner(done);}).catch(err=>{console.warn("RH Città - boas-vindas:",err?.code||err);paint("todo");});
 }
 function renderEmployeeHome(user,profile,employeeId=user.uid){
   const goalsOpen=employeeGoalsEligible(profile);
@@ -449,7 +459,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   document.querySelector(".emp-tabbar").addEventListener("click",event=>{if(event.target.closest("[data-emp-more]")){toggleEmployeeMore();return;}const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
   document.getElementById("employeeMoreSheet").addEventListener("click",event=>{const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
   document.getElementById("employeeChecklist")?.addEventListener("click",event=>{if(event.target.closest("[data-go-dev]"))showEmployeeTab("desenvolvimento");});
-  bindEmployeeWelcome(!goalsOpen);
+  bindEmployeeWelcome(employeeId);
   document.querySelector(".emp-app").addEventListener("click",event=>{if(!event.target.closest("#employeeMoreSheet,[data-emp-more]"))closeEmployeeMore();});
   let savedTab="ponto";try{savedTab=sessionStorage.getItem(EMPLOYEE_TAB_KEY)||"ponto";}catch(e){}
   showEmployeeTab(savedTab);
@@ -468,7 +478,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   }
   loadEmployeeAgenda(user,employeeId);
   if(goalsOpen)mountEmployeeChecklist({employeeId,profile});
-  if(goalsOpen)mountAcademy({employeeId});
+  mountAcademy({employeeId,openWelcome:()=>showEmployeeTab("boasvindas")});
   mountEmployeeShopping({employeeId,profile});
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{

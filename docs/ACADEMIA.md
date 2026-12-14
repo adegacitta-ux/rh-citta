@@ -10,3 +10,8 @@
 - **Limite conhecido**: a correção é feita no aparelho (a alternativa certa vem junto com a aula). Quem mexer no código consegue no máximo o XP das aulas visíveis, uma vez cada. Antes de ligar dinheiro, a correção precisa ir para o servidor.
 - **Nova aula/curso**: pela tela do RH, sem código. Mínimo 5 perguntas por aula (sorteamos 5).
 - **Teste das regras**: `node tests/academia-rules.emulator.mjs firestore.rules` (emulador do Firestore na porta 8080).
+
+## Quem vê a Academia (14/12/2026)
+- Liberada para **todos**, sem depender de tempo de casa (Ronan, 14/12; antes era só para 6+ meses).
+- Antes, a pessoa conclui **Mais › Boas-vindas** (botão "Concluir boas-vindas"). A data fica em `academy_progress/{id}.welcomeDoneAt` (ms); as regras não deixam trocar nem apagar depois. É só ordem de passos: não vale XP nem dinheiro e nunca trava o Ponto.
+- Quem ainda não concluiu vê na Academia "Primeiro, as boas-vindas" e, no Ponto, o aviso "👋 Novo por aqui?" (some ao concluir ou no ✕).

@@ -11,10 +11,11 @@ export const WELCOME = {
   action: "Marcar ponto",
 };
 
-// Aviso no Ponto só para quem é novo (antes de liberar as abas de 6 meses) e até fechar no ✕.
+// Aviso no Ponto para quem ainda não concluiu as boas-vindas, até concluir ou fechar no ✕.
+// As boas-vindas liberam a Academia (Ronan, 14/12); o Ponto nunca depende delas.
 export const WELCOME_DISMISS_KEY = "rhCittaWelcomeDismissed";
-export function showWelcomeBanner({ isNewcomer, dismissed }) {
-  return !!isNewcomer && !dismissed;
+export function showWelcomeBanner({ done, dismissed }) {
+  return !done && !dismissed;
 }
 
 const esc = (v = "") => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -27,9 +28,16 @@ export function welcomeHtml(w = WELCOME) {
       <h3>Primeiros passos</h3>
       <ol class="emp-welcome-steps">${w.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
       <button type="button" class="btn btn-dark emp-btn" data-welcome-ponto>${esc(w.action)}</button>
-    </div>`;
+    </div>
+    <div class="emp-card emp-welcome-done" id="employeeWelcomeDone"><p class="muted">Carregando…</p></div>`;
+}
+
+export function welcomeDoneHtml(state) {
+  if (state === "done") return `<p class="emp-welcome-ok">✓ Boas-vindas concluídas. A Academia Città está liberada.</p><button type="button" class="btn btn-light emp-btn" data-welcome-academia>Abrir a Academia</button>`;
+  if (state === "error") return `<p class="form-error">Não deu para salvar agora. Confira a internet e tente de novo.</p><button type="button" class="btn btn-dark emp-btn" data-welcome-finish>Concluir boas-vindas</button>`;
+  return `<p>Leu tudo? Toque em concluir para liberar os cursos da Academia Città.</p><button type="button" class="btn btn-dark emp-btn" data-welcome-finish${state === "saving" ? " disabled" : ""}>${state === "saving" ? "Salvando…" : "Concluir boas-vindas"}</button>`;
 }
 
 export function welcomeBannerHtml() {
-  return `<div class="emp-welcome-banner"><button type="button" class="emp-welcome-open-btn" data-welcome-open>👋 <span><b>Novo por aqui?</b><small>Leia as boas-vindas do Città</small></span><i>›</i></button><button type="button" class="emp-welcome-close" data-welcome-close aria-label="Fechar aviso">✕</button></div>`;
+  return `<div class="emp-welcome-banner"><button type="button" class="emp-welcome-open-btn" data-welcome-open>👋 <span><b>Novo por aqui?</b><small>Leia as boas-vindas e libere a Academia</small></span><i>›</i></button><button type="button" class="emp-welcome-close" data-welcome-close aria-label="Fechar aviso">✕</button></div>`;
 }

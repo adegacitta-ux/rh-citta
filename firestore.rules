@@ -1034,10 +1034,13 @@ service cloud.firestore {
       allow get: if isAdmin() || (isActiveEmployee() && employeeId == employeeIdForAuth());
       allow list: if isAdmin();
       allow create, update: if isActiveEmployee() && employeeId == employeeIdForAuth()
-        && request.resource.data.keys().hasOnly(['employeeId','lessons','updatedAt'])
+        && request.resource.data.keys().hasOnly(['employeeId','lessons','updatedAt','welcomeDoneAt'])
         && request.resource.data.employeeId == employeeId
         && request.resource.data.lessons is map
         && request.resource.data.lessons.size() <= 300
+        // Boas-vindas concluídas (data em ms); depois de marcada não some nem muda.
+        && (!('welcomeDoneAt' in request.resource.data) || request.resource.data.welcomeDoneAt is int)
+        && (resource == null || !('welcomeDoneAt' in resource.data) || request.resource.data.get('welcomeDoneAt', 0) == resource.data.welcomeDoneAt)
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }

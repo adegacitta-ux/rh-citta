@@ -10,8 +10,8 @@ import {
 import {
   ACADEMY_RULES, LIMITS, MONEY_REWARDS_ENABLED, catalogView, findLesson, seedCatalog, lessonStates, courseSummary, badgeList,
   earnedBadges, newAttempt, attemptStillValid, gradeAttempt, submittedRecord, progressAfterSubmit, progressAfterVideo,
-  academyXpEvent, mergeWatched, watchedPct, renderLessonContent, adminRows, cleanCourse, cleanLesson, newId, selectQuestions
-} from "./academia.mjs?v=20261214-academia3";
+  academyXpEvent, welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, adminRows, cleanCourse, cleanLesson, newId, selectQuestions
+} from "./academia.mjs?v=20261214-boasvindas2";
 
 const COURSES = "academy_courses";
 const LESSONS = "academy_lessons";
@@ -45,14 +45,33 @@ function lessonBody(lesson, { pct = 0, videoDone = false, preview = false } = {}
 // =====================================================================
 // Colaborador
 // =====================================================================
+// Boas-vindas concluídas? (1 leitura do próprio progresso; usada pela tela Boas-vindas e pelo aviso no Ponto)
+export async function loadWelcomeDone(employeeId) {
+  const snap = await getDoc(doc(db, PROGRESS, employeeId));
+  const done = welcomeDone(snap.exists() ? snap.data() : null);
+  if (done && st.employeeId === employeeId && st.progress) st.progress = { ...st.progress, welcomeDoneAt: snap.data().welcomeDoneAt };
+  return done;
+}
+export async function markWelcomeDone(employeeId) {
+  let saved = null;
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, PROGRESS, employeeId);
+    const cur = await tx.get(ref);
+    saved = progressAfterWelcome(cur.exists() ? cur.data() : null, employeeId);
+    tx.set(ref, { ...saved, updatedAt: serverTimestamp() });
+  });
+  if (st.employeeId === employeeId && st.progress) st.progress = { ...st.progress, welcomeDoneAt: saved.welcomeDoneAt };
+  return true;
+}
 const st = { employeeId: null, catalog: null, courses: [], progress: null, loadedAt: 0, loading: false, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
 const attemptKey = (lid) => `rhCittaAcademiaTentativa:${st.employeeId}:${lid}`;
 const watchKey = (lid) => `rhCittaAcademiaVideo:${st.employeeId}:${lid}`;
 const curCourse = () => st.courses.find((c) => c.id === st.courseId) || null;
 const curLesson = () => findLesson(st.catalog, st.lessonId);
 
-export function mountAcademy({ employeeId }) {
+export function mountAcademy({ employeeId, openWelcome }) {
   st.employeeId = employeeId;
+  if (openWelcome) st.openWelcome = openWelcome;
   const root = document.getElementById("employeeAcademy");
   if (!root || root.dataset.bound) return;
   root.dataset.bound = "1";
@@ -88,6 +107,10 @@ export async function refreshAcademy(force = false) {
 function render() {
   const root = document.getElementById("employeeAcademy");
   if (!root) return;
+  if (!welcomeDone(st.progress)) {
+    root.innerHTML = `<div class="emp-card academy-empty"><div class="ac-cover" aria-hidden="true">👋</div><b>Primeiro, as boas-vindas</b><p>Leia as Boas-vindas do Città e toque em "Concluir boas-vindas". Depois disso os cursos da Academia ficam liberados.</p><button type="button" class="btn btn-dark emp-btn" data-ac-welcome>Abrir boas-vindas</button></div>`;
+    return;
+  }
   if (st.view === "home" && st.courses.length === 1) st.courseId = st.courses[0].id;
   const html = st.view === "lesson" ? lessonView() : st.view === "quiz" ? quizView() : st.view === "result" ? resultView()
     : (st.view === "course" || st.courses.length === 1) && curCourse() ? courseView() : homeView();
@@ -368,6 +391,7 @@ async function submitQuiz() {
 
 function onClick(event) {
   const t = event.target;
+  if (t.closest("[data-ac-welcome]")) { st.openWelcome?.(); return; }
   if (t.closest("[data-ac-reload]")) return refreshAcademy(true);
   const course = t.closest("[data-ac-course]");
   if (course) { st.courseId = course.dataset.acCourse; st.view = "course"; return render(); }
