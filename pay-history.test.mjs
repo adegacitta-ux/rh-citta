@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPayHistory, historyRange, saoPauloParts, paidAtMillis } from "./pay-history.mjs";
+import { buildPayHistory, historyRange, saoPauloParts, paidAtMillis, adjustmentView } from "./pay-history.mjs";
 
 const ts = (iso) => ({ toMillis: () => Date.parse(iso) });
 
@@ -86,4 +86,26 @@ test("extrato consolidado: gorjeta e desconto somados por pessoa e no período",
   assert.equal(bia.bonusAmount, 100);
   assert.deepEqual(h.totals, { hourAmount: 210, serviceAmount: 50, tipAmount: 25, deductionAmount: 37.5, bonusAmount: 100 });
   assert.equal(h.total, 347.5);
+});
+
+test("filtro só gorjetas / só descontos: total, por pessoa e dias", () => {
+  const at1 = ts("2026-12-02T05:00:00Z"), at2 = ts("2026-12-06T05:00:00Z");
+  const h = buildPayHistory({ payments: [
+    { employeeId: "a", employeeName: "Ana", status: "paid", date: "2026-12-01", totalAmount: 105, tipAmount: 15, deductionAmount: 10, paidAt: at1 },
+    { employeeId: "a", employeeName: "Ana", status: "paid", date: "2026-12-05", totalAmount: 90, tipAmount: 10, paidAt: at2 },
+    { employeeId: "a", employeeName: "Ana", status: "paid", date: "2026-12-04", totalAmount: 80, paidAt: at2 },
+    { employeeId: "b", employeeName: "Bia", status: "paid", date: "2026-12-05", totalAmount: 50, deductionAmount: 20, paidAt: at2 },
+    { employeeId: "c", employeeName: "Caio", status: "paid", date: "2026-12-05", totalAmount: 70, paidAt: at2 },
+  ], bonuses: [{ employeeId: "c", status: "paid", month: "2026-11", amount: 100, paidAt: at2 }] });
+  const tips = adjustmentView(h, "tip");
+  assert.equal(tips.total, 25);
+  assert.equal(tips.days, 2);
+  assert.deepEqual(tips.people, [{ employeeId: "a", name: "Ana", amount: 25, days: 2 }]);
+  const later = tips.items.find((i) => i.paidDate === "2026-12-06");
+  assert.deepEqual(later.days, [{ date: "2026-12-05", amount: 10 }]);
+  const ded = adjustmentView(h, "deduction");
+  assert.equal(ded.total, 30);
+  assert.deepEqual(ded.people.map((p) => [p.name, p.amount]), [["Bia", 20], ["Ana", 10]]);
+  assert.equal(ded.byDate.length, 2);
+  assert.equal(adjustmentView(buildPayHistory({}), "tip").total, 0);
 });
