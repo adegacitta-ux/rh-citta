@@ -53,7 +53,7 @@ test("builds one message with all the month's dates", async () => {
   assert.match(text, /^Oi, Júlia! Você foi escalado\(a\) para trabalhar no Città nestes dias:/);
   assert.ok(text.indexOf("quinta, 17/12") < text.indexOf("quinta, 24/12"));
   assert.match(text, /18:00 às 02:00 \(termina no dia seguinte\)/);
-  assert.match(text, /Confirme cada dia no app/);
+  assert.match(text, /Confirme no app: toque em Vou em todos/);
 });
 
 test("month notice: same time shown once, days in order", async () => {
@@ -66,7 +66,7 @@ test("month notice: same time shown once, days in order", async () => {
   assert.ok(text.indexOf("quinta, 17/12") < text.indexOf("quinta, 24/12"));
   assert.equal(text.match(/🕒/g).length, 1);
   assert.match(text, /📍 bar/);
-  assert.match(text, /Confirme cada dia no app.*https:\/\/x\.test\//);
+  assert.match(text, /Vou em todos.*https:\/\/x\.test\//);
 });
 
 test("month notice: different times go on each day", async () => {
@@ -94,10 +94,10 @@ import { buildMultiShiftWhatsAppMessage as multiMsg, buildMonthScheduleWhatsAppM
 test("mensagem de escala fixa já confirmada não pede Vou/Não vou", () => {
   const fixed = multiMsg({ name: "Keyse", dates: ["2026-12-13"], confirmed: true });
   assert.match(fixed, /Já está confirmado/);
-  assert.doesNotMatch(fixed, /Vou ou Não vou/);
-  assert.match(multiMsg({ name: "Keyse", dates: ["2026-12-13"] }), /Vou ou Não vou/);
+  assert.doesNotMatch(fixed, /Vou em todos/);
+  assert.match(multiMsg({ name: "Keyse", dates: ["2026-12-13"] }), /Vou em todos/);
   assert.match(monthMsg({ name: "K", shifts: [{ date: "2026-12-13", responseStatus: "confirmed" }] }), /Já está confirmado/);
-  assert.match(monthMsg({ name: "K", shifts: [{ date: "2026-12-13", responseStatus: "confirmed" }, { date: "2026-12-14" }] }), /Vou ou Não vou/);
+  assert.match(monthMsg({ name: "K", shifts: [{ date: "2026-12-13", responseStatus: "confirmed" }, { date: "2026-12-14" }] }), /Vou em todos/);
 });
 
 test("payment message has first name, value, days and app link", async () => {
