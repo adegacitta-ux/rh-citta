@@ -69,11 +69,19 @@ check("aula 2 depois da 1; dia pago -> crédito no dia seguinte", r.passed && pa
 check("XP soma no saldo", (await db.doc("gamificationProfiles/ana").get()).data().totalXp === 90);
 // sem retroativo: aprovação antiga (progresso do app) não paga
 await db.doc("academy_progress/bia").set({ employeeId: "bia", welcomeDoneAt: 1, lessons: { l1: { videoDoneAt: 1, passedAt: 5 } } });
+await db.doc("gamificationEvents/bia_academy_lesson_training_l1").set({ employeeId: "bia", eventType: "academy_lesson", points: 50 });
 r = await send("uid-bia", "l1", 5, t1);
 check("aprovação antiga: sem dinheiro (sem retroativo)", r.alreadyPassed === true && !(await db.doc("pay_adjustments/academia_bia_l1").get()).exists);
 // recompensa desligada: XP sim, dinheiro não (login via employee_auth_links)
 await db.doc("app_settings/academia").set({ moneyOn: false, perLesson: 1 });
 r = await send("uid-bia", "l2", 5, t1);
 check("desligada: aprova, XP, sem R$", r.passed && r.xpGiven === 40 && r.money === 0 && !(await db.doc("pay_adjustments/academia_bia_l2").get()).exists);
+// aprovação "inventada" pelo celular (passedAt sem o evento de XP da época) não libera a próxima aula
+await db.doc("employees/caio").set({ status: "active", fullName: "Caio" });
+await db.doc("academy_progress/caio").set({ employeeId: "caio", welcomeDoneAt: 1, lessons: { l1: { videoDoneAt: 1, passedAt: 5 }, l2: { videoDoneAt: 1 } } });
+try { await send("caio", "l2", 5, t1); check("passedAt inventado não libera a aula seguinte", false); } catch (e) { check("passedAt inventado não libera a aula seguinte", e.code === "failed-precondition"); }
+// repetição devolve a nota gravada
+r = await send("ana", "l1", 2, t1 + 5000);
+check("repetição devolve a nota gravada (80%), sem XP/R$ novo", r.alreadyPassed && r.scorePct === 80 && r.correct === 4 && !r.xpGiven && !r.money && r.savedMoney === 1);
 console.log(`\n${ok} ok, ${fail} falharam`);
 process.exit(fail ? 1 : 0);
