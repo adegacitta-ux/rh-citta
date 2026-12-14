@@ -15,7 +15,7 @@ import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, le
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261213-horas1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { pushState, enablePush, disablePush } from "./push.js?v=20261213-push1";
-import { renderAcademyAdmin as renderAcademyAdminView } from "./academia.js?v=20261214-academia1";
+import { renderAcademyAdmin as renderAcademyAdminView } from "./academia.js?v=20261214-academia2";
 
 const ITEMS = "checklist_items";
 const TEMPLATES = "checklist_templates";

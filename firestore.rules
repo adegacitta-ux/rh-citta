@@ -682,12 +682,12 @@ service cloud.firestore {
     }
 
     // Academia Città: XP de aula aprovada, criado pelo próprio colaborador no mesmo lote em que grava
-    // a aprovação no seu progresso (academy_progress). Pontos fixos por aula (mapa abaixo = o mesmo de
-    // academia-curso.mjs; o teste confere), id fixo por aula = uma vez só. Sem aprovação do RH.
+    // a aprovação no seu progresso (academy_progress). Os pontos são os da aula no Firestore
+    // (academy_lessons/{id}.xp, que só o RH muda, de 1 a 100); id fixo por aula = uma vez só.
     // A correção do questionário é feita no aparelho: enquanto a Academia não paga dinheiro, o limite
-    // é este mapa (no máximo o XP das aulas publicadas, uma vez cada).
-    function academyLessonXp() {
-      return {'aula-tipos': 50, 'aula-uvas': 50, 'aula-servico': 60};
+    // é o XP das aulas ativas, uma vez cada.
+    function academyLessonPath(lessonId) {
+      return /databases/$(database)/documents/academy_lessons/$(lessonId);
     }
     function academyProgressPath(employeeId) {
       return /databases/$(database)/documents/academy_progress/$(employeeId);
@@ -700,8 +700,10 @@ service cloud.firestore {
         && d.keys().hasAll(['employeeId','eventType','sourceType','sourceId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
         && d.employeeId == emp
         && d.eventType == 'academy_lesson' && d.sourceType == 'training'
-        && d.sourceId is string && d.sourceId in academyLessonXp()
-        && d.points == academyLessonXp()[d.sourceId]
+        && d.sourceId is string
+        && exists(academyLessonPath(d.sourceId))
+        && get(academyLessonPath(d.sourceId)).data.active == true
+        && d.points == get(academyLessonPath(d.sourceId)).data.xp
         && d.reason is string && d.reason.size() <= 100
         && d.status == 'active'
         && d.createdBy == request.auth.uid
@@ -987,6 +989,45 @@ service cloud.firestore {
           + calendarPeople(request.resource.data.date) <= reservationConfig().maxPeoplePerNight;
     }
 
+    // Academia Città: cursos e aulas. Só o RH cria e edita (pela tela Checklists › Academia).
+    // A equipe lê só cursos publicados e aulas ativas. Ninguém apaga (o RH arquiva/desativa),
+    // porque o XP já dado e o progresso apontam para o id da aula.
+    function validAcademyCourse() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['title','subtitle','emoji','status','order','updatedAt','updatedBy','createdAt','createdBy'])
+        && d.title is string && d.title.size() >= 3 && d.title.size() <= 100
+        && d.subtitle is string && d.subtitle.size() <= 160
+        && d.emoji is string && d.emoji.size() <= 8
+        && d.status in ['draft', 'published', 'archived']
+        && d.order is int
+        && d.updatedAt == request.time && d.updatedBy == request.auth.uid;
+    }
+    match /academy_courses/{courseId} {
+      allow get, list: if isAdmin() || (isActiveEmployee() && resource.data.status == 'published');
+      allow create, update: if isAdmin() && validAcademyCourse();
+      allow delete: if false;
+    }
+    function validAcademyLesson() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['courseId','order','title','summary','minutes','xp','video','content','questions','active','updatedAt','updatedBy','createdAt','createdBy'])
+        && d.courseId is string && existsAfter(/databases/$(database)/documents/academy_courses/$(d.courseId))
+        && d.order is int
+        && d.title is string && d.title.size() >= 3 && d.title.size() <= 100
+        && d.summary is string && d.summary.size() <= 300
+        && d.minutes is int && d.minutes >= 1 && d.minutes <= 120
+        && d.xp is int && d.xp >= 1 && d.xp <= 100
+        && (d.video == null || (d.video is map && d.video.id is string && d.video.id.matches('^[A-Za-z0-9_-]{11}$')))
+        && d.content is string && d.content.size() <= 20000
+        && d.questions is list && d.questions.size() >= 5 && d.questions.size() <= 30
+        && d.active is bool
+        && d.updatedAt == request.time && d.updatedBy == request.auth.uid;
+    }
+    match /academy_lessons/{lessonId} {
+      allow get, list: if isAdmin() || (isActiveEmployee() && resource.data.active == true);
+      allow create, update: if isAdmin() && validAcademyLesson();
+      allow delete: if false;
+    }
+
     // Academia Città: progresso de cada pessoa (vídeo assistido e tentativas da avaliação), um documento
     // por pessoa. Só a própria pessoa grava (sem apagar); o RH só lê. Não tem valor em dinheiro.
     match /academy_progress/{employeeId} {
@@ -996,7 +1037,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['employeeId','lessons','updatedAt'])
         && request.resource.data.employeeId == employeeId
         && request.resource.data.lessons is map
-        && request.resource.data.lessons.keys().hasOnly(academyLessonXp().keys())
+        && request.resource.data.lessons.size() <= 300
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }
@@ -1030,7 +1071,9 @@ service cloud.firestore {
         && collectionId != 'pay_adjustments'
         && collectionId != 'privacy_consents'
         && collectionId != 'push_tokens'
-        && collectionId != 'academy_progress';
+        && collectionId != 'academy_progress'
+        && collectionId != 'academy_courses'
+        && collectionId != 'academy_lessons';
     }
   }
 }

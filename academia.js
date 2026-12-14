@@ -1,17 +1,20 @@
 // Academia Città — telas do colaborador (Mais › Academia Città) e do RH (Checklists › Academia).
-// Regras em academia.mjs (testadas) e segurança no firestore.rules (academy_progress + XP da aula).
-// Leituras: 1 documento por pessoa (academy_progress/{id}). Escritas: 1 quando termina o vídeo e
-// 1 lote por avaliação enviada. Nada aqui mexe em pagamento, ponto, escala, taxa ou bônus.
+// Conteúdo no Firestore: academy_courses (cursos) e academy_lessons (aulas, vídeo e perguntas),
+// editados pelo RH. Progresso em academy_progress/{id}. Regras puras em academia.mjs (testadas) e
+// segurança no firestore.rules. Leituras: cursos publicados + aulas ativas + 1 progresso ao abrir.
+// Nada aqui mexe em pagamento, ponto, escala, taxa ou bônus.
 import { auth, db } from "./firebase.js";
 import {
-  collection, doc, getDoc, getDocs, runTransaction, serverTimestamp
+  collection, doc, getDoc, getDocs, query, where, runTransaction, serverTimestamp, setDoc, writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
-  ACADEMY_RULES, COURSE, LESSONS, QUESTIONS_BY_ID, BADGES, MONEY_REWARDS_ENABLED, lessonById, lessonStates, courseSummary,
-  earnedBadges, newAttempt, gradeAttempt, submittedRecord, progressAfterSubmit, progressAfterVideo, academyXpEvent,
-  mergeWatched, watchedPct, renderLessonContent, adminRows
-} from "./academia.mjs?v=20261214-academia1";
+  ACADEMY_RULES, LIMITS, MONEY_REWARDS_ENABLED, catalogView, findLesson, seedCatalog, lessonStates, courseSummary, badgeList,
+  earnedBadges, newAttempt, attemptStillValid, gradeAttempt, submittedRecord, progressAfterSubmit, progressAfterVideo,
+  academyXpEvent, mergeWatched, watchedPct, renderLessonContent, adminRows, cleanCourse, cleanLesson, newId, selectQuestions
+} from "./academia.mjs?v=20261214-academia2";
 
+const COURSES = "academy_courses";
+const LESSONS = "academy_lessons";
 const PROGRESS = "academy_progress";
 const EVENTS = "gamificationEvents";
 const PROFILES = "gamificationProfiles";
@@ -24,13 +27,29 @@ function untilLabel(ms) {
   return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(ms)).replace(".", "");
 }
 function store(key, value) { try { if (value === undefined) return JSON.parse(localStorage.getItem(key) || "null"); if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); } catch (e) { return null; } }
+const docs = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+// Partes da tela da aula usadas pela equipe e pela prévia do RH.
+function lessonBody(lesson, { pct = 0, videoDone = false, preview = false } = {}) {
+  const min = lesson.video?.minWatchPct ?? 80;
+  return `
+    <p class="muted">${esc(lesson.summary || "")}</p>
+    ${lesson.video?.id ? (preview
+      ? `<div class="ac-video"><iframe class="ac-player" src="https://www.youtube-nocookie.com/embed/${esc(lesson.video.id)}?rel=0&playsinline=1" title="Vídeo da aula" allow="encrypted-media; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>
+         <div class="ac-watch"><small>A avaliação libera depois de ${min}% do vídeo assistido.</small></div>`
+      : `<div class="ac-video"><div id="acPlayer" class="ac-player"><p class="muted">Carregando vídeo…</p></div></div>
+         <div class="ac-watch" id="acWatch">${videoDone ? "✓ Vídeo assistido" : `<div class="ac-progress"><i style="width:${pct}%"></i></div><small>Assistido: <b data-ac-pct>${pct}</b>% · a avaliação libera em ${min}%</small>`}</div>`) : ""}
+    <div class="ac-content">${renderLessonContent(lesson.content)}</div>`;
+}
 
 // =====================================================================
 // Colaborador
 // =====================================================================
-const st = { employeeId: null, progress: null, loadedAt: 0, loading: false, view: "home", lessonId: null, attempt: null, result: null, saving: false };
+const st = { employeeId: null, catalog: null, courses: [], progress: null, loadedAt: 0, loading: false, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
 const attemptKey = (lid) => `rhCittaAcademiaTentativa:${st.employeeId}:${lid}`;
 const watchKey = (lid) => `rhCittaAcademiaVideo:${st.employeeId}:${lid}`;
+const curCourse = () => st.courses.find((c) => c.id === st.courseId) || null;
+const curLesson = () => findLesson(st.catalog, st.lessonId);
 
 export function mountAcademy({ employeeId }) {
   st.employeeId = employeeId;
@@ -45,13 +64,20 @@ export function mountAcademy({ employeeId }) {
 export async function refreshAcademy(force = false) {
   const root = document.getElementById("employeeAcademy");
   if (!root || !st.employeeId || st.loading) return;
-  if (!force && st.progress && Date.now() - st.loadedAt < 30000) { render(); return; }
+  if (!force && st.progress && Date.now() - st.loadedAt < 60000) { render(); return; }
   st.loading = true;
   if (!st.progress) root.innerHTML = '<p class="muted">Carregando…</p>';
   try {
-    const snap = await getDoc(doc(db, PROGRESS, st.employeeId));
-    st.progress = snap.exists() ? snap.data() : { employeeId: st.employeeId, lessons: {} };
+    const [cSnap, lSnap, pSnap] = await Promise.all([
+      getDocs(query(collection(db, COURSES), where("status", "==", "published"))),
+      getDocs(query(collection(db, LESSONS), where("active", "==", true))),
+      getDoc(doc(db, PROGRESS, st.employeeId)),
+    ]);
+    st.catalog = { courses: docs(cSnap), lessons: docs(lSnap) };
+    st.courses = catalogView(st.catalog).filter((c) => c.lessons.length);
+    st.progress = pSnap.exists() ? pSnap.data() : { employeeId: st.employeeId, lessons: {} };
     st.loadedAt = Date.now();
+    if (st.view !== "home" && !curCourse()) st.view = "home";
     render();
   } catch (e) {
     console.error(e);
@@ -62,109 +88,124 @@ export async function refreshAcademy(force = false) {
 function render() {
   const root = document.getElementById("employeeAcademy");
   if (!root) return;
-  if (st.view === "lesson") root.innerHTML = lessonView();
-  else if (st.view === "quiz") root.innerHTML = quizView();
-  else if (st.view === "result") root.innerHTML = resultView();
-  else root.innerHTML = homeView();
+  if (st.view === "home" && st.courses.length === 1) st.courseId = st.courses[0].id;
+  const html = st.view === "lesson" ? lessonView() : st.view === "quiz" ? quizView() : st.view === "result" ? resultView()
+    : (st.view === "course" || st.courses.length === 1) && curCourse() ? courseView() : homeView();
+  root.innerHTML = html;
   if (st.view === "lesson") startVideo();
   window.scrollTo?.(0, 0);
 }
 
-function homeView() {
-  const s = courseSummary(st.progress);
-  const badges = earnedBadges(st.progress);
-  return `
-    <div class="emp-card ac-course">
-      <div class="ac-cover" aria-hidden="true">🍷</div>
+function courseCard(c, { link = false } = {}) {
+  const s = courseSummary(c, st.progress);
+  return `<${link ? `button type="button" data-ac-course="${esc(c.id)}"` : "div"} class="emp-card ac-course${link ? " is-link" : ""}">
+      <div class="ac-cover" aria-hidden="true">${esc(c.emoji || "🎓")}</div>
       <small class="ac-eyebrow">CURSO</small>
-      <h3>${esc(COURSE.title)}</h3>
-      <p>${esc(COURSE.subtitle)}</p>
+      <h3>${esc(c.title)}</h3>
+      ${c.subtitle ? `<p>${esc(c.subtitle)}</p>` : ""}
       <div class="ac-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.pct}"><i style="width:${s.pct}%"></i></div>
-      <small class="ac-progress-text">${s.complete ? "✓ Curso concluído" : `${s.done} de ${s.total} aulas`} · ${s.xp} XP ganhos</small>
-    </div>
+      <small class="ac-progress-text">${s.complete ? "✓ Curso concluído" : `${s.done} de ${s.total} aulas`} · ${s.xp} de ${s.totalXp} XP</small>
+    </${link ? "button" : "div"}>`;
+}
+function badgesCard() {
+  const earned = earnedBadges(st.courses, st.progress);
+  return `<div class="emp-card ac-badges"><h3>Conquistas</h3>
+      <div class="ck-medals">${badgeList(st.courses).map((b) => `<div class="ck-medal${earned.has(b.id) ? "" : " is-locked"}"><span>${esc(b.emoji)}</span><b>${esc(b.label)}</b><small>${earned.has(b.id) ? "conquistada" : esc(b.hint)}</small></div>`).join("")}</div>
+    </div>`;
+}
+function academyHelp() {
+  return help("Como funciona a Academia", [
+    "Assista ao vídeo (quando a aula tiver), leia a aula e faça a avaliação de 5 perguntas.",
+    `Para passar, acerte ${ACADEMY_RULES.passPct}% (4 de 5). São ${ACADEMY_RULES.maxAttempts} tentativas; depois disso a aula dá uma pausa de ${ACADEMY_RULES.cooldownHours} h para você revisar com calma.`,
+    "Cada aula aprovada dá XP uma vez só, no mesmo XP da sua capivara (Meu Desenvolvimento).",
+    MONEY_REWARDS_ENABLED ? "" : "Por enquanto a Academia vale XP e conquistas. Recompensa em dinheiro ainda não está ativa.",
+    "XP é reconhecimento: não muda pagamento, diária, taxa de serviço, bônus nem presença.",
+  ].filter(Boolean));
+}
+function homeView() {
+  if (!st.courses.length) return `<div class="emp-card academy-empty"><div class="ac-cover" aria-hidden="true">🎓</div><b>Em breve</b><p>Ainda não há cursos publicados. Quando o RH publicar, eles aparecem aqui.</p></div>`;
+  return `${st.courses.map((c) => courseCard(c, { link: true })).join("")}${badgesCard()}${academyHelp()}`;
+}
+function courseView() {
+  const c = curCourse();
+  const s = courseSummary(c, st.progress);
+  return `
+    ${st.courses.length > 1 ? '<button type="button" class="ac-back" data-ac-home>‹ Cursos</button>' : ""}
+    ${courseCard(c)}
     <ol class="ac-lessons">${s.rows.map((r, i) => `
       <li><button type="button" class="ac-lesson is-${r.state}" data-ac-open="${esc(r.lesson.id)}" ${r.state === "locked" ? "disabled" : ""}>
         <span class="ac-num">${r.passed ? "✓" : r.state === "locked" ? "🔒" : i + 1}</span>
         <span class="ac-lesson-main"><b>${esc(r.lesson.title)}</b>
-          <small>${r.state === "passed" ? `Aprovada · nota ${r.best}% · +${r.xp} XP` : r.state === "locked" ? "Libera depois da aula anterior" : r.state === "paused" ? `Pausa até ${esc(untilLabel(r.status.lockedUntil))}` : `${r.lesson.video?.id ? "▶ Vídeo + " : ""}${r.lesson.minutes} min · vale ${r.lesson.xp} XP`}</small></span>
+          <small>${r.state === "passed" ? `Aprovada · nota ${r.best}% · +${r.xp} XP` : r.state === "locked" ? "Libera depois da aula anterior" : r.state === "paused" ? `Pausa até ${esc(untilLabel(r.status.lockedUntil))}` : `${r.lesson.video?.id ? "▶ Vídeo + " : ""}${r.lesson.minutes || 5} min · vale ${r.lesson.xp} XP`}</small></span>
         <span class="ac-go" aria-hidden="true">›</span>
       </button></li>`).join("")}
     </ol>
-    <div class="emp-card ac-badges"><h3>Conquistas</h3>
-      <div class="ck-medals">${BADGES.map((b) => `<div class="ck-medal${badges.has(b.id) ? "" : " is-locked"}"><span>${b.emoji}</span><b>${esc(b.label)}</b><small>${badges.has(b.id) ? "conquistada" : esc(b.hint)}</small></div>`).join("")}</div>
-    </div>
-    ${help("Como funciona a Academia", [
-      "Assista ao vídeo (quando a aula tiver), leia a aula e faça a avaliação de 5 perguntas.",
-      `Para passar, acerte ${ACADEMY_RULES.passPct}% (4 de 5). São ${ACADEMY_RULES.maxAttempts} tentativas; depois disso a aula dá uma pausa de ${ACADEMY_RULES.cooldownHours} h para você revisar com calma.`,
-      "Cada aula aprovada dá XP uma vez só, no mesmo XP da sua capivara (Meu Desenvolvimento).",
-      MONEY_REWARDS_ENABLED ? "" : "Por enquanto a Academia vale XP e conquistas. Recompensa em dinheiro ainda não está ativa.",
-      "XP é reconhecimento: não muda pagamento, diária, taxa de serviço, bônus nem presença.",
-    ].filter(Boolean))}`;
+    ${st.courses.length === 1 ? badgesCard() + academyHelp() : ""}`;
 }
 
 function lessonView() {
-  const lesson = lessonById(st.lessonId);
-  const row = lessonStates(st.progress).find((r) => r.lesson.id === st.lessonId);
-  if (!lesson || !row) { st.view = "home"; return homeView(); }
+  const c = curCourse(), lesson = curLesson();
+  const row = c && lessonStates(c, st.progress).find((r) => r.lesson.id === st.lessonId);
+  if (!lesson || !row) { st.view = "course"; return curCourse() ? courseView() : homeView(); }
   const watched = store(watchKey(lesson.id)) || { s: [], d: 0 };
   const pct = watchedPct(watched.s, watched.d);
-  const min = lesson.video?.minWatchPct ?? 80;
   const canQuiz = row.videoDone && row.state === "open";
   return `
-    <button type="button" class="ac-back" data-ac-home>‹ Voltar</button>
+    <button type="button" class="ac-back" data-ac-back-course>‹ Voltar</button>
     <div class="emp-card ac-lesson-card">
-      <small class="ac-eyebrow">AULA ${lesson.order} DE ${LESSONS.length}</small>
+      <small class="ac-eyebrow">AULA ${c.lessons.indexOf(lesson) + 1} DE ${c.lessons.length}</small>
       <h3>${esc(lesson.title)}</h3>
-      <p class="muted">${esc(lesson.summary)}</p>
-      ${row.needsVideo ? `
-        <div class="ac-video"><div id="acPlayer" class="ac-player"><p class="muted">Carregando vídeo…</p></div></div>
-        <div class="ac-watch" id="acWatch">${row.videoDone ? "✓ Vídeo assistido" : `<div class="ac-progress"><i style="width:${pct}%"></i></div><small>Assistido: <b data-ac-pct>${pct}</b>% · a avaliação libera em ${min}%</small>`}</div>` : ""}
-      <div class="ac-content">${renderLessonContent(lesson.content)}</div>
+      ${lessonBody(lesson, { pct, videoDone: row.videoDone })}
     </div>
     <div class="ac-actions">
       ${row.state === "passed" ? `<p class="ac-ok">✓ Você já foi aprovado(a) nesta aula (nota ${row.best}%).</p>`
         : row.state === "paused" ? `<p class="ac-warn">Você usou as ${ACADEMY_RULES.maxAttempts} tentativas. A avaliação volta ${esc(untilLabel(row.status.lockedUntil))}. Aproveite para revisar a aula.</p>`
-        : `<button type="button" class="btn btn-dark emp-btn" data-ac-quiz ${canQuiz ? "" : "disabled"}>Fazer avaliação (${ACADEMY_RULES.questionsPerAttempt} perguntas)</button>
+        : `<button type="button" class="btn btn-dark emp-btn" data-ac-quiz ${canQuiz ? "" : "disabled"}>Fazer avaliação (${Math.min(ACADEMY_RULES.questionsPerAttempt, lesson.questions?.length || 0)} perguntas)</button>
            <small class="emp-hint">${canQuiz ? `${row.status.attemptsLeft} de ${ACADEMY_RULES.maxAttempts} tentativas · vale ${lesson.xp} XP` : "Assista ao vídeo para liberar a avaliação."}</small>`}
     </div>`;
 }
 
+function quizMarkup(lesson, attempt, { preview = false } = {}) {
+  const byId = Object.fromEntries((lesson.questions || []).map((q) => [q.id, q]));
+  return attempt.questionIds.map((id, i) => {
+    const q = byId[id];
+    return `<fieldset class="emp-card ac-q"><legend><span>${i + 1}</span>${esc(q.text)}</legend>
+      ${(attempt.optionOrder[id] || [0, 1, 2, 3]).map((oi) => preview
+        ? `<div class="ac-opt${oi === q.correct ? " is-right" : ""}"><span>${esc(q.options[oi])}</span>${oi === q.correct ? "<b>✓ certa</b>" : ""}</div>`
+        : `<label class="ac-opt"><input type="radio" name="${esc(id)}" value="${oi}" ${String(attempt.answers[id]) === String(oi) ? "checked" : ""}><span>${esc(q.options[oi])}</span></label>`).join("")}
+      ${preview && q.hint ? `<small class="ac-q-hint">Dica se errar: ${esc(q.hint)}</small>` : ""}
+    </fieldset>`;
+  }).join("");
+}
 function quizView() {
-  const a = st.attempt;
-  if (!a) { st.view = "lesson"; return lessonView(); }
-  const lesson = lessonById(a.lessonId);
-  const all = a.questionIds.every((id) => a.answers[id]);
+  const a = st.attempt, lesson = curLesson();
+  if (!a || !lesson) { st.view = "lesson"; return lessonView(); }
+  const all = a.questionIds.every((id) => a.answers[id] !== undefined);
   return `
     <button type="button" class="ac-back" data-ac-lesson>‹ Voltar para a aula</button>
     <div class="emp-card"><small class="ac-eyebrow">AVALIAÇÃO</small><h3>${esc(lesson.title)}</h3>
       <p class="muted">Acerte ${ACADEMY_RULES.passPct}% para passar. Suas respostas ficam guardadas no celular até você enviar.</p></div>
-    <form id="acQuiz" class="ac-quiz">${a.questionIds.map((id, i) => {
-      const q = QUESTIONS_BY_ID[id];
-      const byId = Object.fromEntries(q.options.map((o) => [o.id, o.text]));
-      return `<fieldset class="emp-card ac-q"><legend><span>${i + 1}</span>${esc(q.text)}</legend>
-        ${a.optionOrder[id].map((oid) => `<label class="ac-opt"><input type="radio" name="${esc(id)}" value="${esc(oid)}" ${a.answers[id] === oid ? "checked" : ""}><span>${esc(byId[oid])}</span></label>`).join("")}
-      </fieldset>`;
-    }).join("")}
+    <form id="acQuiz" class="ac-quiz">${quizMarkup(lesson, a)}
       <p class="form-error" id="acQuizError" role="alert"></p>
       <button type="submit" class="btn btn-dark emp-btn" data-ac-send ${all && !st.saving ? "" : "disabled"}>${st.saving ? "Enviando…" : "Enviar respostas"}</button>
     </form>`;
 }
 
 function resultView() {
-  const r = st.result;
-  if (!r) { st.view = "home"; return homeView(); }
-  const lesson = lessonById(r.lessonId);
-  const row = lessonStates(st.progress).find((x) => x.lesson.id === r.lessonId);
-  const next = LESSONS.find((l) => l.order === lesson.order + 1);
+  const r = st.result, c = curCourse(), lesson = curLesson();
+  if (!r || !c || !lesson) { st.view = "course"; return curCourse() ? courseView() : homeView(); }
+  const row = lessonStates(c, st.progress).find((x) => x.lesson.id === r.lessonId);
+  const next = c.lessons[c.lessons.indexOf(lesson) + 1];
+  const badges = badgeList(st.courses);
   if (r.grade.passed) {
     return `<div class="emp-card ac-result is-pass">
       <div class="ac-result-icon" aria-hidden="true">🎉</div>
       <h3>Aprovado(a)!</h3>
       <p>Você acertou <b>${r.grade.correct} de ${r.grade.total}</b> (${r.grade.scorePct}%).</p>
       ${r.xpGiven ? `<p class="ac-xp">+${r.xpGiven} XP para a sua capivara</p>` : ""}
-      ${(r.newBadges || []).map((id) => { const b = BADGES.find((x) => x.id === id); return b ? `<p class="ac-new-badge">${b.emoji} Nova conquista: <b>${esc(b.label)}</b></p>` : ""; }).join("")}
+      ${(r.newBadges || []).map((id) => { const b = badges.find((x) => x.id === id); return b ? `<p class="ac-new-badge">${esc(b.emoji)} Nova conquista: <b>${esc(b.label)}</b></p>` : ""; }).join("")}
       ${next ? `<button type="button" class="btn btn-dark emp-btn" data-ac-open="${esc(next.id)}">Próxima aula: ${esc(next.title)}</button>` : ""}
-      <button type="button" class="text-button" data-ac-home>Ver o curso</button>
+      <button type="button" class="text-button" data-ac-back-course>Ver o curso</button>
     </div>`;
   }
   const paused = row?.status.lockedUntil;
@@ -196,10 +237,10 @@ function loadYouTube(timeoutMs = 8000) {
 }
 function startVideo() {
   if (ytTimer) { clearInterval(ytTimer); ytTimer = null; }
-  const lesson = lessonById(st.lessonId);
+  const lesson = curLesson();
   const host = document.getElementById("acPlayer");
   if (!lesson?.video?.id || !host) return;
-  const lid = lesson.id;
+  const lid = lesson.id, min = lesson.video.minWatchPct ?? 80;
   loadYouTube().then(() => {
     if (!document.body.contains(host)) return;
     const target = document.createElement("div");
@@ -215,7 +256,7 @@ function startVideo() {
       const pct = watchedPct(merged.s, merged.d);
       const el = document.querySelector("[data-ac-pct]");
       if (el) { el.textContent = String(pct); el.closest(".ac-watch")?.querySelector(".ac-progress i")?.setAttribute("style", `width:${pct}%`); }
-      if (pct >= (lesson.video.minWatchPct ?? 80)) markVideoDone(lid, "player");
+      if (pct >= min) markVideoDone(lid, "player");
     };
     ytTimer = setInterval(() => {
       if (!document.body.contains(host)) { clearInterval(ytTimer); ytTimer = null; flush(); return; }
@@ -237,49 +278,54 @@ function videoFallback(host, lesson) {
   if (!document.body.contains(host)) return;
   const done = !!st.progress?.lessons?.[lesson.id]?.videoDoneAt;
   host.innerHTML = `<div class="ac-video-fallback"><p>Não deu para tocar o vídeo aqui.</p>
-    <a class="btn btn-light emp-btn" href="${esc(lesson.video.url)}" target="_blank" rel="noopener">▶ Abrir no YouTube</a>
+    <a class="btn btn-light emp-btn" href="${esc(lesson.video.url || "https://www.youtube.com/watch?v=" + lesson.video.id)}" target="_blank" rel="noopener">▶ Abrir no YouTube</a>
     ${done ? "" : '<button type="button" class="text-button" data-ac-declare>Já assisti ao vídeo inteiro</button>'}</div>`;
 }
 async function markVideoDone(lid, mode) {
   if (st.progress?.lessons?.[lid]?.videoDoneAt || st.saving) return;
   st.saving = true;
   try {
-    const next = progressAfterVideo(st.progress, st.employeeId, lid, mode);
+    const at = Date.now();
     await runTransaction(db, async (tx) => {
       const ref = doc(db, PROGRESS, st.employeeId);
       const cur = await tx.get(ref);
-      const base = cur.exists() ? cur.data() : { lessons: {} };
-      const merged = progressAfterVideo(base, st.employeeId, lid, mode, next.lessons[lid].videoDoneAt);
+      const merged = progressAfterVideo(cur.exists() ? cur.data() : { lessons: {} }, st.employeeId, lid, mode, at);
       tx.set(ref, { ...merged, updatedAt: serverTimestamp() });
       st.progress = merged;
     });
     const w = document.getElementById("acWatch");
     if (w) w.textContent = "✓ Vídeo assistido";
     const btn = document.querySelector("[data-ac-quiz]");
-    if (btn) { btn.disabled = false; const hint = btn.nextElementSibling; const row = lessonStates(st.progress).find((r) => r.lesson.id === lid); if (hint) hint.textContent = `${row.status.attemptsLeft} de ${ACADEMY_RULES.maxAttempts} tentativas · vale ${lessonById(lid).xp} XP`; }
-    const decl = document.querySelector("[data-ac-declare]"); if (decl) decl.remove();
+    if (btn) {
+      btn.disabled = false;
+      const row = lessonStates(curCourse(), st.progress).find((r) => r.lesson.id === lid);
+      const hint = btn.nextElementSibling;
+      if (hint && row) hint.textContent = `${row.status.attemptsLeft} de ${ACADEMY_RULES.maxAttempts} tentativas · vale ${row.lesson.xp} XP`;
+    }
+    document.querySelector("[data-ac-declare]")?.remove();
   } catch (e) { console.warn("RH Città - Academia: vídeo não registrado", e); }
   finally { st.saving = false; }
 }
 
 // --- Avaliação ---
 function openQuiz() {
-  const p = st.progress?.lessons?.[st.lessonId] || {};
-  const saved = store(attemptKey(st.lessonId));
-  const fresh = saved && saved.lessonId === st.lessonId && saved.questionIds?.every((id) => QUESTIONS_BY_ID[id]);
-  st.attempt = fresh ? saved : newAttempt(st.lessonId, p.attempts || []);
-  store(attemptKey(st.lessonId), st.attempt);
+  const lesson = curLesson();
+  if (!lesson) return;
+  const p = st.progress?.lessons?.[lesson.id] || {};
+  const saved = store(attemptKey(lesson.id));
+  st.attempt = attemptStillValid(saved, lesson) ? saved : newAttempt(lesson, p.attempts || []);
+  store(attemptKey(lesson.id), st.attempt);
   st.view = "quiz";
   render();
 }
 async function submitQuiz() {
-  const a = st.attempt;
-  if (!a || st.saving || !a.questionIds.every((id) => a.answers[id])) return;
-  const row = lessonStates(st.progress).find((r) => r.lesson.id === a.lessonId);
+  const a = st.attempt, lesson = curLesson(), c = curCourse();
+  if (!a || !lesson || !c || st.saving || !a.questionIds.every((id) => a.answers[id] !== undefined)) return;
+  const row = lessonStates(c, st.progress).find((r) => r.lesson.id === a.lessonId);
   if (!row || row.state !== "open") { st.view = "lesson"; render(); return; }
-  const grade = gradeAttempt(a);
+  const grade = gradeAttempt(lesson, a);
   const record = submittedRecord(a, grade);
-  const before = earnedBadges(st.progress);
+  const before = earnedBadges(st.courses, st.progress);
   st.saving = true; render();
   try {
     let xpGiven = 0, saved = null;
@@ -287,15 +333,15 @@ async function submitQuiz() {
       const ref = doc(db, PROGRESS, st.employeeId);
       const cur = await tx.get(ref);
       const base = cur.exists() ? cur.data() : { lessons: {} };
-      const alreadyPassed = !!base.lessons?.[a.lessonId]?.passedAt;
-      const ev = grade.passed && !alreadyPassed ? academyXpEvent({ employeeId: st.employeeId, lessonId: a.lessonId, actorUid: auth.currentUser?.uid }) : null;
+      const alreadyPassed = !!base.lessons?.[lesson.id]?.passedAt;
+      const ev = grade.passed && !alreadyPassed ? academyXpEvent({ employeeId: st.employeeId, lesson, actorUid: auth.currentUser?.uid }) : null;
       let evRef = null, profRef = null, prof = null, evExists = true;
       if (ev) {
         evRef = doc(db, EVENTS, ev.id); profRef = doc(db, PROFILES, st.employeeId);
         evExists = (await tx.get(evRef)).exists();
         prof = await tx.get(profRef);
       }
-      saved = progressAfterSubmit(base, st.employeeId, a.lessonId, record);
+      saved = progressAfterSubmit(base, st.employeeId, lesson, record);
       tx.set(ref, { ...saved, updatedAt: serverTimestamp() });
       xpGiven = 0;
       if (ev && !evExists) {
@@ -307,7 +353,7 @@ async function submitQuiz() {
     });
     st.progress = saved;
     store(attemptKey(a.lessonId), null);
-    const after = earnedBadges(st.progress);
+    const after = earnedBadges(st.courses, st.progress);
     st.result = { lessonId: a.lessonId, grade, xpGiven, newBadges: [...after].filter((id) => !before.has(id)) };
     st.attempt = null; st.view = "result";
   } catch (e) {
@@ -323,9 +369,12 @@ async function submitQuiz() {
 function onClick(event) {
   const t = event.target;
   if (t.closest("[data-ac-reload]")) return refreshAcademy(true);
+  const course = t.closest("[data-ac-course]");
+  if (course) { st.courseId = course.dataset.acCourse; st.view = "course"; return render(); }
   const open = t.closest("[data-ac-open]");
   if (open) { st.lessonId = open.dataset.acOpen; st.view = "lesson"; return render(); }
-  if (t.closest("[data-ac-home]")) { st.view = "home"; st.result = null; return render(); }
+  if (t.closest("[data-ac-home]")) { st.view = "home"; st.courseId = null; st.result = null; return render(); }
+  if (t.closest("[data-ac-back-course]")) { st.view = "course"; st.result = null; return render(); }
   if (t.closest("[data-ac-lesson]")) { st.view = "lesson"; return render(); }
   if (t.closest("[data-ac-quiz]")) return openQuiz();
   if (t.closest("[data-ac-declare]")) return markVideoDone(st.lessonId, "declarado");
@@ -333,48 +382,266 @@ function onClick(event) {
 function onChange(event) {
   const t = event.target;
   if (st.view !== "quiz" || !st.attempt || t.type !== "radio") return;
-  st.attempt.answers[t.name] = t.value;
+  st.attempt.answers[t.name] = Number(t.value);
   store(attemptKey(st.attempt.lessonId), st.attempt);
   const btn = document.querySelector("[data-ac-send]");
-  if (btn) btn.disabled = !st.attempt.questionIds.every((id) => st.attempt.answers[id]);
+  if (btn) btn.disabled = !st.attempt.questionIds.every((id) => st.attempt.answers[id] !== undefined);
 }
 
 // =====================================================================
-// RH — Checklists › Academia (só leitura: quem fez o quê)
+// RH — Checklists › Academia: cursos, aulas, perguntas, prévia e quem já fez
 // =====================================================================
+const ad = { body: null, employees: [], isCurrent: () => true, catalog: { courses: [], lessons: [] }, progress: [], view: "list", courseId: null, lessonId: null, draft: null, reportCourseId: null, busy: false, previewDraft: false, from: "course" };
+const uid = () => auth.currentUser?.uid || null;
+
 export async function renderAcademyAdmin(body, employees = [], isCurrent = () => true) {
+  Object.assign(ad, { body, employees, isCurrent, view: "list" });
   body.innerHTML = '<p class="muted">Carregando…</p>';
-  let rows = [];
   try {
-    const snap = await getDocs(collection(db, PROGRESS));
-    rows = adminRows(employees, snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    await loadAdminCatalog();
+    if (!ad.catalog.courses.length) await importStarterCourse();
   } catch (e) {
-    if (!isCurrent()) return;
     console.error(e);
+    if (!isCurrent()) return;
     body.innerHTML = '<div class="panel ck-admin-panel"><p class="form-error">Não foi possível ler a Academia. Se acabou de atualizar o sistema, publique as regras novas do Firestore.</p></div>';
     return;
   }
   if (!isCurrent()) return; // o RH trocou de aba enquanto carregava
+  adminRender();
+}
+async function loadAdminCatalog() {
+  const [c, l, p] = await Promise.all([getDocs(collection(db, COURSES)), getDocs(collection(db, LESSONS)), getDocs(collection(db, PROGRESS))]);
+  ad.catalog = { courses: docs(c), lessons: docs(l) };
+  ad.progress = docs(p);
+}
+// Primeira vez: grava o curso "Vinhos para Iniciantes" (mesmos ids de aula, então o progresso e o XP
+// de quem já fez continuam valendo).
+async function importStarterCourse() {
+  const seed = seedCatalog();
+  const batch = writeBatch(db);
+  for (const c of seed.courses) { const { id, ...data } = c; batch.set(doc(db, COURSES, id), { ...data, createdAt: serverTimestamp(), createdBy: uid(), updatedAt: serverTimestamp(), updatedBy: uid() }); }
+  for (const l of seed.lessons) { const { id, ...data } = l; batch.set(doc(db, LESSONS, id), { ...data, createdAt: serverTimestamp(), createdBy: uid(), updatedAt: serverTimestamp(), updatedBy: uid() }); }
+  await batch.commit();
+  await loadAdminCatalog();
+}
+
+function adminRender() {
+  if (!ad.body || !ad.isCurrent()) return;
+  const html = ad.view === "course" ? adminCourseView() : ad.view === "lesson" ? adminLessonForm() : ad.view === "preview" ? adminPreview() : adminListView();
+  ad.body.innerHTML = `<div id="acAdmin" class="ac-admin">${html}</div>`;
+  const root = ad.body.querySelector("#acAdmin");
+  root.addEventListener("click", onAdminClick);
+  root.addEventListener("submit", onAdminSubmit);
+  root.addEventListener("change", onAdminChange);
+  window.scrollTo?.(0, 0);
+}
+const STATUS_LABEL = { published: "Publicado", draft: "Rascunho", archived: "Arquivado" };
+const statusChip = (s) => `<span class="ac-chip is-${esc(s)}">${esc(STATUS_LABEL[s] || s)}</span>`;
+
+function adminListView() {
+  const courses = catalogView(ad.catalog, { admin: true });
+  const report = courses.find((c) => c.id === ad.reportCourseId) || courses.find((c) => c.status === "published") || courses[0];
+  const rows = report ? adminRows(report, ad.employees, ad.progress) : [];
   const started = rows.filter((r) => r.started);
-  const done = rows.filter((r) => r.summary.complete).length;
-  body.innerHTML = `
+  return `
     <div class="panel ck-admin-panel">
-      <div class="eyebrow">ACADEMIA CITTÀ</div><h2>🍷 ${esc(COURSE.title)}</h2>
-      <p class="muted">${LESSONS.length} aulas · ${LESSONS.reduce((s, l) => s + l.xp, 0)} XP no total · aprovação com ${ACADEMY_RULES.passPct}% · ${done} pessoa(s) concluíram</p>
-      <ol class="ac-admin-lessons">${LESSONS.map((l) => `<li><b>${esc(l.title)}</b> <small>${l.video?.id ? "▶ vídeo · " : ""}${l.xp} XP</small></li>`).join("")}</ol>
+      <div class="eyebrow">ACADEMIA CITTÀ</div><h2>Cursos</h2>
+      <p class="muted">A equipe vê só os cursos <b>publicados</b> e as aulas <b>visíveis</b>. Toque no curso para editar aulas, vídeos e perguntas.</p>
+      <div class="ac-admin-courses">${courses.map((c) => `<button type="button" class="ac-admin-course" data-aa-course="${esc(c.id)}">
+        <span class="ac-cover is-small" aria-hidden="true">${esc(c.emoji || "🎓")}</span>
+        <span class="ac-grow"><b>${esc(c.title)}</b><small>${c.lessons.length} aula(s) · ${c.lessons.filter((l) => l.active !== false).reduce((s, l) => s + (l.xp || 0), 0)} XP</small></span>
+        ${statusChip(c.status)}
+      </button>`).join("")}</div>
+      <button type="button" class="btn btn-dark" data-aa-new-course>+ Novo curso</button>
     </div>
     <div class="panel ck-admin-panel">
       <h3>Quem já fez</h3>
+      ${courses.length > 1 ? `<label class="ac-report-pick">Curso <select data-aa-report>${courses.map((c) => `<option value="${esc(c.id)}" ${c.id === report?.id ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label>` : ""}
       ${started.length ? `<div class="ac-admin-table">${started.map((r) => `<div class="ac-admin-row">
         <span class="ac-admin-name">${esc(r.name)}</span>
-        <span class="ac-admin-dots">${r.summary.rows.map((x) => `<i class="${x.passed ? "is-pass" : x.state === "paused" ? "is-pause" : ""}" title="${esc(x.lesson.title)}${x.passed ? " · " + x.best + "%" : ""}">${x.passed ? "✓" : x.lesson.order}</i>`).join("")}</span>
+        <span class="ac-admin-dots">${r.summary.rows.map((x, i) => `<i class="${x.passed ? "is-pass" : x.state === "paused" ? "is-pause" : ""}" title="${esc(x.lesson.title)}${x.passed ? " · " + x.best + "%" : ""}">${x.passed ? "✓" : i + 1}</i>`).join("")}</span>
         <small>${r.summary.done}/${r.summary.total} · ${r.summary.xp} XP · ${r.tries} tentativa(s)</small>
       </div>`).join("")}</div>` : '<p class="muted">Ninguém começou ainda.</p>'}
-      ${rows.length - started.length ? `<small class="muted">${rows.length - started.length} pessoa(s) ativa(s) ainda não abriram o curso.</small>` : ""}
+      ${rows.length - started.length ? `<small class="muted">${rows.length - started.length} pessoa(s) ativa(s) ainda não abriram este curso.</small>` : ""}
     </div>
     <div class="panel ck-admin-panel ac-money">
       <h3>💰 Recompensa em dinheiro</h3>
       <p><span class="ac-off">Desligada</span> A Academia vale só XP e conquistas.</p>
       <small class="muted">Quando quiser ligar, peça: entra numa atualização separada e vale só para o que for feito depois (nada retroativo).</small>
     </div>`;
+}
+
+function adminCourseView() {
+  const isNew = !ad.courseId;
+  const c = isNew ? { title: "", subtitle: "", emoji: "🎓", status: "draft", lessons: [] } : catalogView(ad.catalog, { admin: true }).find((x) => x.id === ad.courseId);
+  if (!c) { ad.view = "list"; return adminListView(); }
+  return `
+    <button type="button" class="ac-back" data-aa-list>‹ Cursos</button>
+    <form class="panel ck-admin-panel ck-form ac-admin-form" id="aaCourseForm">
+      <h2>${isNew ? "Novo curso" : "Curso"}</h2>
+      <div class="ac-row"><label class="ac-emoji-field">Ícone<input name="emoji" maxlength="8" value="${esc(c.emoji || "🎓")}"></label>
+        <label class="ac-grow">Nome do curso<input name="title" maxlength="100" required value="${esc(c.title)}" placeholder="Ex.: Como tirar o chopp perfeito"></label></div>
+      <label>Frase curta (aparece embaixo do nome)<input name="subtitle" maxlength="160" value="${esc(c.subtitle || "")}"></label>
+      <label>Situação<select name="status">${["draft", "published", "archived"].map((s) => `<option value="${s}" ${c.status === s ? "selected" : ""}>${STATUS_LABEL[s]}${s === "published" ? " (a equipe vê)" : s === "draft" ? " (só o RH vê)" : " (some para todos)"}</option>`).join("")}</select></label>
+      <p class="form-error" id="aaCourseError" role="alert"></p>
+      <button type="submit" class="btn btn-dark">${isNew ? "Criar curso" : "Salvar curso"}</button>
+    </form>
+    ${isNew ? "" : `<div class="panel ck-admin-panel">
+      <h3>Aulas</h3>
+      <p class="muted">Abrem nessa ordem para a equipe. Use ↑ ↓ para mudar.</p>
+      ${c.lessons.length ? `<ol class="ac-admin-lesson-list">${c.lessons.map((l, i) => `<li>
+        <div><b>${esc(l.title)}</b><small>${l.video?.id ? "▶ vídeo · " : ""}${(l.questions || []).length} perguntas · ${l.xp} XP ${l.active === false ? '· <span class="ac-chip is-draft">Escondida</span>' : ""}</small></div>
+        <span class="ac-admin-lesson-btns">
+          <button type="button" class="ac-icon-btn" data-aa-move="${esc(l.id)}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="Subir">↑</button>
+          <button type="button" class="ac-icon-btn" data-aa-move="${esc(l.id)}" data-dir="1" ${i === c.lessons.length - 1 ? "disabled" : ""} aria-label="Descer">↓</button>
+          <button type="button" class="ac-icon-btn" data-aa-preview="${esc(l.id)}" aria-label="Ver como a equipe vê">👁</button>
+          <button type="button" class="btn btn-dark" data-aa-edit="${esc(l.id)}">Editar</button>
+        </span></li>`).join("")}</ol>` : '<p class="muted">Nenhuma aula ainda.</p>'}
+      <button type="button" class="btn btn-dark" data-aa-new-lesson>+ Nova aula</button>
+    </div>`}`;
+}
+
+function blankQuestion() { return { id: newId("q"), text: "", options: ["", "", "", ""], correct: -1, hint: "" }; }
+function adminLessonForm() {
+  const l = ad.draft;
+  if (!l) { ad.view = "course"; return adminCourseView(); }
+  return `
+    <button type="button" class="ac-back" data-aa-back-course>‹ Voltar ao curso</button>
+    <form class="panel ck-admin-panel ck-form ac-admin-form" id="aaLessonForm">
+      <h2>${l.id ? "Editar aula" : "Nova aula"}</h2>
+      <label>Título<input name="title" maxlength="100" required value="${esc(l.title || "")}"></label>
+      <label>Resumo (1 frase)<input name="summary" maxlength="300" value="${esc(l.summary || "")}"></label>
+      <div class="ac-row">
+        <label>XP da aula<input name="xp" type="number" min="${LIMITS.xpMin}" max="${LIMITS.xpMax}" required value="${esc(l.xp ?? 30)}"></label>
+        <label>Minutos<input name="minutes" type="number" min="1" max="120" value="${esc(l.minutes ?? 5)}"></label>
+      </div>
+      <label>Vídeo do YouTube (link, opcional)<input name="videoUrl" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" value="${esc(l.videoUrl ?? l.video?.url ?? "")}"></label>
+      <label>Assistir pelo menos (%) para liberar a avaliação<input name="minWatchPct" type="number" min="10" max="100" value="${esc(l.minWatchPct ?? l.video?.minWatchPct ?? 80)}"></label>
+      <label>Texto da aula<textarea name="content" rows="10" maxlength="${LIMITS.contentMax}">${esc(l.content || "")}</textarea></label>
+      <details class="ac-format-help"><summary>ⓘ Como formatar o texto</summary>
+        <p><code>## Título</code> vira um subtítulo · <code>- item</code> vira lista · <code>**palavra**</code> fica em negrito · <code>&gt; dica</code> vira "Dica do Città" · <code>&gt;&gt; exemplo</code> vira "Na prática".</p></details>
+      <label class="ac-check"><input type="checkbox" name="active" ${l.active !== false ? "checked" : ""}> Aula visível para a equipe</label>
+      <h3>Perguntas (${(l.questions || []).length})</h3>
+      <p class="muted">Mínimo ${LIMITS.minQuestions}. Cada avaliação sorteia 5 e embaralha as alternativas. Marque a certa. A dica aparece para quem errar (sem mostrar a resposta).</p>
+      <div class="ac-admin-questions">${(l.questions || []).map((q, i) => `
+        <fieldset class="ac-admin-q" data-q="${esc(q.id)}">
+          <legend>Pergunta ${i + 1} <button type="button" class="text-button" data-aa-del-q="${esc(q.id)}">Remover</button></legend>
+          <input name="q_text" maxlength="${LIMITS.questionMax}" placeholder="Pergunta" value="${esc(q.text)}">
+          ${[0, 1, 2, 3].map((oi) => `<label class="ac-admin-opt"><input type="radio" name="q_correct_${esc(q.id)}" value="${oi}" ${q.correct === oi ? "checked" : ""} aria-label="Alternativa ${"ABCD"[oi]} é a certa"><span>${"ABCD"[oi]}</span><input name="q_opt" data-oi="${oi}" maxlength="${LIMITS.optionMax}" placeholder="Alternativa ${"ABCD"[oi]}" value="${esc(q.options?.[oi] || "")}"></label>`).join("")}
+          <input name="q_hint" maxlength="${LIMITS.hintMax}" placeholder="Dica de revisão (ex.: Reveja a parte X)" value="${esc(q.hint || "")}">
+        </fieldset>`).join("")}</div>
+      <small class="muted">Marque o círculo da alternativa certa.</small>
+      <button type="button" class="btn btn-light" data-aa-add-q>+ Pergunta</button>
+      <ul class="form-error ac-errors" id="aaLessonErrors" role="alert"></ul>
+      <div class="ac-form-actions">
+        <button type="submit" class="btn btn-dark">${ad.busy ? "Salvando…" : "Salvar aula"}</button>
+        <button type="button" class="btn btn-light" data-aa-preview-draft>👁 Ver como a equipe vê</button>
+      </div>
+    </form>`;
+}
+// Lê o formulário da aula para o rascunho (sem perder o que foi digitado ao re-desenhar a tela).
+function readLessonForm() {
+  const f = document.getElementById("aaLessonForm");
+  if (!f || !ad.draft) return ad.draft;
+  const v = (n) => f.elements[n]?.value ?? "";
+  const questions = [...f.querySelectorAll(".ac-admin-q")].map((fs) => {
+    const correct = fs.querySelector("input[type=radio]:checked");
+    return { id: fs.dataset.q, text: fs.querySelector('[name="q_text"]').value, options: [...fs.querySelectorAll('[name="q_opt"]')].map((i) => i.value), correct: correct ? Number(correct.value) : -1, hint: fs.querySelector('[name="q_hint"]').value };
+  });
+  Object.assign(ad.draft, { title: v("title"), summary: v("summary"), xp: v("xp"), minutes: v("minutes"), videoUrl: v("videoUrl"), minWatchPct: v("minWatchPct"), content: v("content"), active: !!f.elements.active?.checked, questions });
+  return ad.draft;
+}
+
+function adminPreview() {
+  const src = ad.previewDraft && ad.draft ? { ...cleanLesson(ad.draft).lesson, id: ad.draft.id || "previa" } : findLesson(ad.catalog, ad.lessonId);
+  if (!src) { ad.view = "course"; return adminCourseView(); }
+  const lesson = src;
+  const sample = { questionIds: selectQuestions(lesson, []), optionOrder: {}, answers: {} };
+  return `
+    <button type="button" class="ac-back" data-aa-back-preview>‹ Voltar</button>
+    <p class="ac-preview-note">👁 Prévia: é assim que a equipe vê a aula. Na avaliação de verdade as perguntas e as alternativas são sorteadas e a certa não aparece.</p>
+    <div class="ac-preview-phone">
+      <div class="emp-card ac-lesson-card">
+        <small class="ac-eyebrow">AULA</small>
+        <h3>${esc(lesson.title)}</h3>
+        ${lessonBody(lesson, { preview: true })}
+      </div>
+      <div class="ac-actions"><span class="btn btn-dark emp-btn is-fake">Fazer avaliação (${sample.questionIds.length} perguntas)</span><small class="emp-hint">vale ${esc(lesson.xp)} XP</small></div>
+      <h3 class="ac-preview-title">Exemplo de avaliação</h3>
+      <div class="ac-quiz">${quizMarkup(lesson, sample, { preview: true })}</div>
+    </div>`;
+}
+
+async function saveCourse(form) {
+  const err = document.getElementById("aaCourseError");
+  const existing = ad.courseId ? ad.catalog.courses.find((c) => c.id === ad.courseId) : null;
+  const { course, errors } = cleanCourse({ title: form.elements.title.value, subtitle: form.elements.subtitle.value, emoji: form.elements.emoji.value, status: form.elements.status.value, order: existing?.order ?? ad.catalog.courses.length + 1 });
+  if (errors.length) { err.textContent = errors.join(" "); return; }
+  try {
+    const id = ad.courseId || newId("curso");
+    await setDoc(doc(db, COURSES, id), { ...course, createdAt: existing?.createdAt || serverTimestamp(), createdBy: existing?.createdBy || uid(), updatedAt: serverTimestamp(), updatedBy: uid() });
+    ad.courseId = id;
+    await loadAdminCatalog();
+    ad.view = "course"; adminRender(); toastAdmin("Curso salvo.");
+  } catch (e) { console.error(e); err.textContent = "Não foi possível salvar. Confira a internet e tente de novo."; }
+}
+async function saveLesson() {
+  const draft = readLessonForm();
+  const { lesson, errors } = cleanLesson(draft);
+  const box = document.getElementById("aaLessonErrors");
+  if (errors.length) { box.innerHTML = errors.map((e) => `<li>${esc(e)}</li>`).join(""); box.scrollIntoView?.({ block: "center" }); return; }
+  const course = catalogView(ad.catalog, { admin: true }).find((c) => c.id === ad.courseId);
+  const existing = draft.id ? findLesson(ad.catalog, draft.id) : null;
+  const order = existing?.order ?? ((course?.lessons || []).reduce((m, l) => Math.max(m, l.order || 0), 0) + 1);
+  ad.busy = true;
+  try {
+    const id = draft.id || newId("aula");
+    await setDoc(doc(db, LESSONS, id), { ...lesson, courseId: ad.courseId, order, createdAt: existing?.createdAt || serverTimestamp(), createdBy: existing?.createdBy || uid(), updatedAt: serverTimestamp(), updatedBy: uid() });
+    await loadAdminCatalog();
+    ad.draft = null; ad.view = "course"; adminRender(); toastAdmin("Aula salva.");
+  } catch (e) { console.error(e); box.innerHTML = "<li>Não foi possível salvar. Confira a internet e tente de novo.</li>"; }
+  finally { ad.busy = false; }
+}
+async function moveLesson(lessonId, dir) {
+  const course = catalogView(ad.catalog, { admin: true }).find((c) => c.id === ad.courseId);
+  const list = course?.lessons || [];
+  const i = list.findIndex((l) => l.id === lessonId), j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  // Renumera o curso inteiro (1, 2, 3…) com a troca feita.
+  const reordered = list.slice(); [reordered[i], reordered[j]] = [reordered[j], reordered[i]];
+  const batch = writeBatch(db);
+  reordered.forEach((l, k) => { if (l.order !== k + 1) batch.update(doc(db, LESSONS, l.id), { order: k + 1, updatedAt: serverTimestamp(), updatedBy: uid() }); });
+  try { await batch.commit(); await loadAdminCatalog(); adminRender(); } catch (e) { console.error(e); toastAdmin("Não foi possível mudar a ordem agora."); }
+}
+function toastAdmin(text) {
+  const el = document.createElement("div");
+  el.className = "ac-admin-toast"; el.textContent = text; el.setAttribute("role", "status");
+  document.body.appendChild(el); setTimeout(() => el.remove(), 2200);
+}
+
+function onAdminClick(event) {
+  const t = event.target;
+  if (t.closest("[data-aa-list]")) { ad.view = "list"; ad.courseId = null; return adminRender(); }
+  const course = t.closest("[data-aa-course]"); if (course) { ad.courseId = course.dataset.aaCourse; ad.view = "course"; return adminRender(); }
+  if (t.closest("[data-aa-new-course]")) { ad.courseId = null; ad.view = "course"; return adminRender(); }
+  if (t.closest("[data-aa-new-lesson]")) { ad.draft = { id: null, title: "", summary: "", xp: 30, minutes: 5, content: "", active: true, questions: Array.from({ length: LIMITS.minQuestions }, blankQuestion) }; ad.view = "lesson"; return adminRender(); }
+  const edit = t.closest("[data-aa-edit]");
+  if (edit) { const l = findLesson(ad.catalog, edit.dataset.aaEdit); if (!l) return; const { createdAt, updatedAt, ...plain } = l; ad.draft = JSON.parse(JSON.stringify({ ...plain, videoUrl: l.video?.url || "", minWatchPct: l.video?.minWatchPct ?? 80 })); ad.view = "lesson"; return adminRender(); }
+  const move = t.closest("[data-aa-move]"); if (move) return moveLesson(move.dataset.aaMove, Number(move.dataset.dir));
+  const prev = t.closest("[data-aa-preview]"); if (prev) { ad.lessonId = prev.dataset.aaPreview; ad.previewDraft = false; ad.from = "course"; ad.view = "preview"; return adminRender(); }
+  if (t.closest("[data-aa-preview-draft]")) { readLessonForm(); ad.previewDraft = true; ad.from = "lesson"; ad.view = "preview"; return adminRender(); }
+  if (t.closest("[data-aa-back-preview]")) { ad.view = ad.from === "lesson" ? "lesson" : "course"; return adminRender(); }
+  if (t.closest("[data-aa-back-course]")) { ad.draft = null; ad.view = "course"; return adminRender(); }
+  if (t.closest("[data-aa-add-q]")) { readLessonForm(); ad.draft.questions.push(blankQuestion()); adminRender(); [...document.querySelectorAll(".ac-admin-q")].pop()?.querySelector("input")?.focus(); return; }
+  const del = t.closest("[data-aa-del-q]"); if (del) { readLessonForm(); ad.draft.questions = ad.draft.questions.filter((q) => q.id !== del.dataset.aaDelQ); return adminRender(); }
+}
+function onAdminSubmit(event) {
+  event.preventDefault(); event.stopPropagation();
+  if (event.target.id === "aaCourseForm") return saveCourse(event.target);
+  if (event.target.id === "aaLessonForm") return saveLesson();
+}
+function onAdminChange(event) {
+  event.stopPropagation();
+  const t = event.target;
+  if (t.matches("[data-aa-report]")) { ad.reportCourseId = t.value; adminRender(); }
 }

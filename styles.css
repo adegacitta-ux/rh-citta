@@ -1538,3 +1538,56 @@ button.gm-stage{cursor:pointer}
 .rv-reminder-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;background:#fff8e6;border:1px solid #ecd9a6;font-size:13px;color:#5d4a1f}
 .reservation-guests li span.rv-guest-end{display:flex;align-items:center;gap:8px;flex:none}
 .rv-remind{text-decoration:none;display:inline-flex;align-items:center;border-color:#1f8f4e;color:#1f6f3e;white-space:nowrap}
+/* Academia — vários cursos e gestão pelo RH */
+.ac-course.is-link{display:block;width:100%;border:1px solid #f0ede6;cursor:pointer;font-family:inherit;margin-bottom:12px}
+.academy-empty{text-align:center;padding:22px 18px}
+.academy-empty b{display:block;margin:6px 0;font:700 20px "Playfair Display",Georgia,serif;color:#713c36}
+.academy-empty p{margin:0;color:#5b6270;font-size:14px}
+.ac-cover.is-small{width:40px;height:40px;margin:0;border-radius:12px;font-size:22px;flex:0 0 40px}
+.ac-admin-courses{display:grid;gap:8px;margin:12px 0}
+.ac-admin-course{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line,#eceef2);border-radius:12px;background:#fff;text-align:left;cursor:pointer;font-family:"DM Sans",Arial,sans-serif;color:#262b35}
+.ac-admin-course b{display:block;font-size:14px}
+.ac-admin-course small{color:#8a909b;font-size:12px}
+.ac-grow{flex:1;min-width:0}
+.ac-chip{display:inline-block;padding:2px 9px;border-radius:12px;font:700 11px "DM Sans",Arial,sans-serif;background:#f2f2f4;color:#5b6270;white-space:nowrap}
+.ac-chip.is-published{background:#e7f4ea;color:#2f7a45}
+.ac-chip.is-archived{background:#f4e9e8;color:#8a3b33}
+.ac-admin-form h2{margin:0}
+.ac-admin-form h3{margin:8px 0 0;font:700 16px "Playfair Display",Georgia,serif}
+.ac-row{display:flex;gap:10px}
+.ac-row>label{flex:1}
+.ac-emoji-field{flex:0 0 72px!important}
+.ac-emoji-field input{text-align:center;font-size:20px!important}
+.ac-check{display:flex!important;align-items:center;gap:8px;font-size:13px!important}
+.ac-format-help{font-size:12px;color:#5b6270}
+.ac-format-help code{background:#f2efe8;border-radius:4px;padding:1px 4px}
+.ac-admin-questions{display:grid;gap:10px}
+.ac-admin-q{display:grid;gap:6px;margin:0;padding:10px;border:1px solid var(--line,#eceef2);border-radius:10px;background:#fff}
+.ac-admin-q legend{display:flex;gap:10px;align-items:center;font:700 12px "DM Sans",Arial,sans-serif;color:#713c36;padding:0 4px}
+.ac-admin-opt{display:flex!important;grid-template-columns:none!important;align-items:center;gap:6px!important}
+.ac-admin-opt input[type=radio]{flex:0 0 18px;width:18px;height:18px;accent-color:#2f7a45}
+.ac-admin-opt span{flex:0 0 14px;font-weight:700;color:#8a909b}
+.ac-admin-opt input[name=q_opt]{flex:1;min-width:0}
+.ac-admin-opt:has(input[type=radio]:checked) input[name=q_opt]{border-color:#2f7a45!important;background:#f1faf3!important}
+.ac-errors{margin:0;padding-left:18px}
+.ac-errors:empty{display:none}
+.ac-form-actions{display:flex;gap:8px;flex-wrap:wrap}
+.btn-light{background:#fff;color:#292b25;border:1px solid var(--line,#ddd)}
+.ac-admin-lesson-list{list-style:none;margin:8px 0 12px;padding:0;display:grid;gap:8px;counter-reset:aula}
+.ac-admin-lesson-list li{counter-increment:aula;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--line,#eceef2);border-radius:12px;background:#fff}
+.ac-admin-lesson-list li>div{flex:1;min-width:180px}
+.ac-admin-lesson-list li>div::before{content:counter(aula) ". ";font-weight:700;color:#713c36}
+.ac-admin-lesson-list b{font-size:14px}
+.ac-admin-lesson-list small{display:block;color:#8a909b;font-size:12px}
+.ac-admin-lesson-btns{display:flex;gap:6px;align-items:center}
+.ac-icon-btn{width:34px;height:34px;border:1px solid var(--line,#eceef2);border-radius:8px;background:#fff;cursor:pointer;font-size:15px}
+.ac-icon-btn:disabled{opacity:.35;cursor:default}
+.ac-report-pick{display:flex;gap:8px;align-items:center;margin:6px 0 10px;font-size:13px}
+.ac-preview-note{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#fff8e8;color:#6b5320;font-size:13px}
+.ac-preview-phone{max-width:420px;margin:0 auto;padding:14px;border-radius:24px;background:#f7f6f2;border:1px solid #ece7dc}
+.ac-preview-title{margin:6px 0 8px;font:700 16px "Playfair Display",Georgia,serif}
+.ac-opt.is-right{border-color:#2f7a45;background:#f1faf3;justify-content:space-between}
+.ac-opt.is-right b{color:#2f7a45;font-size:12px;white-space:nowrap}
+.ac-q-hint{display:block;margin-top:6px;color:#8a909b}
+.btn.is-fake{display:inline-block;opacity:.6;cursor:default}
+.ac-admin-toast{position:fixed;z-index:50;left:50%;bottom:24px;transform:translateX(-50%);padding:10px 16px;border-radius:20px;background:#262b35;color:#fff;font:600 13px "DM Sans",Arial,sans-serif;box-shadow:0 10px 24px -10px #0006}
