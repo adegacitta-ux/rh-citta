@@ -1,6 +1,6 @@
 import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { playPlim, soundOn, setSoundOn, unlockSound } from "./som.mjs?v=20261214-som1";
-import { pushState, disablePush } from "./push.js?v=20261213-push1";
+import { pushState, disablePush } from "./push.js?v=20261214-sair2";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
 import { renderReservationsPage } from "./reservations.js?v=20261214-lotacao1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
@@ -14,7 +14,7 @@ import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPaul
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
-import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261214-hist1";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261214-sair2";
 import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261214-som1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
@@ -338,7 +338,7 @@ function bindEmployeeWelcome(employeeId){
 // Os avisos deste celular são desligados para não chegarem depois de sair.
 async function confirmLogout(employeeId=null){
   if(!confirm("Sair da conta?\n\nSeu histórico continua salvo. Para voltar, é só entrar de novo.")) return;
-  if(employeeId){try{if(pushState(employeeId)==="ligado") await disablePush(employeeId);}catch(e){console.warn("avisos",e);}}
+  if(employeeId){try{if(pushState(employeeId)==="ligado") await disablePush(employeeId);}catch(e){console.warn("avisos",e);if(!confirm("Sem conexão: não deu para desligar os avisos deste celular, eles podem continuar chegando.\n\nSair mesmo assim?")) return;}}
   await signOut(auth);
 }
 function renderEmployeeHome(user,profile,employeeId=user.uid){
