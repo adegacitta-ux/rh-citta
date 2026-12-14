@@ -8,6 +8,7 @@ import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMess
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths } from "./escala-mes.mjs?v=20261212-fixo1";
 import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
+import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPauloIso, rainLabel, weatherIcon, WEATHER_CACHE_KEY } from "./weather.mjs?v=20261214-tempo1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
@@ -1237,6 +1238,7 @@ function nightLabel(day){const d=new Date(day+"T12:00:00");const w=d.toLocaleDat
 function dashboardTemplate(){
  const night=workDayKeyAt();
  return `<div class="welcome-row"><div><div class="eyebrow">ROTINA DO DIA</div><h1>Hoje</h1><p class="muted">Noite de ${escapeHtml(nightLabel(night))}${night!==todayKey()?" (até as 6h vale a noite anterior)":""}.</p></div><div><button class="btn btn-outline" id="refreshDashboard" type="button">Atualizar</button></div></div>
+ <div id="dashWeather"></div>
  <div class="stats-grid today-grid">
   <article class="stat-card"><div class="stat-top"><span>Trabalhando agora</span><span>◷</span></div><strong id="dashWorking">—</strong><small id="dashWorkingNames">&nbsp;</small></article>
   <article class="stat-card"><div class="stat-top"><span>Escala da noite</span><span>▦</span></div><strong id="dashShifts">—</strong><small id="dashShiftsDetail">&nbsp;</small></article>
@@ -1262,12 +1264,52 @@ function bindDashboard(){
  const service=source.content.querySelector("#serviceForm")?.closest(".panel");
  if(service){service.querySelector(".eyebrow")?.remove();service.querySelector("h2")?.remove();document.getElementById("dashService").append(service);}
  document.getElementById("dashPay").append(payScreenTemplate());
- document.getElementById("refreshDashboard").addEventListener("click",()=>{loadDashboard();loadServiceTeamForDate();loadPayScreen();});
+ document.getElementById("refreshDashboard").addEventListener("click",()=>{loadDashboard();loadServiceTeamForDate();loadPayScreen();loadDashWeather(true);});
  document.getElementById("exportBackup").addEventListener("click",exportBackup);
  document.getElementById("saveBackupDrive").addEventListener("click",saveBackupToDrive);
  document.getElementById("dashApprovals").addEventListener("click",async event=>{const b=event.target.closest("[data-dash-approve]");if(!b)return;await approveEmployee(b.dataset.dashApprove,b);loadDashboard();});
- bindServiceForm();bindPayScreen();loadDashboard();
+ bindServiceForm();bindPayScreen();loadDashboard();loadDashWeather();
 }
+// Previsão do tempo de Limeira (Open-Meteo, grátis e sem chave). Guarda 30 min no aparelho;
+// se a internet falhar, mostra a última previsão salva. Fechada por padrão: o resumo fica no título.
+async function loadDashWeather(force=false){
+ const box=document.getElementById("dashWeather");if(!box)return;
+ const cached=readWeatherCache(localStorage.getItem(WEATHER_CACHE_KEY),Date.now());
+ let data=cached?.data,at=cached?.at,stale=false;
+ if(cached&&!force&&cached.fresh){renderDashWeather(box,data,at,false);return;}
+ if(data)renderDashWeather(box,data,at,false);else box.innerHTML=`<div class="panel dash-weather"><p class="muted">Carregando a previsão do tempo…</p></div>`;
+ try{
+  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),8000);
+  const res=await fetch(weatherUrl(),{signal:ctrl.signal});clearTimeout(timer);
+  if(!res.ok)throw new Error("HTTP "+res.status);
+  data=await res.json();at=Date.now();
+  try{localStorage.setItem(WEATHER_CACHE_KEY,writeWeatherCache(data,at));}catch{}
+ }catch(e){console.warn("RH Città - previsão do tempo:",e?.message||e);stale=true;}
+ if(document.getElementById("dashWeather")!==box)return;
+ if(data)renderDashWeather(box,data,at,stale);else box.innerHTML="";
+}
+function renderDashWeather(box,data,at,stale){
+ const nowIso=saoPauloIso();let f=buildForecast(data,workDayKeyAt(),nowIso);
+ // Depois da 1h a noite acabou: mostra o dia que começa.
+ if(f?.tonightOver)f=buildForecast(data,nowIso.slice(0,10),nowIso)||f;
+ if(!f){box.innerHTML="";return;}
+ const t=f.today,n=f.tonight;
+ const rain=(prob,mm)=>`${prob}%${mm>=0.1?" · "+String(mm).replace(".",",")+" mm":""}`;
+ const head=n?`${weatherIcon(n.code,true)} <b>Hoje à noite: ${rainLabel(n.level)}</b>`:`${t.icon} <b>Hoje: ${rainLabel(t.level)}</b>`;
+ const sub=n?`${rain(n.prob,n.mm)}${n.peakHour!==null&&n.prob>=30?" · mais chance às "+n.peakHour+"h":""} · ${n.tempMin===n.tempMax?n.tempMax+"°":n.tempMax+"°–"+n.tempMin+"°"}`:`${rain(t.prob,t.mm)} · ${t.tempMax}° / ${t.tempMin}°`;
+ const level=n?n.level:t.level;
+ const hours=f.tonightHours.map(h=>`<li class="w-${rainLevelClass(h.prob,h.mm)}"><span>${String(h.hour).padStart(2,"0")}h</span><i>${weatherIcon(h.code,true)}</i><b>${Math.round(h.temp)}°</b><small>${h.prob}%</small></li>`).join("");
+ const week=f.week.map(d=>`<li class="w-${d.level}"><span class="wd">${d.weekday} <small>${d.label}</small></span><i>${d.icon}</i><span class="wt">${d.tempMax}° <small>${d.tempMin}°</small></span><span class="wr">${rain(d.prob,d.mm)}</span><span class="wn" title="Chance de chuva das 17h à 1h">${d.evening?"noite "+d.evening.prob+"%":""}</span></li>`).join("");
+ const when=at?new Date(at).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",timeZone:"America/Sao_Paulo"}):"";
+ box.innerHTML=`<details class="panel dash-weather w-${level}"><summary><span class="w-head">${head}<small>${sub}</small></span><span class="w-more">Semana ›</span></summary>
+  <div class="w-body">
+   <p class="w-today">Hoje (dia todo): ${t.icon} ${t.tempMax}° / ${t.tempMin}° · chuva ${rain(t.prob,t.mm)}</p>
+   ${hours?`<div class="eyebrow">ESTA NOITE, HORA A HORA</div><ul class="w-hours">${hours}</ul>`:""}
+   <div class="eyebrow">PRÓXIMOS DIAS</div><ul class="w-week">${week}</ul>
+   <p class="muted w-src">${escapeHtml(f.place)} · ${stale?"sem internet, previsão das ":"atualizada às "}${when} · dados <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. “noite” = chance de chuva das 17h à 1h.</p>
+  </div></details>`;
+}
+function rainLevelClass(prob,mm){return prob>=60||mm>=2?"likely":prob>=30||mm>=0.3?"maybe":"none";}
 // Tarefas do checklist esperando aprovação (o XP só entra quando o RH aprova). Uma consulta só.
 // Lista de compras da equipe: quantos itens esperam compra (uma consulta).
 async function loadDashShopping(){
