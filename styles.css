@@ -1633,3 +1633,7 @@ button.gm-stage{cursor:pointer}
 .dash-absence-row.is-good b{color:#1d6b41}
 .dash-absence-row.is-past{opacity:.6}
 .dash-absence-row small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+
+/* Botão Sair no topo do painel: no celular o avatar sai para caber o Sair. */
+.top-logout{flex-shrink:0}
+@media(max-width:700px){.top-actions .avatar{display:none}}
