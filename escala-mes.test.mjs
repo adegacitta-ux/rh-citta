@@ -160,7 +160,8 @@ test("absence notice view: text per kind, newest first, seen hidden", async () =
     { id: "e", uid: "k", kind: "declined", date: "2026-12-17", createdAt: ts(5), seen: true },
     { id: "f", uid: "k", kind: "hack", date: "2026-12-17", createdAt: ts(6) },
   ], { b: "Bruno Silva", k: "Keyse" }, "2026-12-14");
-  assert.deepEqual(v.map(x => x.text), ["Keyse agora vai na Qui 17/12", "Bruno não pode trabalhar na Sex 18/12", "Keyse já pode trabalhar na Sáb 12/12", "Bruno não vai na Qua 16/12"]);
+  assert.deepEqual(v.map(x => x.text), ["Keyse agora pode vir quinta, 17/12", "Bruno não pode vir sexta, 18/12", "Keyse agora pode vir sábado, 12/12", "Bruno não pode vir quarta, 16/12"]);
   assert.equal(v[1].reason, "médico"); assert.equal(v[1].bad, true); assert.equal(v[0].bad, false);
   assert.equal(v[2].past, true);
+  assert.equal(v[3].how, "Marcou Não vou na escala"); assert.equal(v[1].how, "Marcou no app que não pode trabalhar");
 });

@@ -8,7 +8,7 @@ import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, spec
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261214-voutodos1";
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
-import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView } from "./escala-mes.mjs?v=20261214-ausencia1";
+import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView } from "./escala-mes.mjs?v=20261214-ausencia2";
 import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
 import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPauloIso, rainLabel, weatherIcon, WEATHER_CACHE_KEY } from "./weather.mjs?v=20261214-tempo1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
@@ -1290,6 +1290,7 @@ function nightLabel(day){const d=new Date(day+"T12:00:00");const w=d.toLocaleDat
 function dashboardTemplate(){
  const night=workDayKeyAt();
  return `<div class="welcome-row"><div><div class="eyebrow">ROTINA DO DIA</div><h1>Hoje</h1><p class="muted">Noite de ${escapeHtml(nightLabel(night))}${night!==todayKey()?" (até as 6h vale a noite anterior)":""}.</p></div><div><button class="btn btn-outline" id="refreshDashboard" type="button">Atualizar</button></div></div>
+ <div id="dashAbsences"></div>
  <div id="dashWeather"></div>
  <div class="stats-grid today-grid">
   <article class="stat-card"><div class="stat-top"><span>Trabalhando agora</span><span>◷</span></div><strong id="dashWorking">—</strong><small id="dashWorkingNames">&nbsp;</small></article>
@@ -1297,7 +1298,6 @@ function dashboardTemplate(){
   <article class="stat-card"><div class="stat-top"><span>Cadastros para aprovar</span><span>♙</span></div><strong id="dashPendingCount">—</strong><small>Aprove aqui embaixo</small></article>
   <article class="stat-card"><div class="stat-top"><span>Meta do mês</span><span>◎</span></div><strong id="dashGoal">—</strong><small>Percentual atingido</small></article>
  </div>
- <div id="dashAbsences"></div>
  <div id="dashApprovals"></div>
  <div id="dashChecklistReview"></div>
  <div id="dashShopping"></div>
@@ -2685,7 +2685,7 @@ async function loadDashAbsences(names=dashAbsenceNames){
  let items=[];
  try{const snap=await getDocs(query(collection(db,"absence_notices"),where("seen","==",false)));items=absenceNoticeView(snap.docs.map(d=>({id:d.id,...d.data()})),names,workDayKeyAt());}
  catch(error){console.warn("Avisos de indisponibilidade:",error?.code||error);box.innerHTML="";return;}
- box.innerHTML=items.length?`<div class="panel dash-absences"><div class="dash-absences-head"><div class="eyebrow">⚠ MUDANÇAS NA ESCALA</div>${items.length>1?'<button type="button" class="text-button" data-absence-seen-all>Visto em todos</button>':""}</div>${items.map(a=>`<div class="dash-absence-row ${a.bad?"is-bad":"is-good"}${a.past?" is-past":""}"><div><b>${a.bad?"✖":"✓"} ${escapeHtml(a.text)}</b><small>${a.reason?"“"+escapeHtml(a.reason)+"” • ":""}avisou ${a.at?escapeHtml(new Intl.DateTimeFormat("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}).format(new Date(a.at))):""}</small></div><button type="button" class="btn btn-outline btn-small" data-absence-seen="${escapeHtml(a.id)}">Visto</button></div>`).join("")}</div>`:"";
+ box.innerHTML=items.length?`<div class="panel dash-absences"><div class="dash-absences-head"><div class="eyebrow">⚠ AVISOS DA EQUIPE</div>${items.length>1?'<button type="button" class="text-button" data-absence-seen-all>Visto em todos</button>':""}</div>${items.map(a=>`<div class="dash-absence-row ${a.bad?"is-bad":"is-good"}${a.past?" is-past":""}"><div><b>${a.bad?"✖":"✓"} ${escapeHtml(a.text)}</b><small>${escapeHtml(a.how)}${a.reason?" • “"+escapeHtml(a.reason)+"”":""} • ${a.at?escapeHtml(new Intl.DateTimeFormat("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}).format(new Date(a.at))):""}</small></div><button type="button" class="btn btn-outline btn-small" data-absence-seen="${escapeHtml(a.id)}">Visto</button></div>`).join("")}</div>`:"";
 }
 async function markAbsencesSeen(ids,button){
  if(button)button.disabled=true;
