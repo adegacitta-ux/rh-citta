@@ -1620,3 +1620,6 @@ button.gm-stage{cursor:pointer}
 .shift-prompt-hint{color:#6b7280;font-size:13px}
 .shift-prompt-hint .text-button{font-size:13px;padding:0;text-decoration:underline}
 .shift-prompt.is-done{background:#e9f7ef;border-color:#a7dcbc;border-left-color:#2e9e62;color:#1d6b41;font-weight:600}
+/* Som (14/12/2026): botão em Mais para ligar/desligar o "plim". */
+.emp-sound-toggle[aria-checked="true"] .snd-off,.emp-sound-toggle[aria-checked="false"] .snd-on{display:none}
+.emp-sound-toggle[aria-checked="false"]{color:#9aa0aa}

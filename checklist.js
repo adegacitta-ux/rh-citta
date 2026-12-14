@@ -15,6 +15,7 @@ import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, le
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261213-horas1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { pushState, enablePush, disablePush } from "./push.js?v=20261213-push1";
+import { playPlim } from "./som.mjs?v=20261214-som1";
 
 const ITEMS = "checklist_items";
 const TEMPLATES = "checklist_templates";
@@ -403,6 +404,7 @@ function overlay(inner, label) {
   el.addEventListener("click", (e) => { if (e.target === el || e.target.closest("[data-ck-close]")) el.remove(); });
   document.querySelector(".emp-app")?.append(el);
   el.querySelector("[data-ck-close]")?.focus();
+  playPlim(inner.includes("ck-evolve") ? "nivel" : "conquista");
 }
 // Aviso de reconhecimento: mostra uma vez por envio (guardado no aparelho), só dos últimos 14 dias.
 async function showRecognitions() {
