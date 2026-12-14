@@ -44,7 +44,7 @@ test("bônus da meta aparece separado, mais recente primeiro, com nome do cadast
   assert.equal(h.items[0].name, "Ana Souza");
   assert.equal(h.items[1].paidDate, "2026-12-03");
   assert.equal(h.items[1].paidTime, "02:00");
-  assert.deepEqual(h.people, [{ employeeId: "a", name: "Ana Souza", total: 200, count: 2 }]);
+  assert.deepEqual(h.people, [{ employeeId: "a", name: "Ana Souza", total: 200, count: 2, hourAmount: 0, serviceAmount: 0, tipAmount: 0, deductionAmount: 0, bonusAmount: 120 }]);
 });
 
 test("pagamento depois da meia-noite conta no dia de São Paulo", () => {
@@ -66,4 +66,24 @@ test("dois pagamentos separados no mesmo minuto continuam separados", () => {
   ] });
   assert.equal(h.count, 2);
   assert.equal(h.total, 30);
+});
+
+test("extrato consolidado: gorjeta e desconto somados por pessoa e no período", () => {
+  const h = buildPayHistory({ payments: [
+    { employeeId: "a", employeeName: "Ana", status: "paid", date: "2026-12-01", totalAmount: 105, hourAmount: 80, serviceAmount: 20, tipAmount: 15, deductionAmount: 10, paidAt: ts("2026-12-02T05:00:00Z") },
+    { employeeId: "a", employeeName: "Ana", status: "paid", date: "2026-12-05", totalAmount: 92.5, hourAmount: 70, serviceAmount: 20, tipAmount: 10, deductionAmount: 7.5, paidAt: ts("2026-12-06T05:00:00Z") },
+    { employeeId: "b", employeeName: "Bia", status: "paid", date: "2026-12-05", totalAmount: 50, hourAmount: 60, serviceAmount: 10, deductionAmount: 20, paidAt: ts("2026-12-06T05:00:00Z") },
+  ], bonuses: [{ employeeId: "b", employeeName: "Bia", status: "paid", month: "2026-11", amount: 100, paidAt: ts("2026-12-06T05:00:00Z") }] });
+  const ana = h.people.find((p) => p.employeeId === "a");
+  assert.equal(ana.tipAmount, 25);
+  assert.equal(ana.deductionAmount, 17.5);
+  assert.equal(ana.hourAmount, 150);
+  assert.equal(ana.serviceAmount, 40);
+  assert.equal(ana.total, 197.5);
+  const bia = h.people.find((p) => p.employeeId === "b");
+  assert.equal(bia.tipAmount, 0);
+  assert.equal(bia.deductionAmount, 20);
+  assert.equal(bia.bonusAmount, 100);
+  assert.deepEqual(h.totals, { hourAmount: 210, serviceAmount: 50, tipAmount: 25, deductionAmount: 37.5, bonusAmount: 100 });
+  assert.equal(h.total, 347.5);
 });
