@@ -1,7 +1,6 @@
 // Academia Città — conteúdo do curso "Vinhos para Iniciantes" (texto original, portado da demo).
 // Formato do conteúdo: "## " título, "> " dica, ">> " exemplo prático, "- " / "1. " listas, **negrito**.
-// Para lançar uma aula nova: acrescente aqui (id, xp, questões) E no mapa de XP do firestore.rules
-// (academyLessonXp). O teste academia.test.mjs confere que os dois batem.
+// Conteúdo INICIAL: importado para o Firestore na primeira vez que o RH abre Checklists › Academia.
 export const COURSE_VINHOS = {
   id: 'curso-vinhos',
   title: 'Vinhos para Iniciantes',
