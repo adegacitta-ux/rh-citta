@@ -7,7 +7,7 @@ import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, spec
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261214-voutodos1";
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
-import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt } from "./escala-mes.mjs?v=20261214-voutodos1";
+import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView } from "./escala-mes.mjs?v=20261214-ausencia1";
 import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
 import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPauloIso, rainLabel, weatherIcon, WEATHER_CACHE_KEY } from "./weather.mjs?v=20261214-tempo1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
@@ -1212,7 +1212,7 @@ function renderAdmin(){
 function birthdayLabel(x){if(/^\d{2}\/\d{2}$/.test(x?.birthday||""))return x.birthday;const m=/^\d{4}-(\d{2})-(\d{2})/.exec(x?.birthDate||"");return m?m[2]+"/"+m[1]:"";}
 // Backup sob demanda (só RH): baixa um .json com todas as coleções. Custa uma leitura por
 // documento, então é para usar de vez em quando (ex.: uma vez por mês), não todo dia.
-const BACKUP_COLLECTIONS=["checklist_templates","checklist_items","gamificationEvents","gamificationProfiles","gamificationLevelUps","missing_items","employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","pay_adjustments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","goal_bonus_rules","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","privacy_consents","reservations","reservation_day_settings","reservation_public","reservation_counts","reservation_calendar_counts","payroll_entries","payroll_closures","gamificationTips","team_message"];
+const BACKUP_COLLECTIONS=["absence_notices","checklist_templates","checklist_items","gamificationEvents","gamificationProfiles","gamificationLevelUps","missing_items","employees","employee_private","employee_auth_links","admins","time_entries","time_entry_locks","time_entry_deletions","daily_payments","pay_adjustments","service_nights","service_shares","goals","goal_public","goal_bonus_payments","goal_bonus_rules","shifts","availability","calendar_daily_events","employee_feedback","recruitment_candidates","privacy_consents","reservations","reservation_day_settings","reservation_public","reservation_counts","reservation_calendar_counts","payroll_entries","payroll_closures","gamificationTips","team_message"];
 function backupValue(value){if(value===null||value===undefined)return value;if(typeof value.toDate==="function")return value.toDate().toISOString();if(Array.isArray(value))return value.map(backupValue);if(typeof value==="object"){const out={};Object.entries(value).forEach(([k,v])=>out[k]=backupValue(v));return out;}return value;}
 async function buildBackup(){
  const data={exportedAt:new Date().toISOString(),exportedBy:auth.currentUser?.email||auth.currentUser?.uid||"",collections:{}},failed=[];let total=0;
@@ -1287,6 +1287,7 @@ function dashboardTemplate(){
   <article class="stat-card"><div class="stat-top"><span>Cadastros para aprovar</span><span>♙</span></div><strong id="dashPendingCount">—</strong><small>Aprove aqui embaixo</small></article>
   <article class="stat-card"><div class="stat-top"><span>Meta do mês</span><span>◎</span></div><strong id="dashGoal">—</strong><small>Percentual atingido</small></article>
  </div>
+ <div id="dashAbsences"></div>
  <div id="dashApprovals"></div>
  <div id="dashChecklistReview"></div>
  <div id="dashShopping"></div>
@@ -1309,6 +1310,10 @@ function bindDashboard(){
  document.getElementById("refreshDashboard").addEventListener("click",()=>{loadDashboard();loadServiceTeamForDate();loadPayScreen();loadDashWeather(true);});
  document.getElementById("exportBackup").addEventListener("click",exportBackup);
  document.getElementById("saveBackupDrive").addEventListener("click",saveBackupToDrive);
+ document.getElementById("dashAbsences").addEventListener("click",event=>{
+  const one=event.target.closest("[data-absence-seen]");if(one){markAbsencesSeen([one.dataset.absenceSeen],one);return;}
+  const all=event.target.closest("[data-absence-seen-all]");if(all)markAbsencesSeen([...document.querySelectorAll("#dashAbsences [data-absence-seen]")].map(b=>b.dataset.absenceSeen),all);
+ });
  document.getElementById("dashApprovals").addEventListener("click",async event=>{const b=event.target.closest("[data-dash-approve]");if(!b)return;await approveEmployee(b.dataset.dashApprove,b);loadDashboard();});
  bindServiceForm();bindPayScreen();loadDashboard();loadDashWeather();
 }
@@ -1393,7 +1398,7 @@ async function loadDashboard(){
   set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");
   const pending=people.filter(p=>p.status==="pending").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||"","pt-BR"));
   set("dashPendingCount",pending.length);
-  loadDashChecklistReview();loadDashShopping();
+  loadDashChecklistReview();loadDashShopping();loadDashAbsences(names);
   const approvals=document.getElementById("dashApprovals");
   if(approvals)approvals.innerHTML=pending.length?`<div class="panel dash-approvals"><div class="eyebrow">CADASTROS PARA APROVAR</div>${pending.map(p=>`<div class="dash-approve-row"><div><b>${escapeHtml(p.fullName||"Sem nome")}</b><small>${escapeHtml([p.phone,p.email].filter(Boolean).join(" • "))}</small></div><button class="btn btn-dark btn-small" type="button" data-dash-approve="${escapeHtml(p.id)}">Aprovar</button></div>`).join("")}<small class="muted">Ao aprovar, o app pede o valor da hora. Para recusar ou editar, use Equipe.</small></div>`:"";
   const active=people.filter(x=>x.status==="active");
@@ -2640,7 +2645,7 @@ function renderShiftMonthNotify(people,{start,end,role,confirmed=false}){
 async function submitUnavailable(event,user,employeeId=user.uid){
  event.preventDefault();const form=event.currentTarget,err=document.getElementById("unavailableError"),date=form.unavailableDate.value,reason=form.unavailableReason.value.trim();
  if(!date){err.textContent="Informe a data.";return;}
- try{const id=employeeId+"_"+date;await setDoc(doc(db,"availability",id),{uid:employeeId,date,reason,status:"reported",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});form.reset();err.textContent="Folga avisada ao RH.";await loadEmployeeAgenda(user,employeeId);}
+ try{const id=employeeId+"_"+date;await setDoc(doc(db,"availability",id),{uid:employeeId,date,reason,status:"reported",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});sendAbsenceNotice(employeeId,"off_added",date,id,reason);form.reset();err.textContent="Folga avisada ao RH.";await loadEmployeeAgenda(user,employeeId);}
  catch(error){console.error(error);err.textContent="Não foi possível registrar. Tente novamente.";}
 }
 async function removeAvailability(id,user=null){
@@ -2648,12 +2653,38 @@ async function removeAvailability(id,user=null){
  if(!window.confirm(message))return;
  try{
   await deleteDoc(doc(db,"availability",id));
+  if(user)sendAbsenceNotice(user.employeeId||user.uid,"off_removed",String(id).slice(-10),id);
   if(user)await loadEmployeeAgenda(user,user.employeeId||user.uid);else await loadActiveAgenda();
  }catch(error){
   console.error("Erro ao remover indisponibilidade:",error);
   window.alert("Não foi possível remover. Verifique sua conexão e as permissões.");
  }
 }
+// --- Avisos de indisponibilidade (14/12/2026): toda mudança do colaborador aparece no topo do Hoje ---
+// Gravado depois da ação principal e sem travar nada: se falhar (sem internet, regra ainda não
+// publicada), a resposta/folga já foi salva do mesmo jeito.
+async function sendAbsenceNotice(employeeId,kind,date,refId,reason=""){
+ if(!kind||!/^\d{4}-\d{2}-\d{2}$/.test(String(date||"")))return;
+ try{await setDoc(doc(collection(db,"absence_notices")),{uid:employeeId,kind,date,refId:String(refId||"").slice(0,200),reason:String(reason||"").slice(0,120),seen:false,createdAt:serverTimestamp()});}
+ catch(error){console.warn("Aviso de indisponibilidade não enviado:",error?.code||error);}
+}
+let dashAbsenceNames={};
+async function loadDashAbsences(names=dashAbsenceNames){
+ dashAbsenceNames=names;
+ const box=document.getElementById("dashAbsences");if(!box)return;
+ let items=[];
+ try{const snap=await getDocs(query(collection(db,"absence_notices"),where("seen","==",false)));items=absenceNoticeView(snap.docs.map(d=>({id:d.id,...d.data()})),names,workDayKeyAt());}
+ catch(error){console.warn("Avisos de indisponibilidade:",error?.code||error);box.innerHTML="";return;}
+ box.innerHTML=items.length?`<div class="panel dash-absences"><div class="dash-absences-head"><div class="eyebrow">⚠ MUDANÇAS NA ESCALA</div>${items.length>1?'<button type="button" class="text-button" data-absence-seen-all>Visto em todos</button>':""}</div>${items.map(a=>`<div class="dash-absence-row ${a.bad?"is-bad":"is-good"}${a.past?" is-past":""}"><div><b>${a.bad?"✖":"✓"} ${escapeHtml(a.text)}</b><small>${a.reason?"“"+escapeHtml(a.reason)+"” • ":""}avisou ${a.at?escapeHtml(new Intl.DateTimeFormat("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}).format(new Date(a.at))):""}</small></div><button type="button" class="btn btn-outline btn-small" data-absence-seen="${escapeHtml(a.id)}">Visto</button></div>`).join("")}</div>`:"";
+}
+async function markAbsencesSeen(ids,button){
+ if(button)button.disabled=true;
+ try{
+  for(let i=0;i<ids.length;i+=450){const batch=writeBatch(db);ids.slice(i,i+450).forEach(id=>batch.update(doc(db,"absence_notices",id),{seen:true,seenAt:serverTimestamp()}));await batch.commit();}
+  await loadDashAbsences();
+ }catch(error){console.error(error);if(button)button.disabled=false;alert("Não foi possível marcar como visto. Verifique a internet.");}
+}
+const employeeShiftStatus=new Map();
 async function respondToShift(shiftId,response,user,employeeId){
  if(!["confirmed","declined"].includes(response))return;
  const buttons=[...document.querySelectorAll('[data-respond-shift="'+CSS.escape(shiftId)+'"]')];
@@ -2662,6 +2693,8 @@ async function respondToShift(shiftId,response,user,employeeId){
   const shiftRef=doc(db,"shifts",shiftId);
   // Employee rules intentionally allow only these two response fields to change.
   await updateDoc(shiftRef,{responseStatus:response,responseAt:serverTimestamp()});
+  const before=employeeShiftStatus.get(shiftId);
+  if(before)sendAbsenceNotice(employeeId,absenceNoticeKind(before.responseStatus||"pending",response),before.date,shiftId);
   await loadEmployeeAgenda(user,employeeId);
  }catch(error){
   console.error("Erro ao responder convocação:",error);
@@ -2738,6 +2771,7 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
   ]);
   const today=todayKey();
   const allShifts=shifts.docs.map(d=>({id:d.id,...d.data()}));
+  employeeShiftStatus.clear();allShifts.forEach(s=>employeeShiftStatus.set(s.id,{date:s.date,responseStatus:s.responseStatus}));
   const future=allShifts.filter(s=>(s.date||"")>=today&&s.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
   shiftCalendarState.shifts=allShifts;shiftCalendarState.today=today;
   if(!shiftCalendarState.month)shiftCalendarState.month=today.slice(0,7);

@@ -206,6 +206,47 @@ service cloud.firestore {
         && resource.data.uid == employeeIdForAuth());
     }
 
+    // Avisos de indisponibilidade para a tela Hoje da gestão (14/12/2026): o colaborador só cria
+    // o próprio aviso (Não vou, mudou para Vou, Não posso trabalhar, Já posso trabalhar), com a hora
+    // do servidor e seen=false. Só o RH lê e marca como visto; ninguém mais edita.
+    // O aviso precisa bater com o registro real (gravado logo depois da mudança):
+    // Não vou / voltou = escala da pessoa, na data, com a resposta atual; folga avisada = folga existe;
+    // já posso trabalhar = folga não existe mais.
+    function absenceNoticeMatchesRecord(n) {
+      let shiftPath = /databases/$(database)/documents/shifts/$(n.refId);
+      let offPath = /databases/$(database)/documents/availability/$(n.uid + '_' + n.date);
+      return ((n.kind == 'declined' || n.kind == 'undeclined')
+          && exists(shiftPath)
+          && get(shiftPath).data.uid == n.uid
+          && get(shiftPath).data.date == n.date
+          && get(shiftPath).data.get('responseStatus', 'pending') == (n.kind == 'declined' ? 'declined' : 'confirmed'))
+        || (n.kind == 'off_added' && n.refId == n.uid + '_' + n.date
+          && exists(offPath) && get(offPath).data.uid == n.uid)
+        || (n.kind == 'off_removed' && n.refId == n.uid + '_' + n.date
+          && !exists(offPath));
+    }
+    match /absence_notices/{noticeId} {
+      allow read: if isAdmin();
+      allow create: if isActiveEmployee()
+        && request.resource.data.keys().hasAll(['uid', 'kind', 'date', 'refId', 'reason', 'seen', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'kind', 'date', 'refId', 'reason', 'seen', 'createdAt'])
+        && request.resource.data.uid == employeeIdForAuth()
+        && request.resource.data.kind in ['declined', 'undeclined', 'off_added', 'off_removed']
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.refId is string
+        && request.resource.data.refId.size() <= 200
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 120
+        && request.resource.data.seen == false
+        && request.resource.data.createdAt == request.time
+        && absenceNoticeMatchesRecord(request.resource.data);
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen', 'seenAt'])
+        && request.resource.data.seen == true;
+      allow delete: if isAdmin();
+    }
+
 
     // Trava de duplicidade do ponto: no máximo uma entrada aberta por colaborador.
     // time_entry_locks/{employeeId} aponta para a entrada aberta. A entrada nova só

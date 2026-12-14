@@ -154,3 +154,36 @@ export function pendingShiftPrompt(shifts = [], today = "") {
     days: pending.map(s => WEEKDAY_SHORT[weekdayOf(s.date)] + " " + shortDate(s.date)),
   };
 }
+
+// Avisos de indisponibilidade para a tela Hoje da gestão (14/12/2026, pedido do Ronan:
+// "toda alteração de indisponibilidade deles"). Cada mudança do colaborador grava um aviso em
+// absence_notices: declined (Não vou), undeclined (mudou para Vou), off_added (Não posso trabalhar),
+// off_removed (Já posso trabalhar). O RH toca em Visto e o aviso sai da tela.
+export const ABSENCE_KINDS = ["declined", "undeclined", "off_added", "off_removed"];
+export function absenceNoticeKind(previous, response) {
+  if (response === "declined" && previous !== "declined") return "declined";
+  if (response === "confirmed" && previous === "declined") return "undeclined";
+  return null;
+}
+function millisOf(v) {
+  if (!v) return 0;
+  if (typeof v.toMillis === "function") return v.toMillis();
+  if (typeof v.toDate === "function") return v.toDate().getTime();
+  const n = new Date(v).getTime();
+  return Number.isFinite(n) ? n : 0;
+}
+export function absenceNoticeView(notices = [], names = {}, today = "") {
+  return notices
+    .filter(n => n && !n.seen && ABSENCE_KINDS.includes(n.kind) && /^\d{4}-\d{2}-\d{2}$/.test(String(n.date || "")))
+    .map(n => {
+      const first = String(names[n.uid] || "Freelancer").trim().split(/\s+/)[0];
+      const day = WEEKDAY_SHORT[weekdayOf(n.date)] + " " + shortDate(n.date);
+      const text = n.kind === "declined" ? `${first} não vai na ${day}`
+        : n.kind === "undeclined" ? `${first} agora vai na ${day}`
+        : n.kind === "off_added" ? `${first} não pode trabalhar na ${day}`
+        : `${first} já pode trabalhar na ${day}`;
+      return { id: n.id, kind: n.kind, text, reason: String(n.reason || ""), date: n.date, past: !!today && n.date < today,
+        bad: n.kind === "declined" || n.kind === "off_added", at: millisOf(n.createdAt) };
+    })
+    .sort((a, b) => b.at - a.at);
+}
