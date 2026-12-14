@@ -328,6 +328,15 @@ export function historyByRole(items = []) {
   }).filter((r) => r.count > 0);
 }
 
+// Histórico: o modo "Por função" mostra o resumo de todas as funções; o modo "Por pessoa"
+// tem seu próprio seletor só com pessoas (antes, nomes apareciam no seletor de função).
+export const HISTORY_MODES = [{ value: "role", label: "Por função" }, { value: "person", label: "Por pessoa" }];
+export function historyPeopleOptions(people = []) {
+  return people.filter((p) => p && p.id)
+    .map((p) => ({ value: String(p.id), label: String(p.fullName || "").trim() || "Sem nome" }))
+    .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+}
+
 export function lastDays(today, n) {
   const out = [];
   const base = Date.parse(today + "T12:00:00Z");

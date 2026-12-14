@@ -57,11 +57,17 @@ export async function enablePush(employeeId) {
 export async function disablePush(employeeId) {
   let token = null;
   try { token = localStorage.getItem(localKey(employeeId)); } catch (e) {}
+  let fail = null;
   if (token) {
-    const ref = doc(db, PUSH, employeeId);
-    const snap = await getDoc(ref);
-    if (snap.exists()) await setDoc(ref, { employeeId, tokens: removeToken(snap.data().tokens, token), updatedAt: serverTimestamp() });
-    try { const { m, messaging: msg } = await messaging(); await m.deleteToken(msg); } catch (e) {}
+    try {
+      const ref = doc(db, PUSH, employeeId);
+      const snap = await getDoc(ref);
+      if (snap.exists()) await setDoc(ref, { employeeId, tokens: removeToken(snap.data().tokens, token), updatedAt: serverTimestamp() });
+    } catch (e) { fail = e; }
+    // Apagar o token no aparelho invalida o envio mesmo se o Firestore falhou.
+    let deleted = false;
+    try { const { m, messaging: msg } = await messaging(); deleted = await m.deleteToken(msg); } catch (e) {}
+    if (fail && !deleted) throw fail;
   }
   try { localStorage.removeItem(localKey(employeeId)); } catch (e) {}
 }

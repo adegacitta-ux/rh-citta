@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   cleanTemplate, templateAppliesTo, pickTurn, planInstances, dailyItemId, shiftItemId, currentItems,
   groupItems, progressOf, shiftComplete, completionStatus, approvalGain, reviewQueue, isOverdue, cleanMissingName, adminDayRows,
-  historyByDay, historyByRole, lastDays, STARTER_TEMPLATES, headerMessage, isDeclaredDone,
+  historyByDay, historyByRole, lastDays, HISTORY_MODES, historyPeopleOptions, STARTER_TEMPLATES, headerMessage, isDeclaredDone,
 } from "./checklist.mjs";
 
 const T = (id, extra = {}) => ({ id, title: "Tarefa " + id, description: "", type: "shift", moment: "inicio", roles: ["todos"], order: 0, xpPoints: 10, collectsMissing: false, required: true, active: true, ...extra });
@@ -276,4 +276,14 @@ test("turno: escala sem horário vale a noite inteira (inclusive depois da meia-
   assert.deepEqual([e.source, e.id], ["shift", "K"]);
   // recusada continua não contando
   assert.equal(pickTurn({ now: sp("2026-12-12T20:00:00"), shifts: [{ ...shifts[0], responseStatus: "declined" }] }), null);
+});
+
+test("histórico: modos separados e seletor de pessoas só com pessoas", () => {
+  assert.deepEqual(HISTORY_MODES.map((m) => m.label), ["Por função", "Por pessoa"]);
+  const opts = historyPeopleOptions([{ id: "b", fullName: "Júlia" }, { id: "a", fullName: "Ângela" }, { id: "c", fullName: "  " }, { fullName: "Sem id" }, null]);
+  assert.deepEqual(opts.map((o) => o.value), ["a", "b", "c"]);
+  assert.deepEqual(opts.map((o) => o.label), ["Ângela", "Júlia", "Sem nome"]);
+  const roleIds = new Set(["role", "person"]);
+  assert.ok(opts.every((o) => !roleIds.has(o.value)));
+  assert.deepEqual(historyPeopleOptions(), []);
 });

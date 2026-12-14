@@ -7,14 +7,14 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
   CHECKLIST_MOMENTS, momentLabel, cleanTemplate, templateErrors, rolesLabel, pickTurn, planInstances, currentItems, groupItems,
-  progressOf, shiftComplete, celebrationKeyFor, cheerFor, headerMessage, adminDayRows, historyByDay, historyByRole, lastDays,
+  progressOf, shiftComplete, celebrationKeyFor, cheerFor, headerMessage, adminDayRows, historyByDay, historyByRole, lastDays, HISTORY_MODES, historyPeopleOptions,
   STARTER_TEMPLATES, shiftLabel, isDeclaredDone, MISSING_STATUS, cleanMissingName, approvalGain, reviewQueue
-} from "./checklist.mjs?v=20261213-semhora1";
+} from "./checklist.mjs?v=20261214-hist1";
 import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=20261211-conq3";
 import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, workedHoursEvent, hoursToClaim, RECOGNITION_POINTS, RECOGNITION_REASONS, XP_RECOGNITION_MAX, LEVELS } from "./xp.mjs?v=20261213-horas1";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261213-horas1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
-import { pushState, enablePush, disablePush } from "./push.js?v=20261213-push1";
+import { pushState, enablePush, disablePush } from "./push.js?v=20261214-sair2";
 import { playPlim } from "./som.mjs?v=20261214-som1";
 
 const ITEMS = "checklist_items";
@@ -960,11 +960,21 @@ async function adjustXp(employeeId, points, reason) {
 // --- Histórico ---
 async function renderHistory() {
   const body = document.getElementById("ckAdminBody");
-  const people = activeEmployees();
+  const people = historyPeopleOptions(activeEmployees());
   body.innerHTML = `<div class="panel ck-admin-panel"><div class="eyebrow">ÚLTIMOS 14 DIAS</div><h2>Histórico</h2>
-    <div class="ck-form-row"><label>Ver<select id="ckHistMode"><option value="role">Por função</option>${people.map((p) => `<option value="${esc(p.id)}">${esc(p.fullName || "Sem nome")}</option>`).join("")}</select></label></div>
+    <div class="ck-form-row"><label>Ver<select id="ckHistMode">${HISTORY_MODES.map((m) => `<option value="${m.value}">${esc(m.label)}</option>`).join("")}</select></label>
+      <label id="ckHistPersonWrap" hidden>Pessoa<select id="ckHistPerson">${people.length ? people.map((p) => `<option value="${esc(p.value)}">${esc(p.label)}</option>`).join("") : '<option value="">Nenhuma pessoa ativa</option>'}</select></label></div>
     <div id="ckHistOut"><p class="muted">Carregando…</p></div></div>`;
   loadAdminHistory("role");
+}
+function onHistoryFilter() {
+  const mode = document.getElementById("ckHistMode")?.value || "role";
+  const wrap = document.getElementById("ckHistPersonWrap");
+  if (wrap) wrap.hidden = mode !== "person";
+  if (mode !== "person") return loadAdminHistory("role");
+  const id = document.getElementById("ckHistPerson")?.value;
+  if (!id) { const out = document.getElementById("ckHistOut"); if (out) out.innerHTML = '<p class="muted">Nenhuma pessoa ativa.</p>'; return; }
+  return loadAdminHistory(id);
 }
 async function loadAdminHistory(mode) {
   const out = document.getElementById("ckHistOut");
@@ -1053,5 +1063,5 @@ async function onAdminChange(event) {
   if (t.id === "ckDay") { adm.day = t.value || workDayKeyAt(new Date()); return renderToday(); }
   if (t.id === "ckRoleFilter") { adm.roleFilter = t.value; return renderToday(); }
   if (t.id === "ckMissingFilter") { adm.missingFilter = t.value; return renderMissing(); }
-  if (t.id === "ckHistMode") return loadAdminHistory(t.value);
+  if (t.id === "ckHistMode" || t.id === "ckHistPerson") return onHistoryFilter();
 }

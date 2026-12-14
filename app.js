@@ -1,5 +1,6 @@
 import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { playPlim, soundOn, setSoundOn, unlockSound } from "./som.mjs?v=20261214-som1";
+import { pushState, disablePush } from "./push.js?v=20261214-sair2";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
 import { renderReservationsPage } from "./reservations.js?v=20261214-lotacao1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
@@ -13,7 +14,7 @@ import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPaul
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
-import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261214-som1";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261214-sair2";
 import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261214-som1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
@@ -332,6 +333,14 @@ function bindEmployeeWelcome(employeeId){
  loadWelcomeText().then(w=>{if(view&&w!==WELCOME){view.innerHTML=welcomeHtml(w);paint(doneState);}});
  loadWelcomeDone(employeeId).then(done=>{paint(done?"done":"todo");paintBanner(done);}).catch(err=>{console.warn("RH Città - boas-vindas:",err?.code||err);paint("todo");});
 }
+// Sair: pergunta antes (evita sair sem querer) e só encerra a sessão neste aparelho.
+// Nada do histórico é apagado (ponto, ganhos, XP, Academia ficam no Firestore).
+// Os avisos deste celular são desligados para não chegarem depois de sair.
+async function confirmLogout(employeeId=null){
+  if(!confirm("Sair da conta?\n\nSeu histórico continua salvo. Para voltar, é só entrar de novo.")) return;
+  if(employeeId){try{if(pushState(employeeId)==="ligado") await disablePush(employeeId);}catch(e){console.warn("avisos",e);if(!confirm("Sem conexão: não deu para desligar os avisos deste celular, eles podem continuar chegando.\n\nSair mesmo assim?")) return;}}
+  await signOut(auth);
+}
 function renderEmployeeHome(user,profile,employeeId=user.uid){
   const goalsOpen=employeeGoalsEligible(profile);
   employeeTabsOpen=EMPLOYEE_TABS.filter(t=>goalsOpen||!t.afterSixMonths);
@@ -459,7 +468,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         ${employeeTabsOpen.some(t=>t.more)?`<button type="button" data-emp-more aria-haspopup="menu" aria-expanded="false" aria-controls="employeeMoreSheet">${employeeTabIcon('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>')}<span>Mais</span></button>`:""}
       </nav>
     </main>`;
-  document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
+  document.getElementById("logoutBtn").addEventListener("click",()=>confirmLogout(employeeId));
   // Telas bloqueadas nem ficam na página (nada é carregado para elas).
   EMPLOYEE_TABS.filter(t=>!employeeTabsOpen.includes(t)).forEach(t=>document.querySelector(`[data-emp-view="${t.id}"]`)?.remove());
   document.querySelector(".emp-tabbar").addEventListener("click",event=>{if(event.target.closest("[data-emp-more]")){toggleEmployeeMore();return;}const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
@@ -1200,10 +1209,11 @@ function renderAdmin(){
       </nav>
       <div class="sidebar-bottom"><div class="side-label">SISTEMA</div><div class="security-note"><span class="lock-dot"></span><span><b>Administrador autenticado</b><small>Acesso autorizado pelo Firebase</small></span></div><button class="text-button" id="logoutBtn">Sair da conta</button><div class="sidebar-foot">RH Città • gestão de pessoas</div></div>
     </aside>
-    <main class="main-area"><header class="topbar"><button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button><div class="breadcrumb"><a class="breadcrumb-home" href="#" data-view="dashboard" title="Voltar para Hoje">Città</a> <span>/</span> <b id="breadcrumbCurrent">Hoje</b></div><div class="top-actions"><span class="today" id="todayLabel"></span><div class="avatar">RC</div></div></header><section class="content" id="appContent"></section><footer class="footer">CITTÀ BOTECO DE VINHOS • RH CITTÀ</footer></main><div class="mobile-overlay" id="mobileOverlay"></div>`;
+    <main class="main-area"><header class="topbar"><button class="menu-toggle" id="menuToggle" aria-label="Abrir menu">☰</button><div class="breadcrumb"><a class="breadcrumb-home" href="#" data-view="dashboard" title="Voltar para Hoje">Città</a> <span>/</span> <b id="breadcrumbCurrent">Hoje</b></div><div class="top-actions"><span class="today" id="todayLabel"></span><div class="avatar">RC</div><button class="emp-logout top-logout" id="topLogoutBtn" type="button" aria-label="Sair da conta">Sair</button></div></header><section class="content" id="appContent"></section><footer class="footer">CITTÀ BOTECO DE VINHOS • RH CITTÀ</footer></main><div class="mobile-overlay" id="mobileOverlay"></div>`;
   bindDashboard();
   setToday();
-  document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
+  document.getElementById("logoutBtn").addEventListener("click",()=>confirmLogout());
+  document.getElementById("topLogoutBtn").addEventListener("click",()=>confirmLogout());
   if(!navListenerAttached){document.addEventListener("click",handleNavigation);navListenerAttached=true;}
   document.getElementById("menuToggle").addEventListener("click",()=>{document.getElementById("sidebar").classList.add("open");document.getElementById("mobileOverlay").classList.add("show");});
   document.getElementById("mobileOverlay").addEventListener("click",closeMenu);
