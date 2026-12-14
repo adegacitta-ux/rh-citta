@@ -22,6 +22,10 @@ test("sound is on by default and can be turned off and on", () => {
   setSoundOn(false, s); assert.equal(s.getItem(SOUND_OFF_KEY), "1"); assert.equal(soundOn(s), false);
   setSoundOn(true, s); assert.equal(soundOn(s), true);
   assert.equal(soundOn({ getItem() { throw new Error("blocked"); } }), true);
+  const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new Error("denied"); } });
+  try { assert.equal(soundOn(), true); assert.doesNotThrow(() => setSoundOn(false)); }
+  finally { if (desc) Object.defineProperty(globalThis, "localStorage", desc); else delete globalThis.localStorage; }
 });
 
 test("playPlim does nothing without Web Audio (node)", () => {

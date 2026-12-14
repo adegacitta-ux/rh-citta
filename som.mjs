@@ -25,11 +25,12 @@ export function plimNotes(kind = "ponto") {
   return [{ f: A5, t: 0, d: 0.12, w: "triangle" }, { f: E6, t: 0.09, d: 0.32, w: "triangle" }, { f: E6 * 2, t: 0.09, d: 0.22, w: "sine", v: 0.04 }];
 }
 
-export function soundOn(storage = globalThis.localStorage) {
-  try { return storage?.getItem(SOUND_OFF_KEY) !== "1"; } catch (e) { return true; }
+// Ler localStorage pode lançar erro (navegador bloqueando): por isso a leitura fica dentro do try.
+export function soundOn(storage) {
+  try { return (storage || globalThis.localStorage)?.getItem(SOUND_OFF_KEY) !== "1"; } catch (e) { return true; }
 }
-export function setSoundOn(on, storage = globalThis.localStorage) {
-  try { if (on) storage.removeItem(SOUND_OFF_KEY); else storage.setItem(SOUND_OFF_KEY, "1"); } catch (e) {}
+export function setSoundOn(on, storage) {
+  try { const s = storage || globalThis.localStorage; if (on) s.removeItem(SOUND_OFF_KEY); else s.setItem(SOUND_OFF_KEY, "1"); } catch (e) {}
 }
 
 let ctx = null;
