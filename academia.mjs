@@ -3,13 +3,12 @@
 // em Checklists › Academia. O curso "Vinhos para Iniciantes" (academia-curso.mjs) é só o conteúdo
 // inicial, importado uma vez. Aprovação com 80%, 5 perguntas sorteadas, 3 tentativas e pausa de
 // 24 h, sem mostrar o gabarito. XP: uma vez por aula (evento com id fixo), valor definido pelo RH.
-// Recompensa em dinheiro: DESLIGADA (só XP e conquistas). Nada aqui mexe em pagamento.
+// Correção da prova e recompensa em dinheiro: academia-prova.mjs (o app e a função do servidor usam o mesmo arquivo).
 import { COURSE_VINHOS, LESSONS_VINHOS, QUESTIONS_VINHOS } from "./academia-curso.mjs?v=20261214-academia1";
+import { ACADEMY_RULES, attemptStatus, gradeAttempt, submittedRecord } from "./academia-prova.mjs?v=20261214-dinheiro1";
+export { ACADEMY_RULES, attemptStatus, gradeAttempt, submittedRecord, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX } from "./academia-prova.mjs?v=20261214-dinheiro1";
 
-export const ACADEMY_RULES = Object.freeze({ passPct: 80, maxAttempts: 3, cooldownHours: 24, questionsPerAttempt: 5, keepAttempts: 20 });
 export const LIMITS = Object.freeze({ xpMin: 1, xpMax: 100, minQuestions: 5, maxQuestions: 30, titleMax: 100, summaryMax: 300, contentMax: 20000, questionMax: 300, optionMax: 200, hintMax: 200 });
-export const MONEY_REWARDS_ENABLED = false;
-const HOUR = 3600 * 1000;
 
 export function shuffle(list, rng = Math.random) {
   const out = list.slice();
@@ -135,18 +134,6 @@ export function cleanLesson(input = {}) {
 
 // --- Avaliação ---
 /** Situação da aula a partir das tentativas enviadas: até 3 reprovações, depois pausa de 24 h. */
-export function attemptStatus(attempts = [], now = Date.now(), rules = ACADEMY_RULES) {
-  const sorted = attempts.filter((a) => a && a.submittedAt).slice().sort((a, b) => a.startedAt - b.startedAt);
-  let cycleFails = 0, lockedUntil = null, passed = false, passedAttempt = null;
-  for (const a of sorted) {
-    if (lockedUntil && a.startedAt >= lockedUntil) { cycleFails = 0; lockedUntil = null; }
-    if (a.passed) { passed = true; passedAttempt = a; break; }
-    cycleFails += 1;
-    if (cycleFails >= rules.maxAttempts) lockedUntil = a.submittedAt + rules.cooldownHours * HOUR;
-  }
-  if (lockedUntil && now >= lockedUntil) { cycleFails = 0; lockedUntil = null; }
-  return { passed, passedAttempt, attemptsUsed: cycleFails, attemptsLeft: passed ? 0 : Math.max(0, rules.maxAttempts - cycleFails), lockedUntil, totalSubmitted: sorted.length };
-}
 
 /** Sorteia as perguntas evitando as da última tentativa e, entre as outras, as menos usadas. */
 export function selectQuestions(lesson, previousAttempts = [], rng = Math.random, count = ACADEMY_RULES.questionsPerAttempt) {
@@ -181,24 +168,6 @@ export function attemptStillValid(attempt, lesson) {
   return !!attempt && attempt.lessonId === lesson?.id && Array.isArray(attempt.questionIds) && attempt.questionIds.length > 0 && attempt.questionIds.every((id) => ids.has(id));
 }
 
-/** Correção: nota e dicas de revisão, sem revelar a alternativa certa. */
-export function gradeAttempt(lesson, attempt, rules = ACADEMY_RULES) {
-  const byId = Object.fromEntries((lesson?.questions || []).map((q) => [q.id, q]));
-  let correct = 0;
-  const wrong = [];
-  for (const id of attempt.questionIds) {
-    const q = byId[id];
-    const a = attempt.answers?.[id];
-    if (q && a !== undefined && a !== null && a !== "" && Number(a) === q.correct) correct += 1; else wrong.push(id);
-  }
-  const total = attempt.questionIds.length;
-  const scorePct = total ? Math.round((correct / total) * 100) : 0;
-  const reviewHints = [...new Set(wrong.map((id) => byId[id]?.hint).filter(Boolean))];
-  return { correct, total, scorePct, passed: total > 0 && scorePct >= rules.passPct, reviewHints };
-}
-export function submittedRecord(attempt, grade, now = Date.now()) {
-  return { startedAt: attempt.startedAt, submittedAt: now, questionIds: attempt.questionIds.slice(), answers: { ...attempt.answers }, scorePct: grade.scorePct, passed: grade.passed };
-}
 
 // --- Progresso da pessoa ---
 /** Situação de cada aula de um curso. Aulas abrem em ordem (a seguinte depois de aprovar a anterior). */
@@ -321,4 +290,25 @@ export function renderLessonContent(src) {
   }
   flush();
   return out.join("\n");
+}
+
+// --- Progresso (app) + resultado (servidor) ---
+// academy_progress = o que o celular grava (vídeo assistido, boas-vindas). academy_results = o que a
+// função do servidor grava (tentativas, aprovação, XP, R$). A tela usa os dois juntos. Aprovações
+// antigas (antes da correção no servidor) continuam valendo pelo progresso.
+export function mergeProgress(progress = {}, results = {}) {
+  const raw = progress?.lessons || {}, res = results?.lessons || {};
+  const lessons = {};
+  for (const id of new Set([...Object.keys(raw), ...Object.keys(res)])) {
+    const a = raw[id] || {}, b = res[id] || {};
+    lessons[id] = { ...a, ...b, attempts: [...(a.attempts || []), ...(b.attempts || [])], passedAt: b.passedAt || a.passedAt || null };
+    if (!lessons[id].passedAt) delete lessons[id].passedAt;
+  }
+  const out = { employeeId: progress?.employeeId || results?.employeeId, lessons };
+  if (Number(progress?.welcomeDoneAt) > 0) out.welcomeDoneAt = Number(progress.welcomeDoneAt);
+  return out;
+}
+/** Quanto a pessoa já recebeu da Academia (soma dos créditos do servidor). */
+export function moneyEarned(results = {}) {
+  return Math.round(Object.values(results?.lessons || {}).reduce((s, l) => s + (Number(l.money) || 0), 0) * 100) / 100;
 }

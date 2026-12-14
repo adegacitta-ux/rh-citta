@@ -692,28 +692,7 @@ service cloud.firestore {
     function academyProgressPath(employeeId) {
       return /databases/$(database)/documents/academy_progress/$(employeeId);
     }
-    function employeeCreatesAcademyEvent(eventId) {
-      let d = request.resource.data;
-      let emp = employeeIdForAuth();
-      return isActiveEmployee()
-        && d.keys().hasOnly(['employeeId','eventType','sourceType','sourceId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
-        && d.keys().hasAll(['employeeId','eventType','sourceType','sourceId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
-        && d.employeeId == emp
-        && d.eventType == 'academy_lesson' && d.sourceType == 'training'
-        && d.sourceId is string
-        && exists(academyLessonPath(d.sourceId))
-        && get(academyLessonPath(d.sourceId)).data.active == true
-        && d.points == get(academyLessonPath(d.sourceId)).data.xp
-        && d.reason is string && d.reason.size() <= 100
-        && d.status == 'active'
-        && d.createdBy == request.auth.uid
-        && d.validatedBy == null
-        && d.createdAt == request.time
-        && eventId == emp + '_academy_lesson_training_' + d.sourceId
-        && d.idempotencyKey == eventId
-        && getAfter(academyProgressPath(emp)).data.lessons[d.sourceId].get('passedAt', null) != null
-        && getAfter(xpProfilePath(emp)).data.lastEventId == eventId;
-    }
+    // XP de aula da Academia: só a função academiaCorrigir (servidor) cria, depois de corrigir a prova.
 
     // Reconhecimento: o RH envia XP quando alguém ajuda além do combinado. Só positivo (1 a 50),
     // com motivo, quem enviou registrado e o saldo somado no mesmo lote.
@@ -782,7 +761,6 @@ service cloud.firestore {
           && getAfter(xpProfilePath(request.resource.data.employeeId)).data.lastEventId == eventId)
         || employeeCreatesPunctualityEvent(eventId)
         || employeeCreatesWorkedHoursEvent(eventId)
-        || employeeCreatesAcademyEvent(eventId)
         || adminCreatesRecognitionEvent(eventId);
       allow update, delete: if false;
     }
@@ -1045,6 +1023,41 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Academia: resultado das avaliações (tentativas, aprovação, XP e R$), gravado SÓ pela função
+    // academiaCorrigir (servidor). A pessoa lê o próprio; o RH lê todos. Ninguém grava pelo app.
+    match /academy_results/{employeeId} {
+      allow get: if isAdmin() || (isActiveEmployee() && employeeId == employeeIdForAuth());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // Academia: gabarito de cada aula (índice da alternativa certa por pergunta). Só o RH lê e grava;
+    // a correção que vale é a do servidor. A equipe nunca lê.
+    match /academy_keys/{lessonId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['answers','updatedAt','updatedBy'])
+        && request.resource.data.answers is map
+        && request.resource.data.answers.size() <= 30
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // Academia: recompensa em dinheiro (ligada/desligada e valor por aula). Todos leem para mostrar
+    // "vale R$ X"; só o RH muda. O crédito em si é feito pela função, uma vez por aula.
+    match /app_settings/academia {
+      allow get: if signedIn();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['moneyOn','perLesson','updatedAt','updatedBy'])
+        && request.resource.data.moneyOn is bool
+        && request.resource.data.perLesson is number
+        && request.resource.data.perLesson > 0 && request.resource.data.perLesson <= 10
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
     // Avisos de XP no celular: cada pessoa guarda só os tokens dos próprios aparelhos (até 5).
     // Quem lê é a Cloud Function (Admin SDK). O RH não lê nem escreve (fica fora do catch-all).
     match /push_tokens/{employeeId} {
@@ -1076,7 +1089,9 @@ service cloud.firestore {
         && collectionId != 'push_tokens'
         && collectionId != 'academy_progress'
         && collectionId != 'academy_courses'
-        && collectionId != 'academy_lessons';
+        && collectionId != 'academy_lessons'
+        && collectionId != 'academy_results'
+        && collectionId != 'academy_keys';
     }
   }
 }

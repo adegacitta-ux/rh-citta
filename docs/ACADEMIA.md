@@ -15,3 +15,13 @@
 - Liberada para **todos**, sem depender de tempo de casa (Ronan, 14/12; antes era só para 6+ meses).
 - Antes, a pessoa conclui **Mais › Boas-vindas** (botão "Concluir boas-vindas"). A data fica em `academy_progress/{id}.welcomeDoneAt` (ms); as regras não deixam trocar nem apagar depois. É só ordem de passos: não vale XP nem dinheiro e nunca trava o Ponto.
 - Quem ainda não concluiu vê na Academia "Primeiro, as boas-vindas" e, no Ponto, o aviso "👋 Novo por aqui?" (some ao concluir ou no ✕).
+
+## Correção no servidor e R$ por aula (dez/2026)
+
+- A prova é corrigida pela função `academiaCorrigir` (`functions/academia-servidor.mjs`), não mais no celular. O gabarito fica em `academy_keys/{aula}` (só o RH lê); as aulas públicas não têm mais `correct`.
+- Ao abrir a Academia no painel do RH pela primeira vez depois do deploy, o app move o gabarito das aulas para `academy_keys` (uma vez).
+- Resultado oficial: `academy_results/{pessoa}` (só a função grava; a pessoa lê o próprio). O app junta com `academy_progress` (vídeo, boas-vindas, aprovações antigas).
+- XP da aula agora é criado só pela função (evento `academy_lesson`, mesmo saldo do checklist).
+- Recompensa: `app_settings/academia` {moneyOn, perLesson ≤ R$10}, ligada/desligada no card "Recompensa" do RH. Aula aprovada com a recompensa ligada gera `pay_adjustments/academia_{pessoa}_{aula}` (kind `academy`), uma vez por aula, na noite de trabalho (antes das 6h = noite anterior); se o dia já foi pago, vai para o dia seguinte. Aparece nos Ganhos e soma no Pagar.
+- Sem retroativo: aulas aprovadas antes (só em `academy_progress`) não geram R$.
+- Publicação: regras do Firestore + `bash scripts/publicar-funcoes.sh` no Cloud Shell.

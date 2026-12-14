@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ACADEMY_RULES, LIMITS, MONEY_REWARDS_ENABLED, catalogView, findLesson, seedCatalog, attemptStatus, selectQuestions, newAttempt,
+  ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, attemptStatus, selectQuestions, newAttempt,
   attemptStillValid, gradeAttempt, submittedRecord, lessonStates, courseSummary, badgeList, earnedBadges, academyXpEvent,
   progressAfterSubmit, progressAfterVideo, mergeWatched, watchedPct, renderLessonContent, adminRows, seededRng, youtubeId,
   cleanCourse, cleanLesson
@@ -33,7 +33,6 @@ test("conteúdo inicial: curso Vinhos publicado, 3 aulas com os mesmos ids, 10 a
     assert.equal(cleanLesson(l).errors.length, 0, "aula inicial passa na validação do RH");
   }
   assert.equal(L1.video.id, "Ac559iPwbEs");
-  assert.equal(MONEY_REWARDS_ENABLED, false);
 });
 
 test("catálogo: equipe vê só curso publicado e aula ativa; RH vê tudo; ordem respeitada", () => {

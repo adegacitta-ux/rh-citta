@@ -1,7 +1,7 @@
 import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
 import { renderReservationsPage } from "./reservations.js?v=20261214-lotacao1";
-import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261212-hist1";
+import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261213-pago1";
@@ -13,7 +13,7 @@ import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentV
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261214-boasvindas2";
-import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone } from "./academia.js?v=20261214-boasvindas2";
+import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone } from "./academia.js?v=20261214-dinheiro1";
 import { welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-boasvindas2";
 import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices, buildHourlyServiceShares, serviceNightMethod, formatShareHours } from "./taxa.mjs?v=20261213-horas1";
@@ -545,7 +545,7 @@ function employeeEarningsDayRow(day){
  const parts=[];
  if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+empMoney(shown.hourlyRate)+specialRateTag(shown):""));
  if(shown.serviceAmount>0)parts.push("Taxa de serviço "+empMoney(shown.serviceAmount));
- (shown.adjustments||[]).forEach(a=>parts.push(a.kind==="tip"?"Gorjeta "+empMoney(a.amount):"Desconto"+(a.note?" ("+escapeHtml(a.note)+")":"")+" −"+empMoney(a.amount)));
+ (shown.adjustments||[]).forEach(a=>parts.push(a.kind==="tip"?"Gorjeta "+empMoney(a.amount):a.kind==="academy"?"🎓 Academia "+empMoney(a.amount):"Desconto"+(a.note?" ("+escapeHtml(a.note)+")":"")+" −"+empMoney(a.amount)));
  let note="";
  if(day.problems.includes("open-shift"))note="Saída em aberto";
  else if(day.problems.includes("missing-rate"))note="Valor da hora a definir";
@@ -3135,7 +3135,7 @@ function payDayLine(day){
  const action=day.paid
   ?`<span class="pay-badge">Pago</span><button class="text-button pay-undo" type="button" data-unpay="${escapeHtml(day.key)}">Desfazer</button>`
   :(day.payable&&day.totalAmount>0?`<button class="text-button" type="button" data-pay-day="${escapeHtml(day.key)}">Pagar só este</button>`:"");
- const adjs=(shown.adjustments||[]).map(a=>`<small class="pay-adj-line is-${a.kind}">${a.kind==="tip"?"💰 Gorjeta":"➖ Desconto"} ${a.kind==="tip"?"":"−"}${money(a.amount)}${a.note?" · "+escapeHtml(a.note):""}${!day.paid&&a.id?` <button class="text-button pay-adj-del" type="button" data-adj-del="${escapeHtml(a.id)}" aria-label="Apagar lançamento">apagar</button>`:""}</small>`).join("");
+ const adjs=(shown.adjustments||[]).map(a=>`<small class="pay-adj-line is-${a.kind}">${a.kind==="tip"?"💰 Gorjeta":a.kind==="academy"?"🎓 Academia":"➖ Desconto"} ${a.kind==="deduction"?"−":""}${money(a.amount)}${a.note?" · "+escapeHtml(a.note):""}${!day.paid&&a.id?` <button class="text-button pay-adj-del" type="button" data-adj-del="${escapeHtml(a.id)}" aria-label="Apagar lançamento">apagar</button>`:""}</small>`).join("");
  return `<li class="pay-day ${day.paid?"is-paid":""}"><div class="pay-day-info"><b>${dateLabel(day.date)}</b><small>${parts.join(" + ")||hours+" h"}</small>${adjs}${notes.map(n=>`<small class="pay-note">${escapeHtml(n)}</small>`).join("")}</div><div class="pay-day-action"><strong>${money(shown.totalAmount)}</strong>${action}</div></li>`;
 }
 function payInitials(name){return String(name||"?").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("").toUpperCase();}
@@ -3265,7 +3265,7 @@ function payNoTaxWarning(days){
 function findPayDay(key){for(const p of payScreenRows){const d=p.days.find(x=>x.key===key);if(d)return d;}return null;}
 function payDayDoc(day,paid){
  return paid
-  ?{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"paid",paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,minutes:day.minutes,hours:day.hours,hourlyRate:day.hourlyRate,dayType:day.dayType||null,specialRate:!!day.specialRate,hourAmount:day.hourAmount,serviceAmount:day.serviceAmount,tipAmount:day.tipAmount||0,deductionAmount:day.deductionAmount||0,adjustments:(day.adjustments||[]).map(a=>({id:a.id,kind:a.kind,amount:a.amount,note:a.note||""})),totalAmount:day.totalAmount,updatedAt:serverTimestamp()}
+  ?{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"paid",paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,minutes:day.minutes,hours:day.hours,hourlyRate:day.hourlyRate,dayType:day.dayType||null,specialRate:!!day.specialRate,hourAmount:day.hourAmount,serviceAmount:day.serviceAmount,tipAmount:day.tipAmount||0,deductionAmount:day.deductionAmount||0,academyAmount:day.academyAmount||0,adjustments:(day.adjustments||[]).map(a=>({id:a.id,kind:a.kind,amount:a.amount,note:a.note||""})),totalAmount:day.totalAmount,updatedAt:serverTimestamp()}
   :{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"pending",paidAt:null,paidBy:null,undoneBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
 }
 async function handlePayClick(event){
@@ -3366,7 +3366,7 @@ async function payAdjDelete(id){
  for(const p of payScreenRows)for(const d of p.days){const a=(d.adjustments||[]).find(x=>x.id===id);if(a)found={a,d};}
  if(!found||found.d.paid)return;
  const {a,d}=found,message=document.getElementById("payMessage");
- if(!confirm(`Apagar ${a.kind==="tip"?"a gorjeta":"o desconto"} de ${money(a.amount)} de ${d.name} em ${dateLabel(d.date).slice(0,5)}?`))return;
+ if(!confirm(`Apagar ${a.kind==="tip"?"a gorjeta":a.kind==="academy"?"o crédito da Academia":"o desconto"} de ${money(a.amount)} de ${d.name} em ${dateLabel(d.date).slice(0,5)}?`))return;
  try{await deleteDoc(doc(db,"pay_adjustments",id));await loadPayScreen();if(message){message.textContent="Lançamento apagado.";message.className="form-error is-success";}}
  catch(error){console.error(error);if(message){message.textContent="Não foi possível apagar (o dia pode já estar pago).";message.className="form-error";}}
 }

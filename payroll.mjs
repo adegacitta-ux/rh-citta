@@ -136,7 +136,7 @@ export function calculateShiftHours(startDate, startTime, endDate, endTime) {
 // payments: [{date, employeeId, status, totalAmount?, hourAmount?, serviceAmount?, ...}]
 // specialDay: (date) -> "sunday" | "holiday" | null. Nesses dias vale o valor-hora
 // de domingo/feriado de cada pessoa (quando cadastrado). Dia pago não muda (snapshot).
-// adjustments: [{id, date, employeeId, kind: "tip" | "deduction", amount, note}] — gorjeta soma
+// adjustments: [{id, date, employeeId, kind: "tip" | "deduction" | "academy", amount, note}] — gorjeta e Academia somam
 // e desconto (mercadoria, porção) subtrai do valor do dia. Também ficam no snapshot ao pagar.
 export function buildPayDays({ shifts = [], nights = [], payments = [], employees = [], specialDay = () => null, adjustments = [] } = {}) {
   const people = new Map(employees.map((e) => [e.id, e]));
@@ -192,17 +192,18 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
     const dayAdjustments = (adjByKey.get(day.key) || []).sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
     const tipAmount = sumAdjustments(dayAdjustments, "tip");
     const deductionAmount = sumAdjustments(dayAdjustments, "deduction");
+    const academyAmount = sumAdjustments(dayAdjustments, "academy");
     const live = {
       minutes: day.minutes, hours, hourlyRate: hourlyRate || null, hourAmount, serviceAmount,
-      tipAmount, deductionAmount, adjustments: dayAdjustments,
-      totalAmount: roundMoney(hourAmount + serviceAmount + tipAmount - deductionAmount),
+      tipAmount, deductionAmount, academyAmount, adjustments: dayAdjustments,
+      totalAmount: roundMoney(hourAmount + serviceAmount + tipAmount + academyAmount - deductionAmount),
       dayType, specialRate,
     };
     const paidAdjustments = paid && Array.isArray(payment.adjustments) ? payment.adjustments.map((a) => normalizeAdjustment({ date: day.date, employeeId: day.employeeId, ...a })).filter(Boolean) : [];
     const snapshot = paid && Number.isFinite(Number(payment.totalAmount)) ? {
       minutes: Number(payment.minutes) || 0, hours: Number(payment.hours) || 0, hourlyRate: Number(payment.hourlyRate) || null,
       hourAmount: Number(payment.hourAmount) || 0, serviceAmount: Number(payment.serviceAmount) || 0, totalAmount: Number(payment.totalAmount) || 0,
-      tipAmount: Number(payment.tipAmount) || 0, deductionAmount: Number(payment.deductionAmount) || 0, adjustments: paidAdjustments,
+      tipAmount: Number(payment.tipAmount) || 0, deductionAmount: Number(payment.deductionAmount) || 0, academyAmount: Number(payment.academyAmount) || 0, adjustments: paidAdjustments,
       dayType: payment.dayType || null, specialRate: payment.specialRate === true,
       paidAt: payment.paidAt || null,
     } : null;
@@ -238,7 +239,8 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
 }
 
 // ---- Gorjeta e desconto (pay_adjustments) ----
-export const ADJUSTMENT_KINDS = ["tip", "deduction"];
+// "academy" = R$ por aula aprovada na Academia (só a função do servidor lança; o RH pode apagar).
+export const ADJUSTMENT_KINDS = ["tip", "deduction", "academy"];
 export const ADJUSTMENT_MAX = 10000;
 
 // Valida um lançamento de gorjeta/desconto. Retorna null quando não é válido.

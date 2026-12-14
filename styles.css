@@ -1605,3 +1605,8 @@ button.gm-stage{cursor:pointer}
 .emp-welcome-close{border:0;background:transparent;color:#8a92a0;font-size:16px;padding:0 8px;cursor:pointer}
 .emp-welcome-done p{margin:0 0 10px;color:#4a5160}
 .emp-welcome-ok{color:#2f6b3a!important;font-weight:600}
+/* Academia: recompensa em dinheiro */
+.ac-on{display:inline-block;margin-right:6px;padding:2px 10px;border-radius:12px;background:#e7f4ea;color:#2f6b3a;font-weight:700;font-size:12.5px}
+.ac-money-value{max-width:220px}
+.ac-money-won{color:#2f6b3a!important}
+.pay-adj-line.is-academy{color:#713c36}

@@ -2,22 +2,30 @@
 // Conteúdo no Firestore: academy_courses (cursos) e academy_lessons (aulas, vídeo e perguntas),
 // editados pelo RH. Progresso em academy_progress/{id}. Regras puras em academia.mjs (testadas) e
 // segurança no firestore.rules. Leituras: cursos publicados + aulas ativas + 1 progresso ao abrir.
-// Nada aqui mexe em pagamento, ponto, escala, taxa ou bônus.
-import { auth, db } from "./firebase.js";
+// A avaliação é corrigida no SERVIDOR (função academiaCorrigir): o gabarito fica em academy_keys (só o RH)
+// e o resultado em academy_results (só o servidor grava). Com a recompensa ligada (app_settings/academia),
+// a função lança R$ por aula aprovada em pay_adjustments (kind "academy"), que aparece em Ganhos e no Pagar.
+import { auth, db, firebaseApp } from "./firebase.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 import {
   collection, doc, getDoc, getDocs, query, where, runTransaction, serverTimestamp, setDoc, writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
-  ACADEMY_RULES, LIMITS, MONEY_REWARDS_ENABLED, catalogView, findLesson, seedCatalog, lessonStates, courseSummary, badgeList,
-  earnedBadges, newAttempt, attemptStillValid, gradeAttempt, submittedRecord, progressAfterSubmit, progressAfterVideo,
-  academyXpEvent, welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, adminRows, cleanCourse, cleanLesson, newId, selectQuestions
-} from "./academia.mjs?v=20261214-boasvindas2";
+  ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, lessonStates, courseSummary, badgeList,
+  earnedBadges, newAttempt, attemptStillValid, progressAfterVideo, mergeProgress, moneyEarned, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX,
+  welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, adminRows, cleanCourse, cleanLesson, newId, selectQuestions
+} from "./academia.mjs?v=20261214-dinheiro1";
 
 const COURSES = "academy_courses";
 const LESSONS = "academy_lessons";
 const PROGRESS = "academy_progress";
-const EVENTS = "gamificationEvents";
-const PROFILES = "gamificationProfiles";
+const RESULTS = "academy_results";
+const KEYS = "academy_keys";
+const SETTINGS = ["app_settings", "academia"];
+const FN_REGION = "southamerica-east1";
+let corrigir = null;
+function corrigirFn() { corrigir ||= httpsCallable(getFunctions(firebaseApp, FN_REGION), "academiaCorrigir", { timeout: 20000 }); return corrigir; }
+const brl = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 function esc(v = "") { return String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function help(title, lines) {
@@ -49,7 +57,7 @@ function lessonBody(lesson, { pct = 0, videoDone = false, preview = false } = {}
 export async function loadWelcomeDone(employeeId) {
   const snap = await getDoc(doc(db, PROGRESS, employeeId));
   const done = welcomeDone(snap.exists() ? snap.data() : null);
-  if (done && st.employeeId === employeeId && st.progress) st.progress = { ...st.progress, welcomeDoneAt: snap.data().welcomeDoneAt };
+  if (done && st.employeeId === employeeId && st.progress) { st.progress = { ...st.progress, welcomeDoneAt: snap.data().welcomeDoneAt }; st.rawProgress = { ...st.rawProgress, welcomeDoneAt: snap.data().welcomeDoneAt }; }
   return done;
 }
 export async function markWelcomeDone(employeeId) {
@@ -60,10 +68,10 @@ export async function markWelcomeDone(employeeId) {
     saved = progressAfterWelcome(cur.exists() ? cur.data() : null, employeeId);
     tx.set(ref, { ...saved, updatedAt: serverTimestamp() });
   });
-  if (st.employeeId === employeeId && st.progress) st.progress = { ...st.progress, welcomeDoneAt: saved.welcomeDoneAt };
+  if (st.employeeId === employeeId && st.progress) { st.progress = { ...st.progress, welcomeDoneAt: saved.welcomeDoneAt }; st.rawProgress = { ...st.rawProgress, welcomeDoneAt: saved.welcomeDoneAt }; }
   return true;
 }
-const st = { employeeId: null, catalog: null, courses: [], progress: null, loadedAt: 0, loading: false, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
+const st = { employeeId: null, catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, loadedAt: 0, loading: false, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
 const attemptKey = (lid) => `rhCittaAcademiaTentativa:${st.employeeId}:${lid}`;
 const watchKey = (lid) => `rhCittaAcademiaVideo:${st.employeeId}:${lid}`;
 const curCourse = () => st.courses.find((c) => c.id === st.courseId) || null;
@@ -87,14 +95,19 @@ export async function refreshAcademy(force = false) {
   st.loading = true;
   if (!st.progress) root.innerHTML = '<p class="muted">Carregando…</p>';
   try {
-    const [cSnap, lSnap, pSnap] = await Promise.all([
+    const [cSnap, lSnap, pSnap, rSnap, sSnap] = await Promise.all([
       getDocs(query(collection(db, COURSES), where("status", "==", "published"))),
       getDocs(query(collection(db, LESSONS), where("active", "==", true))),
       getDoc(doc(db, PROGRESS, st.employeeId)),
+      getDoc(doc(db, RESULTS, st.employeeId)).catch(() => null),
+      getDoc(doc(db, ...SETTINGS)).catch(() => null),
     ]);
     st.catalog = { courses: docs(cSnap), lessons: docs(lSnap) };
     st.courses = catalogView(st.catalog).filter((c) => c.lessons.length);
-    st.progress = pSnap.exists() ? pSnap.data() : { employeeId: st.employeeId, lessons: {} };
+    st.rawProgress = pSnap.exists() ? pSnap.data() : { employeeId: st.employeeId, lessons: {} };
+    st.results = rSnap?.exists() ? rSnap.data() : { employeeId: st.employeeId, lessons: {} };
+    st.settings = sSnap?.exists() ? sSnap.data() : null;
+    st.progress = mergeProgress(st.rawProgress, st.results);
     st.loadedAt = Date.now();
     if (st.view !== "home" && !curCourse()) st.view = "home";
     render();
@@ -141,7 +154,8 @@ function academyHelp() {
     "Assista ao vídeo (quando a aula tiver), leia a aula e faça a avaliação de 5 perguntas.",
     `Para passar, acerte ${ACADEMY_RULES.passPct}% (4 de 5). São ${ACADEMY_RULES.maxAttempts} tentativas; depois disso a aula dá uma pausa de ${ACADEMY_RULES.cooldownHours} h para você revisar com calma.`,
     "Cada aula aprovada dá XP uma vez só, no mesmo XP da sua capivara (Meu Desenvolvimento).",
-    MONEY_REWARDS_ENABLED ? "" : "Por enquanto a Academia vale XP e conquistas. Recompensa em dinheiro ainda não está ativa.",
+    rewardAmount(st.settings) ? `Cada aula aprovada também vale ${brl(rewardAmount(st.settings))}, uma vez por aula. O valor entra nos seus Ganhos e é pago junto com as diárias.` : "Por enquanto a Academia vale XP e conquistas.",
+    "A correção é feita pelo sistema do Città, não pelo celular.",
     "XP é reconhecimento: não muda pagamento, diária, taxa de serviço, bônus nem presença.",
   ].filter(Boolean));
 }
@@ -184,7 +198,7 @@ function lessonView() {
       ${row.state === "passed" ? `<p class="ac-ok">✓ Você já foi aprovado(a) nesta aula (nota ${row.best}%).</p>`
         : row.state === "paused" ? `<p class="ac-warn">Você usou as ${ACADEMY_RULES.maxAttempts} tentativas. A avaliação volta ${esc(untilLabel(row.status.lockedUntil))}. Aproveite para revisar a aula.</p>`
         : `<button type="button" class="btn btn-dark emp-btn" data-ac-quiz ${canQuiz ? "" : "disabled"}>Fazer avaliação (${Math.min(ACADEMY_RULES.questionsPerAttempt, lesson.questions?.length || 0)} perguntas)</button>
-           <small class="emp-hint">${canQuiz ? `${row.status.attemptsLeft} de ${ACADEMY_RULES.maxAttempts} tentativas · vale ${lesson.xp} XP` : "Assista ao vídeo para liberar a avaliação."}</small>`}
+           <small class="emp-hint">${canQuiz ? `${row.status.attemptsLeft} de ${ACADEMY_RULES.maxAttempts} tentativas · vale ${lesson.xp} XP${rewardAmount(st.settings) ? " + " + brl(rewardAmount(st.settings)) : ""}` : "Assista ao vídeo para liberar a avaliação."}</small>`}
     </div>`;
 }
 
@@ -226,6 +240,7 @@ function resultView() {
       <h3>Aprovado(a)!</h3>
       <p>Você acertou <b>${r.grade.correct} de ${r.grade.total}</b> (${r.grade.scorePct}%).</p>
       ${r.xpGiven ? `<p class="ac-xp">+${r.xpGiven} XP para a sua capivara</p>` : ""}
+      ${r.money ? `<p class="ac-xp ac-money-won">+${brl(r.money)} nos seus Ganhos</p>` : ""}
       ${(r.newBadges || []).map((id) => { const b = badges.find((x) => x.id === id); return b ? `<p class="ac-new-badge">${esc(b.emoji)} Nova conquista: <b>${esc(b.label)}</b></p>` : ""; }).join("")}
       ${next ? `<button type="button" class="btn btn-dark emp-btn" data-ac-open="${esc(next.id)}">Próxima aula: ${esc(next.title)}</button>` : ""}
       <button type="button" class="text-button" data-ac-back-course>Ver o curso</button>
@@ -314,7 +329,8 @@ async function markVideoDone(lid, mode) {
       const cur = await tx.get(ref);
       const merged = progressAfterVideo(cur.exists() ? cur.data() : { lessons: {} }, st.employeeId, lid, mode, at);
       tx.set(ref, { ...merged, updatedAt: serverTimestamp() });
-      st.progress = merged;
+      st.rawProgress = merged;
+      st.progress = mergeProgress(merged, st.results);
     });
     const w = document.getElementById("acWatch");
     if (w) w.textContent = "✓ Vídeo assistido";
@@ -346,46 +362,34 @@ async function submitQuiz() {
   if (!a || !lesson || !c || st.saving || !a.questionIds.every((id) => a.answers[id] !== undefined)) return;
   const row = lessonStates(c, st.progress).find((r) => r.lesson.id === a.lessonId);
   if (!row || row.state !== "open") { st.view = "lesson"; render(); return; }
-  const grade = gradeAttempt(lesson, a);
-  const record = submittedRecord(a, grade);
   const before = earnedBadges(st.courses, st.progress);
   st.saving = true; render();
+  let res;
   try {
-    let xpGiven = 0, saved = null;
-    await runTransaction(db, async (tx) => {
-      const ref = doc(db, PROGRESS, st.employeeId);
-      const cur = await tx.get(ref);
-      const base = cur.exists() ? cur.data() : { lessons: {} };
-      const alreadyPassed = !!base.lessons?.[lesson.id]?.passedAt;
-      const ev = grade.passed && !alreadyPassed ? academyXpEvent({ employeeId: st.employeeId, lesson, actorUid: auth.currentUser?.uid }) : null;
-      let evRef = null, profRef = null, prof = null, evExists = true;
-      if (ev) {
-        evRef = doc(db, EVENTS, ev.id); profRef = doc(db, PROFILES, st.employeeId);
-        evExists = (await tx.get(evRef)).exists();
-        prof = await tx.get(profRef);
-      }
-      saved = progressAfterSubmit(base, st.employeeId, lesson, record);
-      tx.set(ref, { ...saved, updatedAt: serverTimestamp() });
-      xpGiven = 0;
-      if (ev && !evExists) {
-        const prev = prof.exists() ? Number(prof.data().totalXp) || 0 : 0;
-        tx.set(evRef, { ...ev.data, createdAt: serverTimestamp() });
-        tx.set(profRef, { employeeId: st.employeeId, totalXp: prev + ev.data.points, lastEventId: ev.id, updatedAt: serverTimestamp() });
-        xpGiven = ev.data.points;
-      }
-    });
-    st.progress = saved;
-    store(attemptKey(a.lessonId), null);
-    const after = earnedBadges(st.courses, st.progress);
-    st.result = { lessonId: a.lessonId, grade, xpGiven, newBadges: [...after].filter((id) => !before.has(id)) };
-    st.attempt = null; st.view = "result";
+    // A nota sai do servidor (o gabarito não está no celular).
+    res = (await corrigirFn()({ lessonId: a.lessonId, questionIds: a.questionIds, answers: a.answers, startedAt: a.startedAt })).data || {};
   } catch (e) {
     console.error(e);
-    st.saving = false; render();
+    st.saving = false;
+    const code = String(e?.code || "").replace("functions/", "");
+    if (code === "resource-exhausted" || code === "failed-precondition") { store(attemptKey(a.lessonId), null); st.attempt = null; await refreshAcademy(true); st.view = "lesson"; render(); return; }
+    render();
     const err = document.getElementById("acQuizError");
-    if (err) err.textContent = "Não foi possível enviar agora (internet?). Suas respostas continuam aqui: toque em Enviar de novo.";
+    if (err) err.textContent = code === "invalid-argument" ? "Responda todas as perguntas e envie de novo." : "Não foi possível enviar agora (internet?). Suas respostas continuam aqui: toque em Enviar de novo.";
     return;
   }
+  store(attemptKey(a.lessonId), null);
+  // Atualiza o resultado com o que o servidor gravou.
+  try { const r = await getDoc(doc(db, RESULTS, st.employeeId)); if (r.exists()) st.results = r.data(); } catch (e) { console.warn(e); }
+  if (res.record && !st.results?.lessons?.[a.lessonId]?.attempts?.some((x) => x.submittedAt === res.record.submittedAt)) {
+    const cur = st.results?.lessons?.[a.lessonId] || {};
+    st.results = { ...(st.results || {}), lessons: { ...(st.results?.lessons || {}), [a.lessonId]: { ...cur, attempts: [...(cur.attempts || []), res.record], ...(res.passed ? { passedAt: res.record.submittedAt } : {}) } } };
+  }
+  st.progress = mergeProgress(st.rawProgress, st.results);
+  const after = earnedBadges(st.courses, st.progress);
+  const grade = { passed: !!res.passed, correct: res.correct ?? 0, total: res.total ?? a.questionIds.length, scorePct: res.scorePct ?? 0, reviewHints: res.reviewHints || [] };
+  st.result = { lessonId: a.lessonId, grade, xpGiven: res.xpGiven || 0, money: res.money || 0, newBadges: [...after].filter((id) => !before.has(id)) };
+  st.attempt = null; st.view = "result";
   st.saving = false; render();
 }
 
@@ -415,12 +419,12 @@ function onChange(event) {
 // =====================================================================
 // RH — menu lateral › Academia: cursos, aulas, perguntas, prévia e quem já fez
 // =====================================================================
-const ad = { body: null, employees: [], isCurrent: () => true, catalog: { courses: [], lessons: [] }, progress: [], view: "list", courseId: null, lessonId: null, draft: null, reportCourseId: null, busy: false, previewDraft: false, from: "course" };
+const ad = { body: null, employees: [], isCurrent: () => true, catalog: { courses: [], lessons: [] }, rawLessons: [], progress: [], results: [], settings: null, moneyBusy: false, view: "list", courseId: null, lessonId: null, draft: null, reportCourseId: null, busy: false, previewDraft: false, from: "course" };
 const uid = () => auth.currentUser?.uid || null;
 
 // Tela própria do RH no menu lateral (Academia), fora de Checklists.
 export async function renderAcademyPage(content) {
-  content.innerHTML = `<div class="welcome-row"><div><div class="eyebrow">TREINAMENTO DA EQUIPE</div><h1>Academia Città</h1><p class="muted">Cursos em vídeo com perguntas. Quem passa ganha XP (uma vez por aula). Sem dinheiro por enquanto.</p></div></div>
+  content.innerHTML = `<div class="welcome-row"><div><div class="eyebrow">TREINAMENTO DA EQUIPE</div><h1>Academia Città</h1><p class="muted">Cursos em vídeo com perguntas. Quem passa ganha XP e, com a recompensa ligada, R$ por aula (uma vez por aula).</p></div></div>
     <div id="acAdminPage"><p class="muted">Carregando…</p></div>`;
   const body = content.querySelector("#acAdminPage");
   let employees = [];
@@ -435,6 +439,7 @@ export async function renderAcademyAdmin(body, employees = [], isCurrent = () =>
   try {
     await loadAdminCatalog();
     if (!ad.catalog.courses.length) await importStarterCourse();
+    await moveAnswerKeys();
   } catch (e) {
     console.error(e);
     if (!isCurrent()) return;
@@ -445,9 +450,29 @@ export async function renderAcademyAdmin(body, employees = [], isCurrent = () =>
   adminRender();
 }
 async function loadAdminCatalog() {
-  const [c, l, p] = await Promise.all([getDocs(collection(db, COURSES)), getDocs(collection(db, LESSONS)), getDocs(collection(db, PROGRESS))]);
-  ad.catalog = { courses: docs(c), lessons: docs(l) };
+  const [c, l, p, k, r, s] = await Promise.all([getDocs(collection(db, COURSES)), getDocs(collection(db, LESSONS)), getDocs(collection(db, PROGRESS)),
+    getDocs(collection(db, KEYS)), getDocs(collection(db, RESULTS)).catch(() => null), getDoc(doc(db, ...SETTINGS)).catch(() => null)]);
+  const keys = new Map(docs(k).map((x) => [x.id, x]));
+  ad.rawLessons = docs(l);
+  // O RH edita com o gabarito junto (vem de academy_keys; aulas antigas ainda podem ter "correct" na própria pergunta).
+  ad.catalog = { courses: docs(c), lessons: ad.rawLessons.map((x) => joinAnswerKey(x, keys.get(x.id))) };
   ad.progress = docs(p);
+  ad.results = r ? docs(r) : [];
+  ad.settings = s?.exists() ? s.data() : null;
+}
+// Uma vez: tira o gabarito de dentro das aulas (que a equipe lê) e guarda em academy_keys (só o RH).
+async function moveAnswerKeys() {
+  const pending = ad.rawLessons.filter((l) => (l.questions || []).some((q) => "correct" in q));
+  if (!pending.length) return;
+  const batch = writeBatch(db);
+  for (const raw of pending) {
+    const full = ad.catalog.lessons.find((x) => x.id === raw.id);
+    const { lesson, key } = splitAnswerKey(full);
+    batch.set(doc(db, KEYS, raw.id), { answers: key.answers, updatedAt: serverTimestamp(), updatedBy: uid() });
+    batch.update(doc(db, LESSONS, raw.id), { questions: lesson.questions, updatedAt: serverTimestamp(), updatedBy: uid() });
+  }
+  await batch.commit();
+  await loadAdminCatalog();
 }
 // Primeira vez: grava o curso "Vinhos para Iniciantes" (mesmos ids de aula, então o progresso e o XP
 // de quem já fez continuam valendo).
@@ -455,7 +480,12 @@ async function importStarterCourse() {
   const seed = seedCatalog();
   const batch = writeBatch(db);
   for (const c of seed.courses) { const { id, ...data } = c; batch.set(doc(db, COURSES, id), { ...data, createdAt: serverTimestamp(), createdBy: uid(), updatedAt: serverTimestamp(), updatedBy: uid() }); }
-  for (const l of seed.lessons) { const { id, ...data } = l; batch.set(doc(db, LESSONS, id), { ...data, createdAt: serverTimestamp(), createdBy: uid(), updatedAt: serverTimestamp(), updatedBy: uid() }); }
+  for (const l of seed.lessons) {
+    const { id, ...data } = l;
+    const { lesson, key } = splitAnswerKey(data);
+    batch.set(doc(db, LESSONS, id), { ...lesson, createdAt: serverTimestamp(), createdBy: uid(), updatedAt: serverTimestamp(), updatedBy: uid() });
+    batch.set(doc(db, KEYS, id), { answers: key.answers, updatedAt: serverTimestamp(), updatedBy: uid() });
+  }
   await batch.commit();
   await loadAdminCatalog();
 }
@@ -476,7 +506,11 @@ const statusChip = (s) => `<span class="ac-chip is-${esc(s)}">${esc(STATUS_LABEL
 function adminListView() {
   const courses = catalogView(ad.catalog, { admin: true });
   const report = courses.find((c) => c.id === ad.reportCourseId) || courses.find((c) => c.status === "published") || courses[0];
-  const rows = report ? adminRows(report, ad.employees, ad.progress) : [];
+  const resById = new Map(ad.results.map((r) => [r.employeeId || r.id, r]));
+  const merged = ad.employees.map((e) => { const p = ad.progress.find((x) => (x.employeeId || x.id) === e.id); const r = resById.get(e.id); return p || r ? { ...mergeProgress(p || {}, r || {}), employeeId: e.id } : null; }).filter(Boolean);
+  const rows = report ? adminRows(report, ad.employees, merged) : [];
+  const per = rewardAmount(ad.settings);
+  const paidTotal = ad.results.reduce((s2, r) => s2 + moneyEarned(r), 0);
   const started = rows.filter((r) => r.started);
   return `
     <div class="panel ck-admin-panel">
@@ -499,11 +533,17 @@ function adminListView() {
       </div>`).join("")}</div>` : '<p class="muted">Ninguém começou ainda.</p>'}
       ${rows.length - started.length ? `<small class="muted">${rows.length - started.length} pessoa(s) ativa(s) ainda não abriram este curso.</small>` : ""}
     </div>
-    <div class="panel ck-admin-panel ac-money">
+    <form class="panel ck-admin-panel ac-money" id="aaMoneyForm">
       <h3>💰 Recompensa em dinheiro</h3>
-      <p><span class="ac-off">Desligada</span> A Academia vale só XP e conquistas.</p>
-      <small class="muted">Quando quiser ligar, peça: entra numa atualização separada e vale só para o que for feito depois (nada retroativo).</small>
-    </div>`;
+      ${per ? `<p><span class="ac-on">Ligada</span> ${brl(per)} por aula aprovada, uma vez por aula.</p>` : `<p><span class="ac-off">Desligada</span> A Academia vale só XP e conquistas.</p>`}
+      <label class="ac-money-value">Valor por aula (R$)<input name="perLesson" inputmode="decimal" value="${esc(String(ad.settings?.perLesson ?? 1).replace(".", ","))}"></label>
+      <div class="ac-form-actions">
+        <button type="submit" class="btn btn-dark" name="on" ${ad.moneyBusy ? "disabled" : ""}>${per ? "Salvar valor" : "Ligar recompensa"}</button>
+        ${per ? `<button type="button" class="btn btn-light" data-aa-money-off ${ad.moneyBusy ? "disabled" : ""}>Desligar</button>` : ""}
+      </div>
+      <p class="form-error" id="aaMoneyError" role="alert"></p>
+      <small class="muted">O sistema corrige a avaliação e lança o valor nos Ganhos da pessoa, no Pagar, como "🎓 Academia". Vale só para aulas aprovadas depois de ligar (nada retroativo). Já creditado: <b>${brl(paidTotal)}</b>.</small>
+    </form>`;
 }
 
 function adminCourseView() {
@@ -631,7 +671,11 @@ async function saveLesson() {
   ad.busy = true;
   try {
     const id = draft.id || newId("aula");
-    await setDoc(doc(db, LESSONS, id), { ...lesson, courseId: ad.courseId, order, createdAt: existing?.createdAt || serverTimestamp(), createdBy: existing?.createdBy || uid(), updatedAt: serverTimestamp(), updatedBy: uid() });
+    const split = splitAnswerKey(lesson);
+    const batch = writeBatch(db);
+    batch.set(doc(db, LESSONS, id), { ...split.lesson, courseId: ad.courseId, order, createdAt: existing?.createdAt || serverTimestamp(), createdBy: existing?.createdBy || uid(), updatedAt: serverTimestamp(), updatedBy: uid() });
+    batch.set(doc(db, KEYS, id), { answers: split.key.answers, updatedAt: serverTimestamp(), updatedBy: uid() });
+    await batch.commit();
     await loadAdminCatalog();
     ad.draft = null; ad.view = "course"; adminRender(); toastAdmin("Aula salva.");
   } catch (e) { console.error(e); box.innerHTML = "<li>Não foi possível salvar. Confira a internet e tente de novo.</li>"; }
@@ -656,6 +700,7 @@ function toastAdmin(text) {
 
 function onAdminClick(event) {
   const t = event.target;
+  if (t.closest("[data-aa-money-off]")) return saveMoney(false, null);
   if (t.closest("[data-aa-list]")) { ad.view = "list"; ad.courseId = null; return adminRender(); }
   const course = t.closest("[data-aa-course]"); if (course) { ad.courseId = course.dataset.aaCourse; ad.view = "course"; return adminRender(); }
   if (t.closest("[data-aa-new-course]")) { ad.courseId = null; ad.view = "course"; return adminRender(); }
@@ -670,8 +715,21 @@ function onAdminClick(event) {
   if (t.closest("[data-aa-add-q]")) { readLessonForm(); ad.draft.questions.push(blankQuestion()); adminRender(); [...document.querySelectorAll(".ac-admin-q")].pop()?.querySelector("input")?.focus(); return; }
   const del = t.closest("[data-aa-del-q]"); if (del) { readLessonForm(); ad.draft.questions = ad.draft.questions.filter((q) => q.id !== del.dataset.aaDelQ); return adminRender(); }
 }
+async function saveMoney(on, form) {
+  const err = document.getElementById("aaMoneyError");
+  const v = Math.round(Number(String(form?.elements.perLesson?.value ?? ad.settings?.perLesson ?? 1).replace(/[R$\s]/g, "").replace(",", ".")) * 100) / 100;
+  if (on && !(v > 0 && v <= REWARD_MAX)) { if (err) err.textContent = `Valor entre R$ 0,01 e ${brl(REWARD_MAX)}.`; return; }
+  if (on && !rewardAmount(ad.settings) && !confirm(`Ligar ${brl(v)} por aula aprovada? Vale só para aulas aprovadas daqui para frente.`)) return;
+  ad.moneyBusy = true; adminRender();
+  try {
+    await setDoc(doc(db, ...SETTINGS), { moneyOn: !!on, perLesson: v > 0 && v <= REWARD_MAX ? v : 1, updatedAt: serverTimestamp(), updatedBy: uid() });
+    await loadAdminCatalog(); toastAdmin(on ? "Recompensa ligada." : "Recompensa desligada.");
+  } catch (e) { console.error(e); toastAdmin("Não foi possível salvar agora."); }
+  finally { ad.moneyBusy = false; adminRender(); }
+}
 function onAdminSubmit(event) {
   event.preventDefault(); event.stopPropagation();
+  if (event.target.id === "aaMoneyForm") return saveMoney(true, event.target);
   if (event.target.id === "aaCourseForm") return saveCourse(event.target);
   if (event.target.id === "aaLessonForm") return saveLesson();
 }

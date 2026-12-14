@@ -99,7 +99,7 @@ await check("XP: NÃO aceita validatedBy preenchido", assertFails(award(ana, "au
 await check("XP: NÃO cria sem somar o saldo", assertFails(setDoc(doc(ana, "gamificationEvents/ana_academy_lesson_training_aula-tipos"), ev("aula-tipos", 50))));
 await check("XP: NÃO dá XP para outra pessoa", assertFails(award(ana, "aula-tipos", 50, { who: "bia" })));
 await check("XP: inativo NÃO ganha", assertFails(award(cai, "aula-tipos", 50, { who: "cai" })));
-await check("XP: aula aprovada dá 50 XP (transação igual à do app: lê progresso, evento e saldo)", assertSucceeds(runTransaction(ana, async (tx) => {
+await check("XP: o app NÃO cria mais XP de aula (só a função do servidor, depois de corrigir)", assertFails(runTransaction(ana, async (tx) => {
   const evId = "ana_academy_lesson_training_aula-tipos";
   await tx.get(doc(ana, "academy_progress/ana"));
   const e = await tx.get(doc(ana, "gamificationEvents/" + evId));
@@ -110,7 +110,7 @@ await check("XP: aula aprovada dá 50 XP (transação igual à do app: lê progr
   tx.set(doc(ana, "gamificationProfiles/ana"), { employeeId: "ana", totalXp: 50, lastEventId: evId, updatedAt: serverTimestamp() });
 })));
 await check("XP: mesma aula NÃO dá XP de novo", assertFails(award(ana, "aula-tipos", 50, { prev: 50 })));
-await check("XP: aula 3 dá 60 XP somando ao saldo", assertSucceeds(award(ana, "aula-servico", 60, { prev: 50, lessons: { "aula-tipos": passed(50), "aula-servico": passed(60) } })));
+await check("XP: NÃO dá 60 XP pelo app nem com o progresso dizendo aprovado", assertFails(award(ana, "aula-servico", 60, { prev: 50, lessons: { "aula-tipos": passed(50), "aula-servico": passed(60) } })));
 await check("XP: saldo NÃO pode pular para outro número", assertFails((async () => {
   const b = writeBatch(ana);
   b.set(doc(ana, "academy_progress/ana"), prog({ "aula-tipos": passed(), "aula-servico": passed(60), "aula-uvas": passed() }));
@@ -118,10 +118,29 @@ await check("XP: saldo NÃO pode pular para outro número", assertFails((async (
   b.set(doc(ana, "gamificationProfiles/ana"), { employeeId: "ana", totalXp: 9999, lastEventId: "ana_academy_lesson_training_aula-uvas", updatedAt: serverTimestamp() });
   await b.commit();
 })()));
-await check("XP: quando o RH muda o XP da aula, a regra segue o valor novo", assertSucceeds((async () => {
-  await updateDoc(doc(admin, "academy_lessons/aula-uvas"), { xp: 70, updatedAt: serverTimestamp(), updatedBy: "admin" });
-  await award(ana, "aula-uvas", 70, { prev: 110, lessons: { "aula-tipos": passed(50), "aula-servico": passed(60), "aula-uvas": passed(70) } });
-})()));
+await check("RH muda o XP da aula", assertSucceeds(updateDoc(doc(admin, "academy_lessons/aula-uvas"), { xp: 70, updatedAt: serverTimestamp(), updatedBy: "admin" })));
+
+// Correção no servidor: resultado, gabarito e recompensa
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), "academy_results/ana"), { employeeId: "ana", lessons: { "aula-tipos": { passedAt: 5, money: 1 } } });
+  await setDoc(doc(ctx.firestore(), "academy_keys/aula-tipos"), { answers: { q1: 1 } });
+  await setDoc(doc(ctx.firestore(), "pay_adjustments/academia_ana_aula-tipos"), { date: "2026-12-14", employeeId: "ana", kind: "academy", amount: 1, note: "Academia: aula", createdAt: new Date(), createdBy: "academiaCorrigir" });
+});
+await check("resultado: a pessoa lê o próprio", assertSucceeds(getDoc(doc(ana, "academy_results/ana"))));
+await check("resultado: NÃO lê o de outra pessoa", assertFails(getDoc(doc(ana, "academy_results/bia"))));
+await check("resultado: o app NÃO grava (nem o próprio)", assertFails(setDoc(doc(ana, "academy_results/ana"), { employeeId: "ana", lessons: { "aula-uvas": { passedAt: 9, money: 1 } } })));
+await check("resultado: nem o RH grava pelo app", assertFails(setDoc(doc(admin, "academy_results/ana"), { employeeId: "ana", lessons: {} })));
+await check("resultado: RH lista", assertSucceeds(getDocs(collection(admin, "academy_results"))));
+await check("gabarito: a equipe NÃO lê", assertFails(getDoc(doc(ana, "academy_keys/aula-tipos"))));
+await check("gabarito: RH lê", assertSucceeds(getDoc(doc(admin, "academy_keys/aula-tipos"))));
+await check("gabarito: RH grava", assertSucceeds(setDoc(doc(admin, "academy_keys/aula-uvas"), { answers: { q1: 2 }, updatedAt: serverTimestamp(), updatedBy: "admin" })));
+await check("gabarito: equipe NÃO grava", assertFails(setDoc(doc(ana, "academy_keys/aula-uvas"), { answers: { q1: 2 }, updatedAt: serverTimestamp(), updatedBy: "ana" })));
+await check("recompensa: equipe lê a configuração", assertSucceeds(getDoc(doc(ana, "app_settings/academia"))));
+await check("recompensa: RH liga R$1", assertSucceeds(setDoc(doc(admin, "app_settings/academia"), { moneyOn: true, perLesson: 1, updatedAt: serverTimestamp(), updatedBy: "admin" })));
+await check("recompensa: equipe NÃO liga", assertFails(setDoc(doc(ana, "app_settings/academia"), { moneyOn: true, perLesson: 10, updatedAt: serverTimestamp(), updatedBy: "ana" })));
+await check("crédito: a pessoa vê o próprio R$ da Academia (Ganhos)", assertSucceeds(getDocs(query(collection(ana, "pay_adjustments"), where("employeeId", "==", "ana")))));
+await check("crédito: a equipe NÃO lança R$ da Academia", assertFails(setDoc(doc(ana, "pay_adjustments/academia_ana_aula-uvas"), { date: "2026-12-14", employeeId: "ana", kind: "academy", amount: 1, createdAt: serverTimestamp(), createdBy: "ana" })));
+await check("crédito: RH também não lança 'academy' pela tela (só a função)", assertFails(setDoc(doc(admin, "pay_adjustments/x"), { date: "2026-12-14", employeeId: "ana", kind: "academy", amount: 1, createdAt: serverTimestamp(), createdBy: "admin" })));
 await check("colaborador lê o próprio evento da Academia", assertSucceeds(getDoc(doc(ana, "gamificationEvents/ana_academy_lesson_training_aula-tipos"))));
 
 // Boas-vindas antes da Academia (welcomeDoneAt em ms, no próprio progresso)
