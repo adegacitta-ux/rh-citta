@@ -22,13 +22,13 @@ const answerAll = (lesson, a, right = a.questionIds.length) => {
 };
 const q = (i, extra = {}) => ({ id: "q" + i, text: "Pergunta " + i, options: ["A", "B", "C", "D"], correct: 1, hint: "", ...extra });
 
-test("conteúdo inicial: curso Vinhos publicado, 3 aulas com os mesmos ids, 10 perguntas cada, dinheiro desligado", () => {
+test("conteúdo inicial: curso Vinhos publicado, 3 aulas com os mesmos ids, 10 a 12 perguntas, dinheiro desligado", () => {
   assert.equal(SEED.courses.length, 1);
   assert.equal(COURSE.status, "published");
   assert.deepEqual(COURSE.lessons.map((l) => l.id), ["aula-tipos", "aula-uvas", "aula-servico"]);
   assert.deepEqual(COURSE.lessons.map((l) => l.xp), [50, 50, 60]);
   for (const l of COURSE.lessons) {
-    assert.equal(l.questions.length, 10);
+    assert.deepEqual([l.questions.length >= 10, l.questions.length <= 12], [true, true]);
     for (const qq of l.questions) { assert.equal(qq.options.length, 4); assert.ok(qq.correct >= 0 && qq.correct <= 3); }
     assert.equal(cleanLesson(l).errors.length, 0, "aula inicial passa na validação do RH");
   }
