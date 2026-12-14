@@ -140,3 +140,17 @@ export function buildShiftCalendar(shifts = [], monthKey, today) {
   const count = [...byDate.entries()].filter(([d, r]) => d >= today && r !== "declined").length;
   return { monthKey, label: monthLabel(monthKey), cells, count };
 }
+
+// Escalas ainda sem resposta (de hoje em diante), para o botão "Vou em todos" (14/12/2026).
+// Cada dia vira "Qua 16/12". Canceladas e já respondidas ficam de fora.
+export function pendingShiftPrompt(shifts = [], today = "") {
+  const pending = shifts
+    .filter(s => s && s.id && s.status !== "cancelled" && String(s.date || "") >= today
+      && (!s.responseStatus || s.responseStatus === "pending"))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  return {
+    count: pending.length,
+    ids: pending.map(s => s.id),
+    days: pending.map(s => WEEKDAY_SHORT[weekdayOf(s.date)] + " " + shortDate(s.date)),
+  };
+}

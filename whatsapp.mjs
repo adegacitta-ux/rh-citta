@@ -70,7 +70,7 @@ export function buildMultiShiftWhatsAppMessage({ name, dates = [], start, end, r
   if (start && end) { lines.push(""); lines.push("🕒 " + start + " às " + end + (end < start ? " (termina no dia seguinte)" : "")); }
   if (role) lines.push("📍 " + String(role).trim());
   lines.push("");
-  lines.push((confirmed ? "Já está confirmado. Se não puder vir em algum dia, abra o app, toque no dia e em Não vou poder ir" : "Confirme cada dia no app tocando em Vou ou Não vou") + (appUrl ? ": " + appUrl : "."));
+  lines.push((confirmed ? "Já está confirmado. Se não puder vir em algum dia, abra o app, toque no dia e em Não vou poder ir" : "Confirme no app: toque em Vou em todos. Se não puder algum dia, toque em Não vou nesse dia") + (appUrl ? ": " + appUrl : "."));
   return lines.join("\n");
 }
 
@@ -99,7 +99,7 @@ export function buildMonthScheduleWhatsAppMessage({ name, monthLabel, shifts = [
   if (sameRole && sorted[0] && sorted[0].role) lines.push("📍 " + String(sorted[0].role).trim());
   lines.push("");
   const allConfirmed = sorted.length > 0 && sorted.every(s => s.responseStatus === "confirmed");
-  lines.push((allConfirmed ? "Já está confirmado. Se não puder vir em algum dia, abra o app, toque no dia e em Não vou poder ir" : "Confirme cada dia no app tocando em Vou ou Não vou") + (appUrl ? ": " + appUrl : "."));
+  lines.push((allConfirmed ? "Já está confirmado. Se não puder vir em algum dia, abra o app, toque no dia e em Não vou poder ir" : "Confirme no app: toque em Vou em todos. Se não puder algum dia, toque em Não vou nesse dia") + (appUrl ? ": " + appUrl : "."));
   return lines.join("\n");
 }
 
@@ -110,7 +110,7 @@ export function buildMonthGroupWhatsAppMessage({ monthLabel, days = [], appUrl }
     lines.push("📅 " + shiftDateText(day.date) + ": " + day.people.map(p => String(p.name || "Freelancer").trim().split(/\s+/)[0]).join(", "));
   }
   lines.push("");
-  lines.push("Confirmem cada dia no app tocando em Vou ou Não vou" + (appUrl ? ": " + appUrl : "."));
+  lines.push("Confirmem no app: é só tocar em Vou em todos. Quem não puder algum dia toca em Não vou nesse dia" + (appUrl ? ": " + appUrl : "."));
   return lines.join("\n");
 }
 

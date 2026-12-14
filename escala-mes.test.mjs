@@ -123,3 +123,19 @@ test("shiftResponseView: escala fixa já confirmada oferece só 'Não vou poder 
   assert.deepEqual(v.actions.map(a => a.response), ["declined"]);
   assert.equal(shiftResponseView("declined", true).changeLabel, "Mudar resposta");
 });
+
+test("pending shift prompt lists only future unanswered shifts, sorted", async () => {
+  const { pendingShiftPrompt } = await import("./escala-mes.mjs");
+  const p = pendingShiftPrompt([
+    { id: "c", date: "2026-12-18", responseStatus: "pending" },
+    { id: "a", date: "2026-12-16" },
+    { id: "ok", date: "2026-12-17", responseStatus: "confirmed" },
+    { id: "no", date: "2026-12-19", responseStatus: "declined" },
+    { id: "x", date: "2026-12-20", status: "cancelled" },
+    { id: "old", date: "2026-12-10", responseStatus: "pending" },
+  ], "2026-12-14");
+  assert.equal(p.count, 2);
+  assert.deepEqual(p.ids, ["a", "c"]);
+  assert.deepEqual(p.days, ["Qua 16/12", "Sex 18/12"]);
+  assert.equal(pendingShiftPrompt([], "2026-12-14").count, 0);
+});
