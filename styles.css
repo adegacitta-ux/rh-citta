@@ -1610,3 +1610,13 @@ button.gm-stage{cursor:pointer}
 .ac-money-value{max-width:220px}
 .ac-money-won{color:#2f6b3a!important}
 .pay-adj-line.is-academy{color:#713c36}
+/* "Vou em todos" (14/12/2026): cartão no topo do Ponto e da Agenda enquanto houver escala sem resposta. */
+.shift-prompt{background:#fff8e6;border:1px solid #f0d28a;border-left:4px solid #e3a82f;border-radius:16px;padding:14px 16px;margin:0 0 14px;display:flex;flex-direction:column;gap:8px}
+.shift-prompt>b{font-size:16px;color:#2b2f38}
+.shift-prompt-days{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.shift-prompt-days span{background:#fff;border:1px solid #f0d28a;border-radius:999px;padding:3px 9px;font-size:13px;color:#6b4e10;white-space:nowrap}
+.shift-prompt-yes{width:100%;min-height:52px;font-size:17px;border-radius:12px}
+.shift-prompt-error:empty{display:none}
+.shift-prompt-hint{color:#6b7280;font-size:13px}
+.shift-prompt-hint .text-button{font-size:13px;padding:0;text-decoration:underline}
+.shift-prompt.is-done{background:#e9f7ef;border-color:#a7dcbc;border-left-color:#2e9e62;color:#1d6b41;font-weight:600}

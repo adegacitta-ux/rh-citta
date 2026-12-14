@@ -4,9 +4,9 @@ import { renderReservationsPage } from "./reservations.js?v=20261214-lotacao1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
-import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261213-pago1";
+import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261214-voutodos1";
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
-import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths } from "./escala-mes.mjs?v=20261212-fixo1";
+import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt } from "./escala-mes.mjs?v=20261214-voutodos1";
 import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
 import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPauloIso, rainLabel, weatherIcon, WEATHER_CACHE_KEY } from "./weather.mjs?v=20261214-tempo1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
@@ -352,6 +352,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       </header>
 
       <section class="emp-view" data-emp-view="ponto" id="employeeClockPanel">
+        <div class="shift-prompt-slot" data-shift-prompt="ponto" hidden></div>
         <div id="employeeWelcomeBanner"></div>
         <div class="emp-now" id="employeeNow"><strong>--:--</strong><small></small></div>
         <div id="employeeClockStatus"><p class="muted">Consultando seu ponto…</p></div>
@@ -386,6 +387,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
 
       <section class="emp-view" data-emp-view="agenda" id="employeeAgendaPanel" hidden>
         <h2 class="emp-title">Agenda</h2>
+        <div class="shift-prompt-slot" data-shift-prompt="agenda" hidden></div>
         <div class="emp-card"><h3>Minhas escalas</h3><div id="myCalendar"></div><div id="myShifts"><p class="muted">Carregando…</p></div></div>
         <div class="emp-card">
           <h3>Não posso trabalhar</h3>
@@ -397,7 +399,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
           </form>
           <div id="myUnavailable"><p class="muted">Carregando…</p></div>
         </div>
-        ${employeeHelp("Como funciona a agenda",["No calendário, os dias de trabalho aparecem coloridos: verde confirmado, amarelo aguardando sua resposta, vermelho não vai. Toque no dia para ver a escala.","Em Minhas escalas, toque em Vou ou Não vou para responder cada convocação. Depois de responder, fica só o status; se mudar de ideia, toque em Mudar resposta.","Em Não posso trabalhar, informe o dia em que você não estará disponível. Se mudar de ideia, toque em Já posso trabalhar."])}
+        ${employeeHelp("Como funciona a agenda",["No calendário, os dias de trabalho aparecem coloridos: verde confirmado, amarelo aguardando sua resposta, vermelho não vai. Toque no dia para ver a escala.","Quando houver dias sem resposta, aparece no topo o botão Vou em todos: um toque confirma todos. Se não puder algum dia, toque em Não vou nesse dia.","Em Minhas escalas, você também pode tocar em Vou ou Não vou em cada convocação. Depois de responder, fica só o status; se mudar de ideia, toque em Mudar resposta.","Em Não posso trabalhar, informe o dia em que você não estará disponível. Se mudar de ideia, toque em Já posso trabalhar."])}
       </section>
 
       <section class="emp-view" data-emp-view="meta" hidden>
@@ -486,6 +488,10 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
     if(button)removeAvailability(button.dataset.removeMyAvailability,{...user,employeeId});
   });
   bindShiftCalendar();
+  document.querySelectorAll("[data-shift-prompt]").forEach(slot=>slot.addEventListener("click",event=>{
+    if(event.target.closest("[data-confirm-all-shifts]"))confirmAllShifts(user,employeeId);
+    else if(event.target.closest("[data-go-agenda]")){showEmployeeTab("agenda");document.getElementById("myShifts")?.scrollIntoView({block:"start"});}
+  }));
   document.getElementById("myShifts").addEventListener("click",event=>{
     const button=event.target.closest("[data-respond-shift]");
     if(button)respondToShift(button.dataset.respondShift,button.dataset.response,user,employeeId);
@@ -2656,6 +2662,45 @@ async function respondToShift(shiftId,response,user,employeeId){
   buttons.forEach(button=>button.disabled=false);
  }
 }
+// "Vou em todos" (14/12/2026): freelancers tinham de achar a aba Agenda e tocar Vou dia por dia
+// (ex.: 9 toques no aviso do mês). O cartão aparece no topo do Ponto e da Agenda enquanto houver
+// escala sem resposta. Mesma gravação do botão Vou (responseStatus/responseAt), num lote só.
+let shiftPromptState={ids:[],done:0};
+function renderShiftPrompt(prompt){
+ shiftPromptState.ids=prompt.ids;
+ document.querySelectorAll("[data-shift-prompt]").forEach(slot=>{
+  const onPonto=slot.dataset.shiftPrompt==="ponto";
+  if(!prompt.count){
+   if(shiftPromptState.done){slot.hidden=false;slot.innerHTML=`<div class="shift-prompt is-done" role="status">✓ Presença confirmada ${shiftPromptState.done===1?"no dia":"nos "+shiftPromptState.done+" dias"}. Obrigado!</div>`;}
+   else{slot.hidden=true;slot.innerHTML="";}
+   return;
+  }
+  const many=prompt.count>1;
+  slot.hidden=false;
+  slot.innerHTML=`<div class="shift-prompt"><b>${many?"Você foi escalado(a) para "+prompt.count+" dias":"Você foi escalado(a) para "+prompt.days[0]}</b>${many?`<p class="shift-prompt-days">${prompt.days.map(d=>`<span>${escapeHtml(d)}</span>`).join("")}</p>`:""}<button type="button" class="btn btn-dark shift-prompt-yes" data-confirm-all-shifts>${many?"✓ Vou em todos":"✓ Vou"}</button><p class="form-error shift-prompt-error" role="alert"></p><small class="shift-prompt-hint">${onPonto?`Não pode algum dia? <button type="button" class="text-button" data-go-agenda>Responder dia a dia</button>`:"Não pode algum dia? Toque em Não vou no dia, aqui embaixo."}</small></div>`;
+ });
+}
+async function confirmAllShifts(user,employeeId){
+ const ids=[...shiftPromptState.ids];if(!ids.length)return;
+ const buttons=[...document.querySelectorAll("[data-confirm-all-shifts]")];
+ buttons.forEach(b=>{b.disabled=true;b.textContent="Confirmando…";});
+ try{
+  // Lote do Firestore aceita até 500 gravações: divide em blocos de 450.
+  for(let i=0;i<ids.length;i+=450){
+   const batch=writeBatch(db);
+   ids.slice(i,i+450).forEach(id=>batch.update(doc(db,"shifts",id),{responseStatus:"confirmed",responseAt:serverTimestamp()}));
+   await batch.commit();
+  }
+  shiftPromptState.done=ids.length;
+  navigator.vibrate?.(40);
+  await loadEmployeeAgenda(user,employeeId);
+  setTimeout(()=>{shiftPromptState.done=0;if(!shiftPromptState.ids.length)renderShiftPrompt({count:0,ids:[],days:[]});},6000);
+ }catch(error){
+  console.error("Erro ao confirmar escalas:",error);
+  document.querySelectorAll(".shift-prompt-error").forEach(e=>e.textContent=error.code==="permission-denied"?"Não foi possível salvar. Atualize a página e tente de novo; se continuar, avise o RH.":"Sem conexão? Verifique a internet e toque de novo.");
+  buttons.forEach(b=>{b.disabled=false;b.textContent=ids.length>1?"✓ Vou em todos":"✓ Vou";});
+ }
+}
 // Calendário do mês em "Minhas escalas": dias escalados coloridos pela resposta; tocar no dia leva à escala na lista.
 const shiftCalendarState={shifts:[],today:"",month:""};
 function renderShiftCalendar(){
@@ -2695,6 +2740,7 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
   }).join(""):'<p class="muted">Nenhuma escala marcada.</p>';
   const badge=document.getElementById("employeeAgendaBadge");
   if(badge){const pending=future.filter(s=>!s.responseStatus||s.responseStatus==="pending").length;badge.hidden=!pending;badge.textContent=pending?String(pending):"";}
+  renderShiftPrompt(pendingShiftPrompt(future,today));
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
   unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${clockShortDateLabel(new Date(u.date+"T12:00:00"))}</b><small>${escapeHtml(u.reason||"Folga avisada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted emp-list-empty">Nenhuma folga avisada.</p>';
  }catch(error){console.error(error);shiftsTarget.innerHTML='<p class="form-error">Não foi possível carregar sua agenda.</p>';}
