@@ -13,7 +13,7 @@ import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel,
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261213-push1";
 import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
-import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices } from "./taxa.mjs";
+import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices, buildHourlyServiceShares, serviceNightMethod, formatShareHours } from "./taxa.mjs?v=20261213-horas1";
 
 // Google Calendar — agenda exclusiva do RH Città
 const GOOGLE_CALENDAR_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
@@ -40,7 +40,7 @@ let timeClockAdminKnownIds=null;
 let timeClockAdminRows=[];
 let payScreenRows=[];
 let payScreenEmployees=[];
-let serviceDayWorkers=[],serviceRecipients=[],serviceAddedRecipients=[],serviceDefaultPercent=null,serviceNightExisting=null,serviceNightLocked=false,serviceOpenShifts=[],pendingExitFixId=null;
+let serviceDayWorkers=[],serviceRecipients=[],serviceAddedRecipients=[],serviceDefaultPercent=null,serviceDefaultMethod="equal",serviceMethod="equal",serviceMethodTouched=false,serviceDayMinutes=new Map(),serviceNightExisting=null,serviceNightLocked=false,serviceOpenShifts=[],pendingExitFixId=null;
 let employeeClockReminderTimer=null;
 
 function escapeHtml(value=""){
@@ -2977,13 +2977,14 @@ function loadTimeClockAdmin(){
  },error=>{console.error(error);const list=document.getElementById("timeClockAdminList");if(list)list.innerHTML='<p class="form-error">Não foi possível carregar os registros. Verifique as regras do Firestore.</p>';});
 }
 function legacyPayrollMarkup(){
- return `<div class="welcome-row"><div><div class="eyebrow">FECHAMENTO DA EQUIPE</div><h1>Ponto e pagamentos</h1><p class="muted">Registre a taxa de serviço de cada noite e faça o rateio entre quem trabalhou.</p></div><span class="demo-tag">RATEIO IGUALITÁRIO</span></div>
+ return `<div class="welcome-row"><div><div class="eyebrow">FECHAMENTO DA EQUIPE</div><h1>Ponto e pagamentos</h1><p class="muted">Registre a taxa de serviço de cada noite e faça o rateio entre quem trabalhou.</p></div><span class="demo-tag">RATEIO DA TAXA</span></div>
  <div class="panel"><div class="eyebrow">TAXA DE SERVIÇO • 10%</div><h2>Fechamento da noite</h2>
  <form id="serviceForm" class="goal-form"><div class="goal-fields service-fields">
  <label>Data da noite<input id="serviceDate" type="date" required></label>
  <label>Total captado em 10% (R$)<input id="serviceAmount" type="number" min="0.01" step="0.01" placeholder="0,00" required></label>
  <label>Quanto da taxa vai para a equipe (%)<input id="servicePercent" type="number" min="1" max="100" step="0.1" inputmode="decimal" placeholder="Ex.: 30" required></label>
  </div><div class="service-percent-chips" id="servicePercentChips" aria-label="Atalhos de percentual">${PAYOUT_PERCENT_OPTIONS.map(v=>`<button class="employee-choice" type="button" data-service-percent="${v}">${v}%</button>`).join("")}</div>
+ <div class="service-method"><b>Como dividir</b><div class="service-method-chips" id="serviceMethodChips" role="group" aria-label="Como dividir a taxa"><button class="employee-choice" type="button" data-service-method="equal">Igual para todos</button><button class="employee-choice" type="button" data-service-method="hours">Por horas trabalhadas</button></div><details class="service-method-help"><summary>ⓘ Como funciona</summary><p class="muted"><b>Igual</b>: todos recebem o mesmo valor. <b>Por horas</b>: cada um recebe pela parte das horas da noite que trabalhou, pelo ponto. Ex.: taxa de R$ 300, Ana fez 8h e Bruno 4h (12h no total): Ana leva 8/12 = R$ 200 e Bruno 4/12 = R$ 100. Quem não tem horas no ponto fica fora nessa opção. A escolha fica salva na noite.</p></details></div>
  <div class="service-team-heading"><b>Quem recebe a taxa</b><span id="serviceSelectedCount">Carregando...</span></div>
  <p class="muted service-team-hint">Já vem marcado quem bateu ponto nesta data. Toque no nome para tirar ou colocar.</p>
  <div id="serviceOpenWarning" class="service-open-warning" role="alert"></div><div id="serviceTeamButtons" class="employee-choice-buttons"><p class="muted">Carregando registros de trabalho...</p></div>
@@ -3438,7 +3439,7 @@ function servicePercentValue(){return normalizePayoutPercent(document.getElement
 // Percentual padrão = o da última noite lançada (noites antigas = 100%). Uma leitura só.
 async function loadDefaultServicePercent(){
  if(serviceDefaultPercent!==null)return serviceDefaultPercent;
- try{const snap=await getDocs(query(collection(db,"service_nights"),orderBy("date","desc"),limit(1)));serviceDefaultPercent=snap.empty?100:serviceNightPercent(snap.docs[0].data());}
+ try{const snap=await getDocs(query(collection(db,"service_nights"),orderBy("date","desc"),limit(1)));serviceDefaultPercent=snap.empty?100:serviceNightPercent(snap.docs[0].data());serviceDefaultMethod=snap.empty?"equal":serviceNightMethod(snap.docs[0].data());}
  catch(error){console.warn("RH Città - percentual padrão da taxa:",error);serviceDefaultPercent=100;}
  return serviceDefaultPercent;
 }
@@ -3448,16 +3449,27 @@ async function ensureServiceTeam(){
  catch(error){console.warn("RH Città - equipe para a taxa:",error);}
  return serviceTeam;
 }
+function syncServiceMethodChips(){
+ document.querySelectorAll("[data-service-method]").forEach(b=>{const on=b.dataset.serviceMethod===serviceMethod;b.classList.toggle("selected",on);b.setAttribute("aria-pressed",String(on));b.disabled=serviceNightLocked;});
+}
+function serviceRecipientMinutes(uid){return serviceDayMinutes.get(uid)||0;}
+// Parcelas da noite conforme a forma escolhida. Em "por horas", quem não tem horas fica em skipped.
+function computeServiceShares(payout,workers){
+ if(serviceMethod==="hours")return buildHourlyServiceShares(payout,workers.map(w=>({uid:w.uid,name:w.name,minutes:serviceRecipientMinutes(w.uid)})));
+ return {shares:buildDailyServiceShares(payout,workers),skipped:[],totalMinutes:0};
+}
+function serviceHoursReady(workers){return serviceMethod!=="hours"||workers.some(w=>serviceRecipientMinutes(w.uid)>0);}
 function syncServicePercentChips(){
+ syncServiceMethodChips();
  const value=servicePercentValue();
  document.querySelectorAll("[data-service-percent]").forEach(b=>{const on=Number(b.dataset.servicePercent)===value;b.classList.toggle("selected",on);b.setAttribute("aria-pressed",String(on));b.disabled=serviceNightLocked;});
 }
 function renderServiceRecipients(){
  const target=document.getElementById("serviceTeamButtons");if(!target)return;
- target.innerHTML=serviceRecipients.length?serviceRecipients.map(r=>`<button type="button" class="employee-choice ${r.selected?"selected":""}" data-service-recipient="${escapeHtml(r.uid)}" aria-pressed="${r.selected}" ${serviceNightLocked?"disabled":""}>${r.selected?"✓ ":""}${escapeHtml(r.name)}${r.worked?"":' <small>(sem ponto)</small>'}</button>`).join(""):'<p class="muted">Ninguém com ponto fechado nesta data. Se alguém deve receber, adicione abaixo.</p>';
+ target.innerHTML=serviceRecipients.length?serviceRecipients.map(r=>`<button type="button" class="employee-choice ${r.selected?"selected":""}" data-service-recipient="${escapeHtml(r.uid)}" aria-pressed="${r.selected}" ${serviceNightLocked?"disabled":""}>${r.selected?"✓ ":""}${escapeHtml(r.name)}${serviceMethod==="hours"&&serviceRecipientMinutes(r.uid)>0?` <small>${formatShareHours(serviceRecipientMinutes(r.uid))}</small>`:""}${r.worked?"":' <small>(sem ponto)</small>'}</button>`).join(""):'<p class="muted">Ninguém com ponto fechado nesta data. Se alguém deve receber, adicione abaixo.</p>';
  const select=document.getElementById("serviceAddPerson");
  if(select){const have=new Set(serviceRecipients.map(r=>r.uid)),options=serviceTeam.filter(p=>!have.has(p.uid));select.innerHTML='<option value="">Escolher pessoa...</option>'+options.map(p=>`<option value="${escapeHtml(p.uid)}">${escapeHtml(p.fullName||"Freelancer")}</option>`).join("");select.disabled=serviceNightLocked||!options.length;}
- const button=document.getElementById("saveServiceBtn");if(button)button.disabled=serviceNightLocked||!selectedServiceWorkers().length;
+ const button=document.getElementById("saveServiceBtn");if(button)button.disabled=serviceNightLocked||!selectedServiceWorkers().length||!serviceHoursReady(selectedServiceWorkers());
  const percentInput=document.getElementById("servicePercent");if(percentInput)percentInput.disabled=serviceNightLocked;
  updateServicePreview();
 }
@@ -3489,21 +3501,27 @@ function updateServicePreview(){
  syncServicePercentChips();
  if(!preview)return;if(count)count.textContent=workers.length+` de ${serviceRecipients.length} recebe${workers.length===1?"":"m"}`;
  const payout=servicePayoutAmount(amount,percent);
+ const saveBtn=document.getElementById("saveServiceBtn");if(saveBtn&&!serviceNightLocked)saveBtn.disabled=!workers.length||!serviceHoursReady(workers);
+ if(amount&&percent&&workers.length&&!serviceHoursReady(workers)){preview.innerHTML='<p class="muted">Ninguém marcado tem horas no ponto nesta data. Use "Igual para todos" ou registre o ponto antes.</p>';return;}
  if(!amount||!percent||!workers.length||payout<=0){preview.innerHTML=`<p class="muted">${!percent&&amount?"Escolha quanto da taxa vai para a equipe (1 a 100%).":!workers.length&&amount?"Marque pelo menos uma pessoa para receber.":"Informe o valor e o percentual para ver quanto cada um recebe."}</p>`;return;}
- const shares=buildDailyServiceShares(payout,workers),share=payout/shares.length;
- preview.innerHTML=`<div class="service-total"><span>Taxa captada na noite (10%)</span><b>${money(amount)}</b></div><div class="service-total"><span>Para a equipe (${percent.toLocaleString("pt-BR")}%)</span><b>${money(payout)}</b></div>${percent<100?`<div class="service-total"><span>Fica com a casa</span><b>${money(amount-payout)}</b></div>`:""}<div class="service-total"><span>${workers.length} ${workers.length===1?"pessoa":"pessoas"} • divisão igual</span><b>${money(share)} cada</b></div><div class="service-shares">${shares.map(w=>`<div><span>${escapeHtml(w.name)}</span><b>${money(w.amount)}</b></div>`).join("")}</div>`;
+ const {shares,skipped,totalMinutes}=computeServiceShares(payout,workers),share=payout/shares.length,byHours=serviceMethod==="hours";
+ const methodRow=byHours?`<div class="service-total"><span>${shares.length} ${shares.length===1?"pessoa":"pessoas"} • por horas (${formatShareHours(totalMinutes)} no total)</span><b>${money(totalMinutes?payout/(totalMinutes/60):0)}/h</b></div>`:`<div class="service-total"><span>${workers.length} ${workers.length===1?"pessoa":"pessoas"} • divisão igual</span><b>${money(share)} cada</b></div>`;
+ const skippedNote=skipped.length?`<p class="muted service-skipped">Sem horas no ponto, fica${skipped.length===1?"":"m"} fora: ${escapeHtml(skipped.map(x=>x.name).join(", "))}.</p>`:"";
+ preview.innerHTML=`<div class="service-total"><span>Taxa captada na noite (10%)</span><b>${money(amount)}</b></div><div class="service-total"><span>Para a equipe (${percent.toLocaleString("pt-BR")}%)</span><b>${money(payout)}</b></div>${percent<100?`<div class="service-total"><span>Fica com a casa</span><b>${money(amount-payout)}</b></div>`:""}${methodRow}<div class="service-shares">${shares.map(w=>`<div><span>${escapeHtml(w.name)}${byHours?` <small>${formatShareHours(w.minutes)}</small>`:""}</span><b>${money(w.amount)}</b></div>`).join("")}</div>${skippedNote}`;
 }
 async function loadServiceTeamForDate(){
  const target=document.getElementById("serviceTeamButtons"),date=document.getElementById("serviceDate")?.value;if(!target||!date)return;
- target.innerHTML='<p class="muted">Consultando registros de trabalho...</p>';serviceDayWorkers=[];serviceOpenShifts=[];renderServiceOpenWarning(date);
+ target.innerHTML='<p class="muted">Consultando registros de trabalho...</p>';serviceDayWorkers=[];serviceDayMinutes=new Map();serviceOpenShifts=[];renderServiceOpenWarning(date);
  try{
   const [clockSnap,payrollSnap,existingSnap,defaultPercent]=await Promise.all([getDocs(clockEntriesRangeQuery(date,date)),getDocs(query(collection(db,"payroll_entries"),where("date","==",date))),getDocs(query(collection(db,"service_nights"),where("date","==",date))),loadDefaultServicePercent(),ensureServiceTeam()]);
   const workers=new Map();
-  clockSnap.docs.forEach(d=>{const x=d.data();if(x.entryAt&&x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId)workers.set(x.employeeId,{uid:x.employeeId,name:x.employeeName||"Freelancer"});});
+  const minutes=new Map();
+  clockSnap.docs.forEach(d=>{const x=d.data();if(x.entryAt&&x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId){workers.set(x.employeeId,{uid:x.employeeId,name:x.employeeName||"Freelancer"});minutes.set(x.employeeId,(minutes.get(x.employeeId)||0)+(clockDurationMinutes(x.entryAt,x.exitAt)||0));}});
   // Quem está com a saída em aberto não entra no rateio: avisa em vez de deixar a pessoa de fora calada.
   serviceOpenShifts=clockSnap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.entryAt&&!x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId&&!workers.has(x.employeeId)).map(x=>({id:x.id,employeeId:x.employeeId,name:x.employeeName||"Freelancer",entry:clockTimeLabel(x.entryAt)}));
   renderServiceOpenWarning(date);
-  payrollSnap.docs.forEach(d=>{const x=d.data();if(x.date===date&&["approved","paid"].includes(x.status)&&x.uid)workers.set(x.uid,{uid:x.uid,name:x.employeeName||"Freelancer"});});
+  payrollSnap.docs.forEach(d=>{const x=d.data();if(x.date===date&&["approved","paid"].includes(x.status)&&x.uid){workers.set(x.uid,{uid:x.uid,name:x.employeeName||"Freelancer"});if(!minutes.has(x.uid))minutes.set(x.uid,Math.round((Number(x.hours)||0)*60));}});
+  serviceDayMinutes=minutes;
   serviceDayWorkers=[...workers.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
   serviceNightExisting=existingSnap.empty?null:{id:existingSnap.docs[0].id,...existingSnap.docs[0].data()};
   let paidNames=[];
@@ -3512,8 +3530,9 @@ async function loadServiceTeamForDate(){
   serviceRecipients=buildRecipientChoices({workers:serviceDayWorkers,existing:serviceNightExisting,added:serviceAddedRecipients});
   const percentInput=document.getElementById("servicePercent");
   if(percentInput&&(serviceNightExisting||!percentInput.value))percentInput.value=serviceNightExisting?serviceNightPercent(serviceNightExisting):defaultPercent;
+  if(serviceNightExisting)serviceMethod=serviceNightMethod(serviceNightExisting);else if(!serviceMethodTouched)serviceMethod=serviceDefaultMethod;
   const note=document.getElementById("serviceCorrectionNote");
-  if(note)note.innerHTML=!serviceNightExisting?"":serviceNightLocked?`<p class="muted">Taxa desta data já salva (${money(serviceNightCollected(serviceNightExisting))}, ${serviceNightPercent(serviceNightExisting).toLocaleString("pt-BR")}% para a equipe). Não dá para corrigir porque já foi pago: ${escapeHtml(paidNames.join(", "))}. Para corrigir, desfaça o pagamento em Pagar.</p>`:`<p class="muted">Taxa desta data já salva (${money(serviceNightCollected(serviceNightExisting))}, ${serviceNightPercent(serviceNightExisting).toLocaleString("pt-BR")}% para a equipe). Ninguém recebeu ainda, então você pode corrigir o valor, o percentual e quem recebe. A versão anterior fica no histórico.</p>`;
+  if(note)note.innerHTML=!serviceNightExisting?"":serviceNightLocked?`<p class="muted">Taxa desta data já salva (${money(serviceNightCollected(serviceNightExisting))}, ${serviceNightPercent(serviceNightExisting).toLocaleString("pt-BR")}% para a equipe, ${serviceNightMethod(serviceNightExisting)==="hours"?"por horas":"divisão igual"}). Não dá para corrigir porque já foi pago: ${escapeHtml(paidNames.join(", "))}. Para corrigir, desfaça o pagamento em Pagar.</p>`:`<p class="muted">Taxa desta data já salva (${money(serviceNightCollected(serviceNightExisting))}, ${serviceNightPercent(serviceNightExisting).toLocaleString("pt-BR")}% para a equipe, ${serviceNightMethod(serviceNightExisting)==="hours"?"por horas":"divisão igual"}). Ninguém recebeu ainda, então você pode corrigir o valor, o percentual, a forma de dividir e quem recebe. A versão anterior fica no histórico.</p>`;
   const amountInput=document.getElementById("serviceAmount");if(serviceNightExisting&&amountInput&&!amountInput.value)amountInput.value=Number(serviceNightCollected(serviceNightExisting)).toFixed(2);
   const button=document.getElementById("saveServiceBtn");if(button){button.textContent=!serviceNightExisting?"Salvar fechamento da noite":serviceNightLocked?"Taxa desta data já paga":"Corrigir taxa desta data";}
   renderServiceRecipients();
@@ -3525,33 +3544,35 @@ async function saveServiceNight(event){
  if(!date||!Number.isFinite(amount)||amount<=0){error.textContent="Informe a data e o valor da taxa captada.";return;}
  if(!percent){error.textContent="Informe quanto da taxa vai para a equipe (de 1 a 100%).";return;}
  if(!workers.length){error.textContent="Marque pelo menos uma pessoa para receber a taxa.";return;}
+ if(!serviceHoursReady(workers)){error.textContent="Ninguém marcado tem horas no ponto. Use \"Igual para todos\" ou registre o ponto antes.";return;}
  const payout=servicePayoutAmount(amount,percent);
  if(payout<=0){error.textContent="O valor para a equipe ficou zerado. Confira o valor e o percentual.";return;}
  const correcting=Boolean(serviceNightExisting&&serviceNightExisting.date===date);
  if(serviceOpenShifts.length&&!confirm("Atenção: "+serviceOpenShifts.map(x=>x.name).join(", ")+(serviceOpenShifts.length===1?" está":" estão")+" com a saída em aberto e vai ficar FORA do rateio.\n\nO melhor é registrar a saída antes. Salvar mesmo assim?"))return;
+ if(serviceMethod==="hours"){const sk=workers.filter(w=>!(serviceRecipientMinutes(w.uid)>0));if(sk.length&&!confirm(sk.map(x=>x.name).join(", ")+(sk.length===1?" não tem":" não têm")+" horas no ponto nesta noite e fica"+(sk.length===1?"":"m")+" FORA da divisão por horas.\n\nSalvar mesmo assim?"))return;}
  if(correcting&&!confirm("Corrigir a taxa desta data? A versão anterior fica guardada no histórico."))return;
  button.disabled=true;button.textContent="Salvando...";
  try{
   if((await getDoc(doc(db,"payroll_closures",date.slice(0,7)))).exists())throw new Error("Esta competência já foi fechada. O snapshot histórico foi preservado.");
-  const shares=buildDailyServiceShares(payout,workers),ref=doc(db,"service_nights",correcting&&serviceNightExisting.id?serviceNightExisting.id:date),total=Number(shares.reduce((sum,item)=>sum+item.amount,0).toFixed(2));
+  const method=serviceMethod==="hours"?"hours":"equal",{shares,skipped}=computeServiceShares(payout,workers),ref=doc(db,"service_nights",correcting&&serviceNightExisting.id?serviceNightExisting.id:date),total=Number(shares.reduce((sum,item)=>sum+item.amount,0).toFixed(2));
   if(!correcting){
    const old=await getDocs(query(collection(db,"service_nights"),where("date","==",date)));
    if(!old.empty)throw new Error("O fechamento da taxa de serviço desta data já existe. Recarregue a data para corrigir.");
-   const payload={date,totalAmount:total,collectedAmount:Number(amount.toFixed(2)),payoutPercent:percent,distributionMethod:"equal",participantCount:workers.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
+   const payload={date,totalAmount:total,collectedAmount:Number(amount.toFixed(2)),payoutPercent:percent,distributionMethod:method,participantCount:shares.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
    await runTransaction(db,async transaction=>{const prior=await transaction.get(ref);if(prior.exists())throw new Error("O fechamento desta data já existe e foi preservado.");transaction.set(ref,payload);shares.forEach(share=>transaction.set(doc(db,"service_shares",serviceShareId(date,share.uid)),serviceSharePayload(date,share)));});
   }else{
    const paySnap=await getDocs(query(collection(db,"daily_payments"),where("date","==",date)));
    const prior=(await getDoc(ref)).data()||serviceNightExisting,uids=new Set([...(prior.participants||[]).map(p=>p.uid),...shares.map(p=>p.uid)]);
    const paid=paySnap.docs.map(d=>d.data()).filter(x=>x.status==="paid"&&uids.has(x.employeeId));
    if(paid.length)throw new Error("Já foi pago para "+paid.map(x=>x.employeeName||"Freelancer").join(", ")+". Desfaça o pagamento antes de corrigir a taxa.");
-   const history=[...(Array.isArray(prior.history)?prior.history:[]),{totalAmount:Number(prior.totalAmount)||0,collectedAmount:serviceNightCollected(prior),payoutPercent:serviceNightPercent(prior),participantCount:prior.participantCount||(prior.participants||[]).length,participants:prior.participants||[],changedAt:new Date().toISOString(),changedBy:auth.currentUser.uid}];
+   const history=[...(Array.isArray(prior.history)?prior.history:[]),{totalAmount:Number(prior.totalAmount)||0,collectedAmount:serviceNightCollected(prior),payoutPercent:serviceNightPercent(prior),distributionMethod:serviceNightMethod(prior),participantCount:prior.participantCount||(prior.participants||[]).length,participants:prior.participants||[],changedAt:new Date().toISOString(),changedBy:auth.currentUser.uid}];
    const keep=new Set(shares.map(p=>p.uid)),batch=writeBatch(db);
-   batch.set(ref,{date,totalAmount:total,collectedAmount:Number(amount.toFixed(2)),payoutPercent:percent,distributionMethod:"equal",participantCount:workers.length,participants:shares,history,createdAt:prior.createdAt||serverTimestamp(),createdBy:prior.createdBy||auth.currentUser.uid,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
+   batch.set(ref,{date,totalAmount:total,collectedAmount:Number(amount.toFixed(2)),payoutPercent:percent,distributionMethod:method,participantCount:shares.length,participants:shares,history,createdAt:prior.createdAt||serverTimestamp(),createdBy:prior.createdBy||auth.currentUser.uid,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
    shares.forEach(share=>batch.set(doc(db,"service_shares",serviceShareId(date,share.uid)),serviceSharePayload(date,share)));
    (prior.participants||[]).forEach(p=>{if(p?.uid&&!keep.has(p.uid))batch.delete(doc(db,"service_shares",serviceShareId(date,p.uid)));});
    await batch.commit();
   }
-  document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";document.getElementById("servicePercent").value=percent;serviceDefaultPercent=percent;serviceAddedRecipients=[];updateServicePreview();await loadServiceHistory();
+  document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";document.getElementById("servicePercent").value=percent;serviceDefaultPercent=percent;serviceDefaultMethod=method;serviceAddedRecipients=[];updateServicePreview();await loadServiceHistory();
   await syncGoalRealizedFromService(date.slice(0,7));
   if(document.getElementById("payList"))loadPayScreen();
  }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
@@ -3573,7 +3594,7 @@ async function backfillServiceShares(nights){
 async function loadServiceHistory(){
  const target=document.getElementById("serviceHistory");if(!target)return;
  try{const snap=await getDocs(collection(db,"service_nights"));const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));backfillServiceShares(rows);
- target.innerHTML=rows.length?rows.map(n=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(n.date)}</b><small>Taxa ${money(serviceNightCollected(n))} • ${serviceNightPercent(n).toLocaleString("pt-BR")}% para ${n.participantCount||n.participants?.length||0} ${(n.participantCount||n.participants?.length||0)===1?"pessoa":"pessoas"}${n.history?.length?` • corrigida ${n.history.length}x`:""}</small></div><strong>${money(n.totalAmount)}</strong></div><div class="service-shares">${(n.participants||[]).map(p=>`<div><span>${escapeHtml(p.name)}</span><b>${money(p.amount)}</b></div>`).join("")}</div>${n.history?.length?`<details class="service-history-old"><summary>Versões anteriores</summary>${n.history.slice().reverse().map(h=>`<p class="muted">Até ${escapeHtml(new Date(h.changedAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}))}: taxa ${money(serviceNightCollected(h))}, ${serviceNightPercent(h).toLocaleString("pt-BR")}% = ${money(h.totalAmount)} para ${h.participantCount||0} pessoas (${escapeHtml((h.participants||[]).map(p=>p.name).join(", "))})</p>`).join("")}</details>`:""}</article>`).join(""):'<p class="muted">Nenhum fechamento registrado ainda.</p>';
+ target.innerHTML=rows.length?rows.map(n=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(n.date)}</b><small>Taxa ${money(serviceNightCollected(n))} • ${serviceNightPercent(n).toLocaleString("pt-BR")}% para ${n.participantCount||n.participants?.length||0} ${(n.participantCount||n.participants?.length||0)===1?"pessoa":"pessoas"} • ${serviceNightMethod(n)==="hours"?"por horas":"igual"}${n.history?.length?` • corrigida ${n.history.length}x`:""}</small></div><strong>${money(n.totalAmount)}</strong></div><div class="service-shares">${(n.participants||[]).map(p=>`<div><span>${escapeHtml(p.name)}${serviceNightMethod(n)==="hours"&&p.minutes?` <small>${formatShareHours(p.minutes)}</small>`:""}</span><b>${money(p.amount)}</b></div>`).join("")}</div>${n.history?.length?`<details class="service-history-old"><summary>Versões anteriores</summary>${n.history.slice().reverse().map(h=>`<p class="muted">Até ${escapeHtml(new Date(h.changedAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}))}: taxa ${money(serviceNightCollected(h))}, ${serviceNightPercent(h).toLocaleString("pt-BR")}% ${serviceNightMethod(h)==="hours"?"por horas":"igual"} = ${money(h.totalAmount)} para ${h.participantCount||0} pessoas (${escapeHtml((h.participants||[]).map(p=>p.name).join(", "))})</p>`).join("")}</details>`:""}</article>`).join(""):'<p class="muted">Nenhum fechamento registrado ainda.</p>';
  }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar o histórico.</p>';}
 }
 let holidayYear=Number(todayKey().slice(0,4));
@@ -3663,7 +3684,8 @@ function bindPaymentsPage(){
 }
 function bindServiceForm(){
  document.getElementById("serviceDate").value=workDayKeyAt();
- document.getElementById("serviceDate").addEventListener("change",()=>{document.getElementById("serviceAmount").value="";document.getElementById("servicePercent").value="";serviceAddedRecipients=[];loadServiceTeamForDate();});
+ document.getElementById("serviceDate").addEventListener("change",()=>{document.getElementById("serviceAmount").value="";document.getElementById("servicePercent").value="";serviceAddedRecipients=[];serviceMethodTouched=false;loadServiceTeamForDate();});
+ document.getElementById("serviceMethodChips").addEventListener("click",event=>{const b=event.target.closest("[data-service-method]");if(!b||serviceNightLocked)return;serviceMethod=b.dataset.serviceMethod==="hours"?"hours":"equal";serviceMethodTouched=true;renderServiceRecipients();});
  document.getElementById("servicePercent").addEventListener("input",updateServicePreview);
  document.getElementById("servicePercentChips").addEventListener("click",event=>{const b=event.target.closest("[data-service-percent]");if(!b||serviceNightLocked)return;document.getElementById("servicePercent").value=b.dataset.servicePercent;updateServicePreview();});
  document.getElementById("serviceTeamButtons").addEventListener("click",event=>{const b=event.target.closest("[data-service-recipient]");if(b)toggleServiceRecipient(b.dataset.serviceRecipient);});
