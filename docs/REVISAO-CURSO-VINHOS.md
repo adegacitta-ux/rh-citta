@@ -16,10 +16,10 @@ O curso serve como treinamento introdutório. Corrigi as generalizações, as te
 | 1.5 | Fortificado = mais doce | Procede. Porto: aguardente durante a fermentação (doce). Jerez fino: depois (seco). | Seção reescrita; nova pergunta q-t12. |
 | 1.6 | Temperaturas | Procede. Faixas do WSET: espumantes 6–10, brancos/rosés leves 7–10, brancos encorpados 10–13, tintos leves ~13, tintos médios/encorpados 15–18 °C. | Tabela trocada + "são referências". Perguntas q-t3 e q-t7 ajustadas. |
 | 1.7 | Uvas descritas como absolutas | Procede. | "Costuma", "geralmente" e uma dica sobre clima/região. q-u9 ajustada. |
-| 1.8 | Serviço | Procede em parte. **O diagnóstico inverteu a ordem**: o curso já dizia "convidados primeiro, quem pediu por último", que é o costume mais comum. | Ordem mantida, com "siga o responsável se a casa pedir outra". Novo: conferir temperatura antes de levar, limpar o gargalo, evitar gotas, cheiros de defeito (rolha, vinagre, oxidado), cliente que só não gostou. Novas perguntas q-s11 e q-s12. |
+| 1.8 | Serviço | Procede em parte. **O diagnóstico inverteu a ordem**: o curso já dizia "convidados primeiro, quem pediu por último", que é o costume mais comum. | **Ronan (14/12): no Città não tem etiqueta, serve-se a mesa direto.** A aula 3 agora diz isso; prova só se o cliente pedir (q-s2 e q-s5 refeitas). Novo: conferir temperatura antes de levar, limpar o gargalo, evitar gotas, cheiros de defeito (rolha, vinagre, oxidado), cliente que só não gostou. Novas perguntas q-s11 e q-s12. |
 
 ## Perguntas para a gestão (não inventei regra da casa)
-1. **Ordem de servir**: o Città segue "convidados primeiro, quem pediu por último"? Ou outra (por exemplo, sentido horário)?
+1. ~~Ordem de servir~~: respondido, serve direto, sem etiqueta.
 2. **Cliente não gostou, sem defeito**: a casa troca a garrafa? Hoje o curso só diz "chame o responsável do turno, ele decide".
 
 ## Curso "Chopp no ponto"

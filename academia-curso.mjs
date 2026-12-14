@@ -142,9 +142,11 @@ Confira a temperatura: espumante e branco bem gelados, tinto fresco (veja a aula
 
 > Nunca aponte uma garrafa de espumante para pessoas. A rolha sai com muita força.
 
-## A prova e o serviço
-1. Sirva um pouco (um dedo) para quem pediu o vinho provar.
-2. Com a aprovação, sirva os convidados e por último quem pediu. É o costume mais comum; se a mesa tiver um aniversariante ou a casa pedir outra ordem, siga a orientação do responsável.
+## O serviço
+No Città o serviço é simples, sem cerimônia de etiqueta:
+
+1. Com o vinho confirmado e aberto, sirva a mesa direto.
+2. Se alguém pedir para provar antes, sirva um pouco (um dedo) para essa pessoa e depois sirva a mesa.
 3. Encha a taça só até a parte mais larga, cerca de um terço. Assim sobra espaço para os aromas.
 4. Segure a taça pela haste e a garrafa pelo corpo, sem encostar o gargalo na taça. No fim de cada dose, gire a garrafa de leve e use o guardanapo para não pingar.
 5. Deixe a garrafa à mesa ou no balde, conforme a temperatura indicada.
@@ -203,13 +205,13 @@ export const QUESTIONS_VINHOS = [
 
   // Aula 3 — Como apresentar um vinho
   q('q-s1', 'aula-servico', 'Ao apresentar a garrafa, como deve ficar o rótulo?', ['Virado para o garçom', 'Virado para o cliente', 'Coberto com o guardanapo', 'Tanto faz'], 'b', 'Reveja "Apresentando a garrafa".'),
-  q('q-s2', 'aula-servico', 'Quem prova o vinho primeiro?', ['O convidado mais velho', 'Quem fez o pedido do vinho', 'O garçom', 'Todos ao mesmo tempo'], 'b', 'Reveja "A prova e o serviço".'),
-  q('q-s3', 'aula-servico', 'Até onde se enche a taça de vinho?', ['Até a borda', 'Até a parte mais larga, cerca de um terço', 'Só um dedo para todos', 'Até a metade da haste'], 'b', 'Reveja "A prova e o serviço".'),
+  q('q-s2', 'aula-servico', 'No Città, depois de abrir o vinho, como servir?', ['Seguir a ordem de etiqueta, convidado por convidado', 'Servir a mesa direto, sem cerimônia', 'Servir só quem pediu', 'Deixar a garrafa fechada na mesa'], 'b', 'Reveja "O serviço".'),
+  q('q-s3', 'aula-servico', 'Até onde se enche a taça de vinho?', ['Até a borda', 'Até a parte mais larga, cerca de um terço', 'Só um dedo para todos', 'Até a metade da haste'], 'b', 'Reveja "O serviço".'),
   q('q-s4', 'aula-servico', 'Como abrir um espumante corretamente?', ['Sacudir e deixar estourar', 'Girar a garrafa segurando a rolha, inclinada a 45°', 'Usar o saca-rolhas comum', 'Abrir apontando para cima, na mesa'], 'b', 'Reveja "Abrindo com cuidado".'),
-  q('q-s5', 'aula-servico', 'Depois da prova aprovada, em que ordem servir?', ['Quem pediu primeiro', 'Os convidados e, por último, quem pediu', 'Só quem pediu', 'Do lado direito para o esquerdo, sempre começando pelo garçom'], 'b', 'Reveja a ordem do serviço.'),
+  q('q-s5', 'aula-servico', 'O cliente pede para provar o vinho antes. O que fazer?', ['Dizer que aqui não tem prova', 'Servir um pouco para ele provar e depois servir a mesa', 'Encher a taça dele até a borda', 'Chamar o responsável do turno'], 'b', 'Reveja "O serviço".'),
   q('q-s6', 'aula-servico', 'Quais perguntas ajudam a indicar um vinho?', ['Idade e profissão do cliente', 'Tipo de vinho preferido e o que vão comer', 'Quanto o cliente ganha', 'Nenhuma: indique o mais caro'], 'b', 'Reveja "Antes de indicar, pergunte".'),
   q('q-s7', 'aula-servico', 'O cliente diz que o vinho tem cheiro de mofo. O que fazer?', ['Discutir e explicar que o vinho é assim', 'Agradecer, não discutir e chamar o responsável do turno', 'Servir mais gelado', 'Ignorar a reclamação'], 'b', 'Reveja "Se o cliente reclamar do vinho".'),
-  q('q-s8', 'aula-servico', 'Ao servir, como segurar a taça?', ['Pelo bojo, com a mão inteira', 'Pela haste', 'Pela borda', 'Tanto faz'], 'b', 'Reveja "A prova e o serviço".'),
+  q('q-s8', 'aula-servico', 'Ao servir, como segurar a taça?', ['Pelo bojo, com a mão inteira', 'Pela haste', 'Pela borda', 'Tanto faz'], 'b', 'Reveja "O serviço".'),
   q('q-s9', 'aula-servico', 'O que dizer ao apresentar a garrafa?', ['Só o preço', 'Nome do vinho, uva e safra', 'A história completa da vinícola', 'Nada, apenas abrir'], 'b', 'Reveja "Apresentando a garrafa".'),
   q('q-s10', 'aula-servico', 'O cliente informou uma faixa de preço. A melhor atitude é:', ['Indicar o vinho mais caro da casa', 'Oferecer opções dentro da faixa e uma alternativa um pouco acima, sem insistir', 'Pedir que ele escolha sozinho', 'Ignorar o valor informado'], 'b', 'Reveja como fazer a indicação.'),
   q('q-s11', 'aula-servico', 'O vinho está com cheiro de vinagre. Isso pode indicar:', ['Vinho avinagrado, com defeito', 'Que o vinho é jovem', 'Que está gelado demais', 'Que é um espumante'], 'a', 'Reveja "Se o cliente reclamar do vinho".'),
