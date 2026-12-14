@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eventIdFor, buildEvent, addHours, isSiteReservation, becameCancelled } from "./agenda.mjs";
+import { eventIdFor, buildEvent, addHours, isSiteReservation, becameCancelled, becameConfirmed, eventSummary } from "./agenda.mjs";
 import { parseReservationGuests } from "../reservas-parse.mjs";
 
 const data = { source: "site", date: "2026-12-19", time: "20:00", name: "Maria (Silva)", phone: "19988887777", people: 4, note: "Aniversário (Ana)", status: "pending" };
@@ -14,7 +14,8 @@ test("id do evento só tem caracteres aceitos pela agenda e é sempre o mesmo", 
 
 test("evento: título, horário de 2h e marca da reserva", () => {
   const ev = buildEvent("r1", data);
-  assert.equal(ev.summary, "Reserva 20:00 - Maria Silva - 4 pessoas");
+  assert.equal(ev.summary, "Reserva (a confirmar) 20:00 - Maria Silva - 4 pessoas");
+  assert.equal(eventSummary({ ...data, status: "confirmed" }), "Reserva 20:00 - Maria Silva - 4 pessoas");
   assert.equal(ev.start.dateTime, "2026-12-19T20:00:00");
   assert.equal(ev.end.dateTime, "2026-12-19T22:00:00");
   assert.equal(ev.start.timeZone, "America/Sao_Paulo");
@@ -44,4 +45,10 @@ test("cancelamento detectado só na mudança para cancelled", () => {
   assert.equal(becameCancelled(data, { ...data, status: "cancelled" }), true);
   assert.equal(becameCancelled({ ...data, status: "cancelled" }, { ...data, status: "cancelled" }), false);
   assert.equal(becameCancelled({ ...data, source: "google" }, { ...data, source: "google", status: "cancelled" }), false);
+});
+
+test("confirmação detectada só na mudança para confirmed", () => {
+  assert.equal(becameConfirmed(data, { ...data, status: "confirmed" }), true);
+  assert.equal(becameConfirmed({ ...data, status: "confirmed" }, { ...data, status: "confirmed" }), false);
+  assert.equal(becameConfirmed({ ...data, source: "google" }, { ...data, source: "google", status: "confirmed" }), false);
 });

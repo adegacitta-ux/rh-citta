@@ -2,8 +2,8 @@ import { auth, db } from "./firebase.js";
 import { parseReservationGuests } from "./reservas-parse.mjs?v=20261211-reslista2";
 import {
   normalizeConfig, parseTimesText, DEFAULT_FAQ, WEEKDAYS, PUBLIC_RESERVATION_URL, autoReplyText,
-  formatPhoneBR, whatsappLink
-} from "./reservas-publico.mjs?v=20261213-reservar1";
+  formatPhoneBR, whatsappLink, confirmationLink, holdAnswer, formatDateBR
+} from "./reservas-publico.mjs?v=20261214-confirmar1";
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, serverTimestamp, query, where, runTransaction
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
@@ -19,6 +19,7 @@ let currentReservations = [];
 let daySettings = { walkIns: 0 };
 let publicConfig = normalizeConfig(null);
 let dayCount = 0;
+let pendingSite = [];
 let releaseRefreshTimer = null;
 let monthlyReservations = [];
 let monthlySettings = [];
@@ -435,18 +436,49 @@ function renderReservationData() {
   }).join("");
 }
 // Reserva feita pela página pública (reservar.html): horário, WhatsApp e observação.
-function siteReservationRow(item, cancelled, badge) {
+// Pedido do site só vale depois que a equipe confirma pelo WhatsApp (status pending -> confirmed).
+function siteReservationRow(item, cancelled, badge, showDate) {
   const phone = formatPhoneBR(item.phone);
-  return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
-    '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b><small>🌐 Site · ' + escapeHtml(item.time || "") + (phone ? ' · <a href="' + escapeHtml(whatsappLink(item.phone)) + '" target="_blank" rel="noopener">' + escapeHtml(phone) + '</a>' : '') + '</small>' +
+  const pending = !cancelled && item.status !== "confirmed";
+  const state = cancelled ? '' : pending ? '<span class="rv-site-state pending">A confirmar</span>' : '<span class="rv-site-state ok">✓ Confirmada</span>';
+  const actions = cancelled ? '' : '<div class="reservation-row-actions rv-site-actions">' +
+    (pending ? '<a class="btn btn-dark btn-small rv-whats" href="' + escapeHtml(confirmationLink(item, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">💬 Confirmar no WhatsApp</a>' +
+      '<button class="btn btn-outline btn-small" type="button" data-confirm-site-reservation="' + escapeHtml(item.id) + '">✓ Marcar confirmada</button>' : '') +
+    '<button class="btn btn-outline btn-small" type="button" data-cancel-site-reservation="' + escapeHtml(item.id) + '">Cancelar reserva</button></div>';
+  return '<article class="reservation-row' + (pending ? ' rv-site-pending' : '') + '" data-reservation-row="' + escapeHtml(item.id) + '">' +
+    '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b> ' + state + '<small>🌐 Site · ' + (showDate ? escapeHtml(formatDateBR(item.date)) + ' · ' : '') + escapeHtml(item.time || "") + (phone ? ' · <a href="' + escapeHtml(whatsappLink(item.phone)) + '" target="_blank" rel="noopener">' + escapeHtml(phone) + '</a>' : '') + '</small>' +
     (item.note ? '<small>' + escapeHtml(item.note) + '</small>' : '') +
     (item.googleEventId ? '<small class="rv-agenda-ok">📅 Na agenda</small>' : item.calendarError ? '<small class="rv-agenda-err">⚠ Não foi para a agenda</small>' : '') + '</div>' + badge + '</div>' +
-    (cancelled ? '' : '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-cancel-site-reservation="' + escapeHtml(item.id) + '">Cancelar reserva</button></div>') +
-    '</article>';
+    actions + '</article>';
+}
+function findSiteReservation(id) {
+  return currentReservations.find(r => r.id === id) || pendingSite.find(r => r.id === id);
+}
+// Todos os pedidos do site ainda sem confirmação, de hoje em diante (qualquer data).
+async function loadPendingSite() {
+  const snap = await getDocs(query(collection(db, "reservations"), where("source", "==", "site"), where("status", "==", "pending")));
+  const today = todayInSaoPaulo();
+  pendingSite = snap.docs.map(item => ({ id: item.id, ...item.data() }))
+    .filter(item => item.date >= today)
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  renderPendingSite();
+}
+function renderPendingSite() {
+  const host = document.getElementById("sitePendingPanel");
+  if (!host) return;
+  host.hidden = !pendingSite.length;
+  host.innerHTML = '<div class="eyebrow">PEDIDOS DO SITE</div><h2>📩 ' + pendingSite.length + ' a confirmar pelo WhatsApp</h2>' +
+    '<p class="muted">Mande a confirmação no WhatsApp e depois toque em “Marcar confirmada”.</p>' +
+    pendingSite.map(item => siteReservationRow(item, false, '<span class="reservation-people">' + item.people + ' pessoas</span>', true)).join("");
+}
+async function confirmSiteReservation(id) {
+  await updateDoc(doc(db, "reservations", id), { status: "confirmed", confirmedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  await Promise.all([loadSavedData(), loadPendingSite()]);
+  setStatus("Reserva marcada como confirmada.", false);
 }
 // Cancela e devolve os lugares para a página pública.
 async function cancelSiteReservation(id) {
-  const item = currentReservations.find(r => r.id === id);
+  const item = findSiteReservation(id);
   if (!item || !confirm("Cancelar a reserva de " + (item.name || "cliente") + " (" + item.people + " pessoas)? Os lugares voltam a ficar livres no site.")) return;
   await runTransaction(db, async tx => {
     const ref = doc(db, "reservations", id);
@@ -457,7 +489,7 @@ async function cancelSiteReservation(id) {
     tx.update(ref, { status: "cancelled", updatedAt: serverTimestamp() });
     tx.set(countRef, { date: item.date, people: Math.max(0, current - (Number(snap.data().people) || 0)), lastReservationId: id });
   });
-  await loadSavedData();
+  await Promise.all([loadSavedData(), loadPendingSite()]);
   setStatus("Reserva cancelada. Os lugares voltaram para o site.", false);
 }
 
@@ -584,6 +616,7 @@ async function saveWalkIns() {
 }
 export async function renderReservationsPage(container) {
   container.innerHTML = '<div class="welcome-row"><div><div class="eyebrow">PLANEJAMENTO OPERACIONAL</div><h1>Reservas</h1><p class="muted">Consulte as reservas do Google Calendar e estime a equipe necessária.</p></div><span class="demo-tag">ACESSO ADMINISTRATIVO</span></div>' +
+    '<section class="panel rv-site-pending-panel" id="sitePendingPanel" hidden></section>' +
     '<details class="panel rv-admin" id="publicReservationPanel"><summary>🌐 Página de reservas dos clientes</summary></details>' +
     '<div class="panel reservation-connect-panel"><div><div class="eyebrow">GOOGLE CALENDAR · SOMENTE LEITURA</div><h2>Agenda de reservas</h2><p class="muted">O ERP consulta a agenda adegacitta@gmail.com. Nenhum evento será criado, editado ou excluído.</p></div><div class="reservation-connect-actions"><label>Data de operação<input id="reservationDate" type="date"></label><button class="btn btn-outline" id="connectReservations" type="button">Conectar agenda</button><button class="btn btn-dark" id="syncReservations" type="button">Importar / atualizar reservas</button></div><p class="calendar-sync-status" id="reservationSyncStatus" role="status">Conecte sua agenda para importar as reservas. O acesso será somente de leitura.</p></div>' +
     '<div class="reservation-view-switch"><button type="button" class="btn btn-outline active" id="showDailyReservations">Visão diária</button><button type="button" class="btn btn-outline" id="showMonthlyReservations">Visão mensal</button></div>' +
@@ -665,20 +698,26 @@ export async function renderReservationsPage(container) {
     try { await saveWalkIns(); }
     catch (error) { console.error(error); setStatus("Não foi possível salvar a estimativa: " + error.message, true); }
   });
-  document.getElementById("reservationList").addEventListener("click", async event => {
+  const onRowClick = async event => {
     const save = event.target.closest("[data-save-reservation]");
     const cancel = event.target.closest("[data-cancel-site-reservation]");
+    const confirmBtn = event.target.closest("[data-confirm-site-reservation]");
     try {
       if (save) await saveReservationCount(save.dataset.saveReservation);
       if (cancel) await cancelSiteReservation(cancel.dataset.cancelSiteReservation);
+      if (confirmBtn) { confirmBtn.disabled = true; await confirmSiteReservation(confirmBtn.dataset.confirmSiteReservation); }
     } catch (error) {
       console.error(error);
       setStatus("Não foi possível atualizar a reserva: " + error.message, true);
     }
-  });
+  };
+  document.getElementById("reservationList").addEventListener("click", onRowClick);
+  document.getElementById("sitePendingPanel").addEventListener("click", onRowClick);
   bindPublicPanel();
   try { await loadPublicConfig(); renderPublicPanel(); }
   catch (error) { console.error(error); setStatus("Não foi possível carregar a página de reservas: " + error.message, true); }
   try { await loadSavedData(); }
   catch (error) { console.error(error); setStatus("Não foi possível carregar os dados salvos: " + error.message, true); }
+  try { await loadPendingSite(); }
+  catch (error) { console.error(error); setStatus("Não foi possível carregar os pedidos do site: " + error.message, true); }
 }

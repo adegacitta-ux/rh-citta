@@ -11,7 +11,7 @@ import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { GoogleAuth } from "google-auth-library";
-import { CALENDAR_ID, buildEvent, eventIdFor, isSiteReservation, becameCancelled } from "./agenda.mjs";
+import { CALENDAR_ID, buildEvent, eventIdFor, eventSummary, isSiteReservation, becameCancelled, becameConfirmed } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 
 // Região = mesma do banco Firestore (o script de publicação descobre e grava em .env).
@@ -47,11 +47,19 @@ export const reservaNaAgenda = onDocumentCreated("reservations/{reservationId}",
   logger.info("Reserva na agenda", { id, date: data.date, time: data.time, people: data.people });
 });
 
+// Reserva do site mudou no RH: confirmada -> tira o "(a confirmar)" do título; cancelada -> apaga o evento.
+// (O nome ficou do primeiro uso; trocar o nome apagaria e recriaria a função.)
 export const reservaCanceladaNaAgenda = onDocumentUpdated("reservations/{reservationId}", async event => {
   const before = event.data.before.data();
   const after = event.data.after.data();
-  if (!becameCancelled(before, after)) return;
   const id = event.params.reservationId;
+  if (becameConfirmed(before, after)) {
+    const res = await calendar("PATCH", BASE + "/" + eventIdFor(id), { summary: eventSummary(after) });
+    if (res.status >= 300) logger.error("Agenda não marcou a reserva como confirmada", { id, status: res.status, body: res.data });
+    else logger.info("Reserva confirmada na agenda", { id });
+    return;
+  }
+  if (!becameCancelled(before, after)) return;
   const res = await calendar("DELETE", BASE + "/" + eventIdFor(id));
   // 404/410 = não existe ou já apagado.
   if (res.status >= 300 && res.status !== 404 && res.status !== 410) {

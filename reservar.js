@@ -4,8 +4,8 @@ import { db } from "./firebase.js";
 import { collection, doc, getDoc, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
   normalizeConfig, validateReservation, dateProblem, remainingSeats, publicFaq, saoPauloToday, addDays,
-  formatDateBR, formatPhoneBR, DELIVERY_URL, ADDRESS_URL
-} from "./reservas-publico.mjs?v=20261213-reservar1";
+  formatDateBR, formatPhoneBR, holdAnswer, DELIVERY_URL, ADDRESS_URL
+} from "./reservas-publico.mjs?v=20261214-confirmar1";
 
 const $ = id => document.getElementById(id);
 const form = $("reservationForm");
@@ -98,7 +98,7 @@ form.addEventListener("submit", async event => {
   const data = result.data;
   const button = $("rvSubmit");
   button.disabled = true;
-  button.textContent = "Reservando…";
+  button.textContent = "Enviando…";
   try {
     await runTransaction(db, async tx => {
       const countRef = doc(db, "reservation_counts", data.date);
@@ -120,12 +120,13 @@ form.addEventListener("submit", async event => {
     $("faqCard").hidden = true;
     const done = $("doneNote");
     done.hidden = false;
-    const hold = publicFaq(config).find(item => /segura|reservad|toler/i.test(item.q));
-    done.innerHTML = '<div class="rv-check">✓</div><h2>Reserva feita!</h2><p>Te esperamos, ' + escapeHtml(data.name.split(" ")[0]) + '.</p>' +
+    const hold = holdAnswer(config);
+    // A reserva só vale depois que a equipe confirma pelo WhatsApp (pedido do Ronan, 14/12/2026).
+    done.innerHTML = '<div class="rv-check">✓</div><h2>Pedido de reserva enviado!</h2><p>Obrigado, ' + escapeHtml(data.name.split(" ")[0]) + '. <b>Vamos confirmar sua reserva pelo WhatsApp</b> ' + escapeHtml(formatPhoneBR(data.phone)) + '. Ela só vale depois da nossa confirmação.</p>' +
       '<dl><dt>Data</dt><dd>' + escapeHtml(formatDateBR(data.date)) + '</dd><dt>Horário</dt><dd>' + escapeHtml(data.time) + '</dd>' +
       '<dt>Pessoas</dt><dd>' + data.people + '</dd><dt>WhatsApp</dt><dd>' + escapeHtml(formatPhoneBR(data.phone)) + '</dd></dl>' +
-      (hold ? '<p class="rv-hint">' + escapeHtml(hold.a) + '</p>' : '') +
-      '<p class="rv-hint">Precisa mudar ou cancelar? Fale com a gente no WhatsApp.</p>';
+      (hold ? '<p class="rv-hint">' + escapeHtml(hold) + '</p>' : '') +
+      '<p class="rv-hint">Precisa mudar ou cancelar? É só responder no WhatsApp.</p>';
     done.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     console.error("reserva", error);
@@ -138,7 +139,7 @@ form.addEventListener("submit", async event => {
       showError("Não foi possível reservar agora. Confira os dados e tente de novo em instantes.");
     }
     button.disabled = false;
-    button.textContent = "Reservar";
+    button.textContent = "Pedir reserva";
   }
 });
 

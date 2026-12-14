@@ -79,3 +79,15 @@ test("texto da resposta automática traz reserva, delivery e endereço", () => {
   assert.ok(text.includes("maps.app.goo.gl/cRDLGqDh521WbKmFA"));
   assert.equal(formatDateBR("2026-12-19"), "Sáb, 19/12/2026");
 });
+
+import { confirmationMessage, confirmationLink, holdAnswer } from "./reservas-publico.mjs";
+test("mensagem de confirmação pelo WhatsApp", () => {
+  const r = { name: "Maria Silva", phone: "19988887777", date: "2026-12-19", time: "20:00", people: 4 };
+  const msg = confirmationMessage(r, "Seguramos a mesa até 20h.");
+  assert.match(msg, /^Olá, Maria!/);
+  assert.match(msg, /confirmada\*: Sáb, 19\/12\/2026 às 20:00, 4 pessoas\./);
+  assert.match(msg, /Seguramos a mesa até 20h\./);
+  assert.ok(confirmationLink(r).startsWith("https://wa.me/5519988887777?text=Ol%C3%A1"));
+  assert.equal(holdAnswer({ faq: [{ q: "Até que horas a mesa fica reservada?", a: "Até 20h" }] }), "Até 20h");
+  assert.equal(holdAnswer({ faq: [{ q: "Até que horas a mesa fica reservada?", a: "" }] }), "");
+});
