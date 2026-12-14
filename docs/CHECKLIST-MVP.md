@@ -11,7 +11,7 @@ Visão completa e limites: `docs/GAMIFICACAO-CHECKLIST-ACADEMIA.md`. Regras perm
 - **XP ativo** e visível para o colaborador, creditado uma única vez por tarefa.
 - **Capivara evolutiva** em 4 níveis, com comemoração única "Sua capivara evoluiu!".
 - **Meu Desenvolvimento** (no botão Mais): capivara, nível, barra, medalhas e histórico de XP.
-- **Academia Città** (no botão Mais): só a estrutura ("Em breve"). Conteúdos ficam para a Fase 2.
+- **Academia Città** (no botão Mais): curso "Vinhos para Iniciantes" no ar (14/12). Veja `docs/ACADEMIA.md`.
 - **Painel do RH › Checklists**: Hoje, Faltantes, Tarefas, XP e níveis, Histórico e Academia (em breve).
 
 Tarefas **diárias** e **contínuas** estão preparadas no código (`type`, `dailyItemId`, `enabledTypes`), mas desligadas: `ENABLED_TYPES = ["shift"]`.

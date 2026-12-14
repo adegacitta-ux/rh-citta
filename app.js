@@ -12,7 +12,8 @@ import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPaul
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
-import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261213-push1";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261214-academia1";
+import { mountAcademy, refreshAcademy } from "./academia.js?v=20261214-academia1";
 import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices, buildHourlyServiceShares, serviceNightMethod, formatShareHours } from "./taxa.mjs?v=20261213-horas1";
 
@@ -264,6 +265,7 @@ function showEmployeeTab(id){
  if(id==="checklist")refreshEmployeeChecklist();
  if(id==="desenvolvimento")refreshEmployeeDevelopment();
  if(id==="compras")refreshEmployeeShopping();
+ if(id==="academia")refreshAcademy();
  window.scrollTo?.(0,0);
 }
 // Abas principais embaixo; as demais ficam no botão "Mais" (cabe em 360 px).
@@ -347,13 +349,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
 
       <section class="emp-view" data-emp-view="academia" hidden>
         <h2 class="emp-title">Academia Città</h2>
-        <div class="emp-card academy-soon">
-          <div class="academy-icon" aria-hidden="true">🎓</div>
-          <b>Em breve</b>
-          <p>Aqui vão ficar os vídeos, treinamentos, cursos e questionários do Città, para você aprender e ganhar XP.</p>
-          <ul><li>🍺 Como tirar o chopp perfeito</li><li>🍷 Noções de vinhos e serviço</li><li>🍳 Boas práticas na cozinha</li></ul>
-          <small>Ainda não há conteúdos. Quando o primeiro for publicado, ele aparece aqui.</small>
-        </div>
+        <div id="employeeAcademy"><p class="muted">Carregando…</p></div>
       </section>
 
       <section class="emp-view" data-emp-view="ganhos" hidden>
@@ -453,6 +449,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   }
   loadEmployeeAgenda(user,employeeId);
   if(goalsOpen)mountEmployeeChecklist({employeeId,profile});
+  if(goalsOpen)mountAcademy({employeeId});
   mountEmployeeShopping({employeeId,profile});
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{
