@@ -3,7 +3,7 @@ import { parseReservationGuests } from "./reservas-parse.mjs?v=20261211-reslista
 import {
   normalizeConfig, parseTimesText, DEFAULT_FAQ, WEEKDAYS, PUBLIC_RESERVATION_URL, autoReplyText,
   formatPhoneBR, whatsappLink, confirmationLink, holdAnswer, formatDateBR, reminderLink, phoneInText
-} from "./reservas-publico.mjs?v=20261214-lembrete1";
+} from "./reservas-publico.mjs?v=20261214-lotacao1";
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, serverTimestamp, query, where, runTransaction
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
@@ -19,6 +19,7 @@ let currentReservations = [];
 let daySettings = { walkIns: 0 };
 let publicConfig = normalizeConfig(null);
 let dayCount = 0;
+let dayCalendarCount = 0;
 let pendingSite = [];
 let releaseRefreshTimer = null;
 let monthlyReservations = [];
@@ -165,12 +166,14 @@ async function listReservationsForDate(date) {
   return events.filter(event => eventBelongsToDate(event, date) && isReservationEvent(event));
 }
 async function loadSavedData() {
-  const [reservationSnap, settingsSnap, countSnap] = await Promise.all([
+  const [reservationSnap, settingsSnap, countSnap, calendarSnap] = await Promise.all([
     getDocs(query(collection(db, "reservations"), where("date", "==", currentDate))),
     getDoc(doc(db, "reservation_day_settings", currentDate)),
-    getDoc(doc(db, "reservation_counts", currentDate))
+    getDoc(doc(db, "reservation_counts", currentDate)),
+    getDoc(doc(db, "reservation_calendar_counts", currentDate)).catch(() => null)
   ]);
   dayCount = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
+  dayCalendarCount = calendarSnap && calendarSnap.exists() ? Number(calendarSnap.data().people) || 0 : 0;
   currentReservations = reservationSnap.docs.map(item => ({ id: item.id, ...item.data() }))
     .filter(item => item.status !== "cancelled")
     .sort((a, b) => (a.name || "").localeCompare(b.name || "", "pt-BR"));
@@ -394,7 +397,7 @@ function renderReservationData() {
   const walkIns = Math.max(0, Number(daySettings.walkIns) || 0);
   const expected = basePeople + walkIns;
   stats.innerHTML = [
-    '<article class="stat-card"><div class="stat-top"><span>Reservas no dia</span><span>▦</span></div><strong>' + counts.activeReservations + '</strong><small>' + (publicConfig.maxPeoplePerNight ? 'Pelo site: ' + dayCount + ' de ' + publicConfig.maxPeoplePerNight + ' lugares' : 'Registros encontrados') + '</small></article>',
+    '<article class="stat-card"><div class="stat-top"><span>Reservas no dia</span><span>▦</span></div><strong>' + counts.activeReservations + '</strong><small>' + (publicConfig.maxPeoplePerNight ? 'Lotação do site: ' + (dayCount + dayCalendarCount) + ' de ' + publicConfig.maxPeoplePerNight + ' (site ' + dayCount + ' + agenda ' + dayCalendarCount + ')' : 'Registros encontrados') + '</small></article>',
     '<article class="stat-card"><div class="stat-top"><span>Pessoas reservadas</span><span>♙</span></div><strong>' + counts.booked + '</strong><small>Soma das reservas do dia</small></article>',
     '<article class="stat-card"><div class="stat-top"><span>Clientes sem reserva</span><span>+</span></div><strong>' + walkIns + '</strong><small>Estimativa informada</small></article>',
     '<article class="stat-card"><div class="stat-top"><span>Público usado no cálculo</span><span>◎</span></div><strong>' + expected + '</strong><small>Reservas + clientes sem reserva estimados</small></article>'
@@ -527,7 +530,7 @@ function renderPublicPanel() {
     '<div class="rv-admin-link"><a href="' + PUBLIC_RESERVATION_URL + '" target="_blank" rel="noopener">' + PUBLIC_RESERVATION_URL.replace("https://", "") + '</a><button type="button" class="btn btn-outline btn-small" data-copy-text="' + escapeHtml(PUBLIC_RESERVATION_URL) + '">Copiar link</button></div>' +
     (pending ? '<p class="rv-admin-warn">' + pending + ' dúvida(s) sem resposta. Sem resposta, a pergunta não aparece para o cliente.</p>' : '') +
     '<label class="rv-admin-toggle"><input type="checkbox" id="rvAdminOpen"' + (c.open ? ' checked' : '') + '> Receber reservas pelo site</label>' +
-    '<div class="rv-admin-grid"><label>Lotação por noite (pessoas)<input id="rvAdminCap" type="number" min="0" max="1000" value="' + (c.maxPeoplePerNight || "") + '" placeholder="Ex.: 60"></label>' +
+    '<div class="rv-admin-grid"><label>Lotação por noite (site + agenda)<input id="rvAdminCap" type="number" min="0" max="1000" value="' + (c.maxPeoplePerNight || "") + '" placeholder="Ex.: 60"></label>' +
     '<label>Máximo por reserva<input id="rvAdminMaxRes" type="number" min="1" max="100" value="' + c.maxPeoplePerReservation + '"></label>' +
     '<label>Reservas até quantos dias à frente<input id="rvAdminDays" type="number" min="1" max="180" value="' + c.daysAhead + '"></label>' +
     '<label class="wide">Horários que o cliente pode escolher<input id="rvAdminTimes" value="' + escapeHtml(c.times.join(", ")) + '" placeholder="18:00, 18:30, 19:00"></label></div>' +

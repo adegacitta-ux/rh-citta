@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publica as funções do RH Città (reserva do site -> agenda do Google; XP -> aviso no celular).
+# Publica as funções do RH Città (reserva do site -> agenda do Google; lotação da agenda a cada 15 min; XP -> aviso no celular).
 # Rode no Cloud Shell (https://shell.cloud.google.com), logado com a conta dona do projeto:
 #   git clone https://github.com/adegacitta-ux/rh-citta.git && cd rh-citta && bash scripts/publicar-funcoes.sh
 set -euo pipefail
@@ -9,7 +9,7 @@ gcloud config set project "$PROJ" >/dev/null
 echo "1/4 Ligando as APIs necessárias (Google Agenda e avisos no celular)..."
 gcloud services enable calendar-json.googleapis.com cloudfunctions.googleapis.com run.googleapis.com \
   eventarc.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com pubsub.googleapis.com \
-  fcm.googleapis.com fcmregistrations.googleapis.com
+  fcm.googleapis.com fcmregistrations.googleapis.com cloudscheduler.googleapis.com
 
 echo "2/4 Descobrindo a região do banco Firestore..."
 LOC=$(gcloud firestore databases describe --database='(default)' --format='value(locationId)')

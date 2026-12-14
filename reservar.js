@@ -33,11 +33,20 @@ function renderFaq() {
     "<details><summary>" + escapeHtml(item.q) + "</summary><p>" + escapeHtml(item.a) + "</p></details>").join("");
 }
 
+// Reservas digitadas direto na agenda também ocupam lugar (somadas a cada 15 min pela função).
+const calendarByDate = {};
+async function calendarOn(date) {
+  if (calendarByDate[date] != null) return calendarByDate[date];
+  const snap = await getDoc(doc(db, "reservation_calendar_counts", date));
+  calendarByDate[date] = snap.exists() ? Number(snap.data().people) || 0 : 0;
+  return calendarByDate[date];
+}
 async function bookedOn(date) {
-  if (bookedByDate[date] != null) return bookedByDate[date];
-  const snap = await getDoc(doc(db, "reservation_counts", date));
-  bookedByDate[date] = snap.exists() ? Number(snap.data().people) || 0 : 0;
-  return bookedByDate[date];
+  if (bookedByDate[date] == null) {
+    const snap = await getDoc(doc(db, "reservation_counts", date));
+    bookedByDate[date] = snap.exists() ? Number(snap.data().people) || 0 : 0;
+  }
+  return bookedByDate[date] + await calendarOn(date);
 }
 
 async function updateDateHint() {
@@ -99,12 +108,14 @@ form.addEventListener("submit", async event => {
   const button = $("rvSubmit");
   button.disabled = true;
   button.textContent = "Enviando…";
+  let fromCalendar = 0;
+  try { fromCalendar = await calendarOn(data.date); } catch (error) { console.warn(error); }
   try {
     await runTransaction(db, async tx => {
       const countRef = doc(db, "reservation_counts", data.date);
       const countSnap = await tx.get(countRef);
       const current = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
-      if (current + data.people > config.maxPeoplePerNight) {
+      if (current + fromCalendar + data.people > config.maxPeoplePerNight) {
         bookedByDate[data.date] = current;
         throw new Error("LOTADO");
       }
@@ -131,11 +142,12 @@ form.addEventListener("submit", async event => {
   } catch (error) {
     console.error("reserva", error);
     if (error.message === "LOTADO") {
-      const left = remainingSeats(config, bookedByDate[data.date]);
+      const left = remainingSeats(config, bookedByDate[data.date] + fromCalendar);
       showError(left ? "Nesta data só temos lugar para mais " + left + (left === 1 ? " pessoa." : " pessoas.") : "Esta data acabou de lotar. Escolha outra.");
       updateDateHint();
     } else {
       delete bookedByDate[data.date];
+      delete calendarByDate[data.date];
       showError("Não foi possível reservar agora. Confira os dados e tente de novo em instantes.");
     }
     button.disabled = false;
