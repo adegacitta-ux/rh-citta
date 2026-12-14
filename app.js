@@ -8,7 +8,7 @@ import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMess
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths } from "./escala-mes.mjs?v=20261212-fixo1";
 import { buildDashboard } from "./dashboard.mjs?v=20261211-gorjeta1";
-import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts } from "./pay-history.mjs?v=20261214-extrato1";
+import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261213-push1";
@@ -3310,10 +3310,10 @@ function bindPayAdjustments(){
 }
 // --- Histórico de pagamentos: quanto foi pago e quando (pela data em que marcou pago) ---
 // Lê daily_payments e goal_bonus_payments pelo paidAt do período; só leituras, sem regra nova.
-let payHistoryLoaded=false,payHistoryData=null;
+let payHistoryLoaded=false,payHistoryData=null,payHistKind="all";
 function payHistoryTemplate(){
  const panel=document.createElement("div");panel.className="panel pay-screen pay-history";
- panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período do pagamento"><button class="btn btn-outline" type="button" data-hist-range="month">Este mês</button><button class="btn btn-outline" type="button" data-hist-range="last">Mês passado</button></div><label class="pay-hist-person">Pessoa<select id="payHistPerson"><option value="">Todos</option></select></label><details class="pay-more"><summary>Outro período</summary><div class="pay-period"><label>Pago de<input id="payHistFrom" type="date"></label><label>até<input id="payHistTo" type="date"></label></div></details></div><div id="payHistSummary" class="pay-summary"></div><div id="payHistList" class="pay-hist-list"><p class="muted">Abra para ver os pagamentos.</p></div><details class="pay-more pay-hist-help"><summary>ⓘ Como funciona</summary><p class="muted">Mostra o que foi marcado como pago na tela Pagar (e o bônus da meta), pela data em que você marcou. Dias pagos juntos no mesmo "Marcar pago" aparecem como um pagamento só. Se desfizer um pagamento, ele sai daqui.</p></details>`;
+ panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período do pagamento"><button class="btn btn-outline" type="button" data-hist-range="month">Este mês</button><button class="btn btn-outline" type="button" data-hist-range="last">Mês passado</button></div><label class="pay-hist-person">Pessoa<select id="payHistPerson"><option value="">Todos</option></select></label><div class="pay-quick pay-hist-kind" role="group" aria-label="O que mostrar"><button class="btn btn-outline is-active" type="button" data-hist-kind="all">Tudo</button><button class="btn btn-outline" type="button" data-hist-kind="tip">Só gorjetas</button><button class="btn btn-outline" type="button" data-hist-kind="deduction">Só descontos</button></div><details class="pay-more"><summary>Outro período</summary><div class="pay-period"><label>Pago de<input id="payHistFrom" type="date"></label><label>até<input id="payHistTo" type="date"></label></div></details></div><div id="payHistSummary" class="pay-summary"></div><div id="payHistList" class="pay-hist-list"><p class="muted">Abra para ver os pagamentos.</p></div><details class="pay-more pay-hist-help"><summary>ⓘ Como funciona</summary><p class="muted">Mostra o que foi marcado como pago na tela Pagar (e o bônus da meta), pela data em que você marcou. Dias pagos juntos no mesmo "Marcar pago" aparecem como um pagamento só. Se desfizer um pagamento, ele sai daqui.</p></details>`;
  return panel;
 }
 function setPayHistRange(kind){
@@ -3324,11 +3324,12 @@ function setPayHistRange(kind){
 }
 function bindPayHistory(){
  const tab=document.getElementById("payments-tab-history");if(!tab)return;
- payHistoryLoaded=false;payHistoryData=null;
+ payHistoryLoaded=false;payHistoryData=null;payHistKind="all";
  tab.addEventListener("click",()=>{if(!payHistoryLoaded){payHistoryLoaded=true;setPayHistRange("month");}});
  document.querySelectorAll("[data-hist-range]").forEach(b=>b.addEventListener("click",()=>setPayHistRange(b.dataset.histRange)));
  ["payHistFrom","payHistTo"].forEach(id=>document.getElementById(id).addEventListener("change",()=>{document.querySelectorAll("[data-hist-range]").forEach(b=>b.classList.remove("is-active"));loadPayHistory();}));
  document.getElementById("payHistPerson").addEventListener("change",renderPayHistory);
+ document.querySelectorAll("[data-hist-kind]").forEach(b=>b.addEventListener("click",()=>{payHistKind=b.dataset.histKind;document.querySelectorAll("[data-hist-kind]").forEach(x=>x.classList.toggle("is-active",x===b));renderPayHistory();}));
 }
 async function loadPayHistory(){
  const list=document.getElementById("payHistList"),from=document.getElementById("payHistFrom")?.value,to=document.getElementById("payHistTo")?.value;
@@ -3374,6 +3375,14 @@ function payHistParts(p){
  if(p.bonusAmount>0)parts.push("bônus "+money(p.bonusAmount));
  return parts.join(" • ");
 }
+// Filtro "Só gorjetas" / "Só descontos": total do período, quem recebeu/teve e em quais dias.
+function renderPayHistKind(h,who,summary,list,select){
+ const v=adjustmentView(h,payHistKind),tip=v.kind==="tip",label=tip?"gorjetas":"descontos",sign=tip?"":"−",cls=tip?"is-tip":"is-deduction";
+ const fmt=a=>(a>0?sign:"")+money(a);
+ summary.innerHTML=`<div class="pay-summary-main pay-hist-kind-total ${cls}"><span>Total de ${label}${who?" de "+escapeHtml(who):""}</span><b>${fmt(v.total)}</b><small>${v.days?v.days+(v.days===1?" dia":" dias")+(who?"":" • "+v.people.length+(v.people.length===1?" pessoa":" pessoas")):"Nada no período"}</small></div>`+(!who&&v.people.length?`<div class="pay-hist-people pay-hist-kind-people"><b class="pay-hist-kind-title">Por pessoa</b><ul>${v.people.map(p=>`<li><div class="pay-hist-person-row"><button class="text-button" type="button" data-hist-person="${escapeHtml(p.employeeId)}">${escapeHtml(p.name)}</button><b class="${cls}">${fmt(p.amount)}</b></div><small class="pay-hist-person-parts">${p.days+(p.days===1?" dia":" dias")}</small></li>`).join("")}</ul></div>`:"");
+ summary.querySelectorAll("[data-hist-person]").forEach(b=>b.addEventListener("click",()=>{select.value=b.dataset.histPerson;renderPayHistory();}));
+ list.innerHTML=v.items.length?v.byDate.map(d=>`<section class="pay-hist-day"><h3><span>Pago ${escapeHtml(payHistWeekday(d.date).toLowerCase())}</span><b class="${cls}">${fmt(d.total)}</b></h3><ul>${d.items.map(it=>`<li class="pay-hist-item"><div class="pay-hist-row"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(it.name))}</span><div class="pay-who"><b>${escapeHtml(it.name)}</b><small>${it.days.map(x=>escapeHtml(x.date.slice(8,10)+"/"+x.date.slice(5,7))+(it.days.length>1?" "+fmt(x.amount):"")).join(" • ")}</small></div><div class="pay-card-total"><strong class="${cls}">${fmt(it.amount)}</strong></div></div></li>`).join("")}</ul></section>`).join(""):`<p class="pay-empty">Nenhum${tip?"a gorjeta":" desconto"} nos pagamentos deste período.</p>`;
+}
 function renderPayHistory(){
  const list=document.getElementById("payHistList"),summary=document.getElementById("payHistSummary"),select=document.getElementById("payHistPerson");
  if(!list||!payHistoryData)return;
@@ -3385,6 +3394,7 @@ function renderPayHistory(){
  select.innerHTML=`<option value="">Todos</option>`+[...known].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,name])=>`<option value="${escapeHtml(id)}" ${id===chosen?"selected":""}>${escapeHtml(name)}</option>`).join("");
  const h=chosen?buildPayHistory({...payHistoryData,employeeId:chosen}):all;
  const who=chosen?known.get(chosen):"";
+ if(payHistKind!=="all"){renderPayHistKind(h,who,summary,list,select);return;}
  summary.innerHTML=`<div class="pay-summary-main"><span>Total pago${who?" a "+escapeHtml(who):""}</span><b>${money(h.total)}</b><small>${h.count?h.count+(h.count===1?" pagamento":" pagamentos"):"Nenhum pagamento"}</small></div>`+(h.count?payHistExtrato(h.totals):"")+(!chosen&&h.people.length>1?`<details class="pay-hist-people"><summary>Por pessoa (${h.people.length})</summary><ul>${h.people.map(p=>`<li><div class="pay-hist-person-row"><button class="text-button" type="button" data-hist-person="${escapeHtml(p.employeeId)}">${escapeHtml(p.name)}</button><b>${money(p.total)}</b></div><small class="pay-hist-person-parts">${payHistParts(p)}</small></li>`).join("")}</ul></details>`:"");
  summary.querySelectorAll("[data-hist-person]").forEach(b=>b.addEventListener("click",()=>{select.value=b.dataset.histPerson;renderPayHistory();}));
  list.innerHTML=h.count?h.byDate.map(d=>`<section class="pay-hist-day"><h3><span>${escapeHtml(payHistWeekday(d.date))}</span><b>${money(d.total)}</b></h3><ul>${d.items.map(payHistItem).join("")}</ul></section>`).join(""):'<p class="pay-empty">Nenhum pagamento marcado neste período.</p>';
