@@ -20,7 +20,7 @@ O curso serve como treinamento introdutório. Corrigi as generalizações, as te
 
 ## Perguntas para a gestão (não inventei regra da casa)
 1. ~~Ordem de servir~~: respondido, serve direto, sem etiqueta.
-2. **Cliente não gostou, sem defeito**: a casa troca a garrafa? Hoje o curso só diz "chame o responsável do turno, ele decide".
+2. ~~Cliente não gostou, sem defeito~~: respondido (Ronan, 14/12), a casa não troca. A aula 3 e a q-s12 dizem isso; com suspeita de defeito, chama o responsável para conferir e trocar.
 
 ## Curso "Chopp no ponto"
 Ele existe só na demo (academia-citta-mvp), não no RH Città. Os pontos do diagnóstico (higiene de copos e linhas, não encostar a torneira, diagnóstico de espuma, troca de barril conforme o fornecedor, temperatura) valem quando esse curso for criado na Academia, de preferência com o procedimento do fornecedor do chopp da casa.

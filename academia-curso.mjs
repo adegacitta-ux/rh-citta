@@ -158,9 +158,9 @@ Alguns cheiros indicam defeito:
 - **Vinagre ou removedor de esmalte**: vinho avinagrado.
 - **Cor amarronzada e sem fruta**, cheiro de maçã passada: vinho oxidado.
 
-Em qualquer reclamação, agradeça, não discuta e chame o responsável do turno. Ele decide se troca a garrafa.
+Se houver suspeita de defeito, agradeça, não discuta e chame o responsável do turno para conferir e trocar.
 
-> Às vezes o vinho não tem defeito, o cliente só não gostou. Mesmo assim, não discuta: chame o responsável e, se ele pedir, ajude a sugerir outro estilo.
+> Às vezes o vinho não tem defeito, o cliente só não gostou. Nesse caso a casa **não troca** a garrafa. Explique com educação, sem discutir, e ajude a escolher outro estilo no próximo pedido. Na dúvida se é defeito, chame o responsável.
 
 >> Na prática: "Boa noite! Para acompanhar a tábua de frios, indico este Pinot Noir. É leve, com frutas vermelhas e não pesa. Posso abrir?" Curto, simples e com um motivo claro.`,
   },
@@ -210,10 +210,10 @@ export const QUESTIONS_VINHOS = [
   q('q-s4', 'aula-servico', 'Como abrir um espumante corretamente?', ['Sacudir e deixar estourar', 'Girar a garrafa segurando a rolha, inclinada a 45°', 'Usar o saca-rolhas comum', 'Abrir apontando para cima, na mesa'], 'b', 'Reveja "Abrindo com cuidado".'),
   q('q-s5', 'aula-servico', 'O cliente pede para provar o vinho antes. O que fazer?', ['Dizer que aqui não tem prova', 'Servir um pouco para ele provar e depois servir a mesa', 'Encher a taça dele até a borda', 'Chamar o responsável do turno'], 'b', 'Reveja "O serviço".'),
   q('q-s6', 'aula-servico', 'Quais perguntas ajudam a indicar um vinho?', ['Idade e profissão do cliente', 'Tipo de vinho preferido e o que vão comer', 'Quanto o cliente ganha', 'Nenhuma: indique o mais caro'], 'b', 'Reveja "Antes de indicar, pergunte".'),
-  q('q-s7', 'aula-servico', 'O cliente diz que o vinho tem cheiro de mofo. O que fazer?', ['Discutir e explicar que o vinho é assim', 'Agradecer, não discutir e chamar o responsável do turno', 'Servir mais gelado', 'Ignorar a reclamação'], 'b', 'Reveja "Se o cliente reclamar do vinho".'),
+  q('q-s7', 'aula-servico', 'O cliente diz que o vinho tem cheiro de mofo. O que fazer?', ['Discutir e explicar que o vinho é assim', 'Agradecer, não discutir e chamar o responsável do turno para conferir', 'Servir mais gelado', 'Ignorar a reclamação'], 'b', 'Reveja "Se o cliente reclamar do vinho".'),
   q('q-s8', 'aula-servico', 'Ao servir, como segurar a taça?', ['Pelo bojo, com a mão inteira', 'Pela haste', 'Pela borda', 'Tanto faz'], 'b', 'Reveja "O serviço".'),
   q('q-s9', 'aula-servico', 'O que dizer ao apresentar a garrafa?', ['Só o preço', 'Nome do vinho, uva e safra', 'A história completa da vinícola', 'Nada, apenas abrir'], 'b', 'Reveja "Apresentando a garrafa".'),
   q('q-s10', 'aula-servico', 'O cliente informou uma faixa de preço. A melhor atitude é:', ['Indicar o vinho mais caro da casa', 'Oferecer opções dentro da faixa e uma alternativa um pouco acima, sem insistir', 'Pedir que ele escolha sozinho', 'Ignorar o valor informado'], 'b', 'Reveja como fazer a indicação.'),
   q('q-s11', 'aula-servico', 'O vinho está com cheiro de vinagre. Isso pode indicar:', ['Vinho avinagrado, com defeito', 'Que o vinho é jovem', 'Que está gelado demais', 'Que é um espumante'], 'a', 'Reveja "Se o cliente reclamar do vinho".'),
-  q('q-s12', 'aula-servico', 'O vinho não tem defeito, mas o cliente não gostou. O que fazer?', ['Dizer que o vinho está ótimo', 'Não discutir e chamar o responsável do turno', 'Cobrar outra garrafa na hora', 'Servir mais um pouco para ele se acostumar'], 'b', 'Reveja "Se o cliente reclamar do vinho".'),
+  q('q-s12', 'aula-servico', 'O vinho não tem defeito, mas o cliente não gostou. O que fazer?', ['Trocar a garrafa na hora', 'Explicar com educação que sem defeito a casa não troca e ajudar a escolher outro estilo no próximo pedido', 'Discutir até ele concordar que o vinho está bom', 'Ignorar o comentário'], 'b', 'Reveja "Se o cliente reclamar do vinho".'),
 ];
