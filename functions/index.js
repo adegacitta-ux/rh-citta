@@ -1,12 +1,14 @@
 // Funções do RH Città (plano Blaze):
 // 1) reserva feita pela página pública (reservar.html) -> evento na agenda do Google adegacitta@gmail.com;
 // 1b) a cada 15 min, soma as reservas digitadas direto na agenda (lotação do site conta site + agenda);
-// 2) XP novo -> aviso no celular do colaborador que ligou os avisos (xpNoCelular).
+// 2) XP novo -> aviso no celular do colaborador que ligou os avisos (xpNoCelular);
+// 3) Academia: corrige a avaliação no servidor e credita XP e R$ por aula (academiaCorrigir).
 // A agenda precisa estar compartilhada com a conta de serviço da função ("Fazer alterações nos eventos").
 // Passo a passo: docs/RESERVAS-AGENDA.md
 import { setGlobalOptions } from "firebase-functions/v2";
 import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
+import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineString } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { initializeApp } from "firebase-admin/app";
@@ -16,6 +18,7 @@ import { GoogleAuth } from "google-auth-library";
 import { CALENDAR_ID, buildEvent, eventIdFor, eventSummary, isSiteReservation, becameCancelled, becameConfirmed,
   calendarCountsByDate, countChanges, plusDays, TIME_ZONE } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
+import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
 
 // Região = mesma do banco Firestore (o script de publicação descobre e grava em .env).
 const REGION = defineString("RESERVAS_REGIAO", { default: "southamerica-east1" });
@@ -137,4 +140,15 @@ export const xpNoCelular = onDocumentCreated("gamificationEvents/{eventId}", asy
   res.responses.forEach((r, i) => { if (!r.success && DEAD_TOKEN_CODES.includes(r.error && r.error.code)) dead.push(tokens[i]); });
   if (dead.length) await tokSnap.ref.update({ tokens: FieldValue.arrayRemove(...dead) }).catch(() => {});
   logger.info("Aviso de XP", { employeeId: ev.employeeId, type: ev.eventType, sent: res.successCount, failed: res.failureCount, removed: dead.length });
+});
+
+// Academia: o celular manda as respostas; a nota, o XP e o R$ por aula saem daqui (gabarito só no servidor).
+export const academiaCorrigir = onCall(async (request) => {
+  try {
+    return await corrigirAvaliacao(getFirestore(), FieldValue, { uid: request.auth?.uid, data: request.data });
+  } catch (e) {
+    if (e instanceof AcademyError) throw new HttpsError(e.code, e.message, e.details || null);
+    logger.error("academiaCorrigir falhou", { message: e?.message });
+    throw new HttpsError("internal", "Não foi possível corrigir agora.");
+  }
 });
