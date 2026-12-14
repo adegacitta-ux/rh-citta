@@ -154,3 +154,26 @@ export function autoReplyText(url = PUBLIC_RESERVATION_URL) {
     "Se precisar de algo mais, é só escrever aqui que respondemos assim que possível."
   ].join("\n");
 }
+
+// Mensagem de confirmação que a equipe manda pelo WhatsApp (pedido feito no site).
+// holdText = resposta de "até que horas segura a mesa", se houver.
+export function confirmationMessage(reservation, holdText = "") {
+  const first = String(reservation.name || "").trim().split(/\s+/)[0] || "";
+  const people = Number(reservation.people) || 0;
+  return [
+    "Olá" + (first ? ", " + first : "") + "! Aqui é do Città Boteco de Vinhos 🍷",
+    "Sua reserva está *confirmada*: " + formatDateBR(reservation.date) + " às " + reservation.time + ", " + people + (people === 1 ? " pessoa." : " pessoas."),
+    holdText ? holdText : "",
+    "Se precisar mudar ou cancelar, é só responder aqui. Até lá!"
+  ].filter(Boolean).join("\n");
+}
+
+export function confirmationLink(reservation, holdText = "") {
+  return whatsappLink(reservation.phone) + "?text=" + encodeURIComponent(confirmationMessage(reservation, holdText));
+}
+
+// Resposta da dúvida "até que horas segura a mesa" (para a mensagem e a tela final).
+export function holdAnswer(config) {
+  const item = (config.faq || []).find(entry => entry.a && /segura|reservad|toler/i.test(entry.q));
+  return item ? item.a : "";
+}

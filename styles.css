@@ -1468,3 +1468,9 @@ button.gm-stage{cursor:pointer}
 .w-week .wr{color:var(--muted)}.w-week .wn{font-size:11px;color:var(--muted);text-align:right}
 .w-week li.w-maybe .wr{color:#a77a12;font-weight:600}.w-week li.w-likely .wr,.w-week li.w-heavy .wr{color:#2f5f93;font-weight:700}.w-week li.w-heavy .wr{color:#713c36}
 .w-src{font-size:10px;margin-top:10px}.w-src a{color:#786b4c}
+.rv-site-state{display:inline-block;justify-self:start;margin-left:0;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;vertical-align:middle}
+.rv-site-state.pending{background:#fff3df;color:#8a5a1f}.rv-site-state.ok{background:#eaf4e6;color:#3f6d3b}
+.rv-site-actions{display:flex;flex-wrap:wrap;gap:8px}
+.rv-site-actions .rv-whats{background:#1f8f4e;color:#fff;text-decoration:none;display:inline-flex;align-items:center}
+.rv-site-pending-panel{border-color:#ecd3a8;background:#fffaf1}
+.rv-site-pending-panel h2{margin-bottom:4px}

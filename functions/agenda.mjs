@@ -34,6 +34,13 @@ export function isSiteReservation(data) {
     && Number.isInteger(Number(data.people)) && Number(data.people) > 0;
 }
 
+// Pedido do site fica "(a confirmar)" na agenda até a equipe confirmar pelo WhatsApp.
+export function eventSummary(data) {
+  const name = String(data.name || "Cliente").replace(/[()]/g, "").trim().slice(0, 80);
+  const people = Number(data.people);
+  return "Reserva " + (data.status === "confirmed" ? "" : "(a confirmar) ") + data.time + " - " + name + " - " + people + (people === 1 ? " pessoa" : " pessoas");
+}
+
 // Formato igual ao das reservas digitadas na agenda ("Nome - N pessoas (obs)"),
 // para a tela Reservas do RH ler a quantidade certinho.
 export function buildEvent(reservationId, data) {
@@ -43,7 +50,7 @@ export function buildEvent(reservationId, data) {
     .filter(Boolean).join(" · ");
   return {
     id: eventIdFor(reservationId),
-    summary: "Reserva " + data.time + " - " + name + " - " + people + (people === 1 ? " pessoa" : " pessoas"),
+    summary: eventSummary(data),
     description: name + " - " + people + (people === 1 ? " pessoa" : " pessoas") + " (" + extras + ")\n\nFeita pelo site (RH Città).",
     start: { dateTime: data.date + "T" + data.time + ":00", timeZone: TIME_ZONE },
     end: { dateTime: addHours(data.date, data.time, EVENT_HOURS), timeZone: TIME_ZONE },
@@ -55,4 +62,9 @@ export function buildEvent(reservationId, data) {
 // A reserva do site acabou de ser cancelada no RH?
 export function becameCancelled(before, after) {
   return Boolean(before && after) && after.source === "site" && before.status !== "cancelled" && after.status === "cancelled";
+}
+
+// A reserva do site acabou de ser confirmada no RH?
+export function becameConfirmed(before, after) {
+  return Boolean(before && after) && after.source === "site" && before.status !== "confirmed" && after.status === "confirmed";
 }
