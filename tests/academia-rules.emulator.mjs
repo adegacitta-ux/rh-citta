@@ -2,9 +2,11 @@
 // Roda no emulador (fora do `node --test`):
 //   node tests/academia-rules.emulator.mjs firestore.rules   (emulador do Firestore na porta 8080)
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { doc, getDoc, getDocs, setDoc, deleteDoc, collection, serverTimestamp, writeBatch, runTransaction } from "firebase/firestore";
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, where, serverTimestamp, writeBatch, runTransaction } from "firebase/firestore";
 import { readFileSync } from "node:fs";
 
+const Q = (i) => ({ id: "q" + i, text: "Pergunta " + i, options: ["a", "b", "c", "d"], correct: 1, hint: "" });
+const lessonDoc = (extra = {}) => ({ courseId: "curso-vinhos", order: 1, title: "Tipos de vinho", summary: "", minutes: 5, xp: 50, video: { id: "Ac559iPwbEs", url: "https://youtu.be/Ac559iPwbEs", minWatchPct: 80 }, content: "Texto", questions: [1, 2, 3, 4, 5].map(Q), active: true, ...extra });
 const env = await initializeTestEnvironment({
   projectId: "demo-rh-academia",
   firestore: { rules: readFileSync(process.argv[2], "utf8"), host: "127.0.0.1", port: 8080 },
@@ -16,6 +18,12 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   await setDoc(doc(db, "employees/bia"), { uid: "bia", status: "active", email: "b@x.com" });
   await setDoc(doc(db, "employees/cai"), { uid: "cai", status: "inactive", email: "c@x.com" });
   await setDoc(doc(db, "academy_progress/bia"), { employeeId: "bia", lessons: {}, updatedAt: new Date() });
+  // Catálogo (como o RH grava): curso publicado + rascunho, aulas ativas e uma escondida.
+  await setDoc(doc(db, "academy_courses/curso-vinhos"), { title: "Vinhos", subtitle: "", emoji: "🍷", status: "published", order: 1 });
+  await setDoc(doc(db, "academy_courses/curso-rascunho"), { title: "Chopp", subtitle: "", emoji: "🍺", status: "draft", order: 2 });
+  for (const [id, xp, active] of [["aula-tipos", 50, true], ["aula-uvas", 50, true], ["aula-servico", 60, true], ["aula-escondida", 40, false]]) {
+    await setDoc(doc(db, "academy_lessons/" + id), { ...lessonDoc(), xp, active });
+  }
 });
 const admin = env.authenticatedContext("admin").firestore();
 const ana = env.authenticatedContext("ana", { email: "a@x.com", email_verified: true }).firestore();
@@ -40,7 +48,6 @@ await check("colaborador lê o próprio progresso (ainda inexistente)", assertSu
 await check("colaborador NÃO lê progresso de outra pessoa", assertFails(getDoc(doc(ana, "academy_progress/bia"))));
 await check("colaborador NÃO lista progresso", assertFails(getDocs(collection(ana, "academy_progress"))));
 await check("NÃO grava progresso de outra pessoa", assertFails(setDoc(doc(ana, "academy_progress/bia"), prog({}, { employeeId: "bia" }))));
-await check("NÃO grava aula que não existe", assertFails(setDoc(doc(ana, "academy_progress/ana"), prog({ "aula-falsa": {} }))));
 await check("NÃO grava campo extra", assertFails(setDoc(doc(ana, "academy_progress/ana"), prog({}, { totalXp: 999 }))));
 await check("NÃO grava data escolhida pelo celular", assertFails(setDoc(doc(ana, "academy_progress/ana"), prog({}, { updatedAt: new Date("2020-01-01") }))));
 await check("inativo NÃO grava progresso", assertFails(setDoc(doc(cai, "academy_progress/cai"), { employeeId: "cai", lessons: {}, updatedAt: serverTimestamp() })));
@@ -49,6 +56,32 @@ await check("colaborador grava tentativa reprovada (sem XP)", assertSucceeds(set
 await check("colaborador NÃO apaga progresso", assertFails(deleteDoc(doc(ana, "academy_progress/ana"))));
 await check("RH lê e lista progresso", assertSucceeds(getDocs(collection(admin, "academy_progress"))));
 await check("RH NÃO escreve progresso", assertFails(setDoc(doc(admin, "academy_progress/ana"), prog({}))));
+
+// Catálogo (cursos e aulas): só o RH grava; equipe lê só publicado/ativo; ninguém apaga.
+const L = (extra = {}) => ({ ...lessonDoc(extra), updatedAt: serverTimestamp(), updatedBy: "admin" });
+const C = (extra = {}) => ({ title: "Chopp perfeito", subtitle: "", emoji: "🍺", status: "draft", order: 3, updatedAt: serverTimestamp(), updatedBy: "admin", ...extra });
+await check("equipe lista cursos publicados", assertSucceeds(getDocs(query(collection(ana, "academy_courses"), where("status", "==", "published")))));
+await check("equipe NÃO lista cursos sem filtro (rascunhos)", assertFails(getDocs(collection(ana, "academy_courses"))));
+await check("equipe NÃO lê curso em rascunho", assertFails(getDoc(doc(ana, "academy_courses/curso-rascunho"))));
+await check("equipe lista aulas ativas", assertSucceeds(getDocs(query(collection(ana, "academy_lessons"), where("active", "==", true)))));
+await check("equipe NÃO lê aula escondida", assertFails(getDoc(doc(ana, "academy_lessons/aula-escondida"))));
+await check("inativo NÃO lê aulas", assertFails(getDocs(query(collection(cai, "academy_lessons"), where("active", "==", true)))));
+await check("equipe NÃO cria curso", assertFails(setDoc(doc(ana, "academy_courses/x"), C({ updatedBy: "ana" }))));
+await check("equipe NÃO muda XP da aula", assertFails(updateDoc(doc(ana, "academy_lessons/aula-tipos"), { xp: 100, updatedAt: serverTimestamp(), updatedBy: "ana" })));
+await check("RH cria curso", assertSucceeds(setDoc(doc(admin, "academy_courses/curso-chopp"), C())));
+await check("RH NÃO cria curso sem nome", assertFails(setDoc(doc(admin, "academy_courses/curso-y"), C({ title: "" }))));
+await check("RH NÃO cria curso com situação inventada", assertFails(setDoc(doc(admin, "academy_courses/curso-y"), C({ status: "x" }))));
+await check("RH NÃO grava curso com campo extra", assertFails(setDoc(doc(admin, "academy_courses/curso-y"), C({ dinheiro: 10 }))));
+await check("RH cria aula", assertSucceeds(setDoc(doc(admin, "academy_lessons/aula-chopp"), L({ courseId: "curso-chopp", xp: 30 }))));
+await check("RH NÃO cria aula com XP acima de 100", assertFails(setDoc(doc(admin, "academy_lessons/aula-z"), L({ xp: 101 }))));
+await check("RH NÃO cria aula com XP 0", assertFails(setDoc(doc(admin, "academy_lessons/aula-z"), L({ xp: 0 }))));
+await check("RH NÃO cria aula com menos de 5 perguntas", assertFails(setDoc(doc(admin, "academy_lessons/aula-z"), L({ questions: [Q(1)] }))));
+await check("RH NÃO cria aula de curso inexistente", assertFails(setDoc(doc(admin, "academy_lessons/aula-z"), L({ courseId: "nao-existe" }))));
+await check("RH NÃO cria aula com vídeo inválido", assertFails(setDoc(doc(admin, "academy_lessons/aula-z"), L({ video: { id: "<script>" } }))));
+await check("RH cria aula sem vídeo", assertSucceeds(setDoc(doc(admin, "academy_lessons/aula-sem-video"), L({ courseId: "curso-chopp", video: null }))));
+await check("RH muda a ordem (update parcial)", assertSucceeds(updateDoc(doc(admin, "academy_lessons/aula-chopp"), { order: 2, updatedAt: serverTimestamp(), updatedBy: "admin" })));
+await check("RH NÃO apaga aula", assertFails(deleteDoc(doc(admin, "academy_lessons/aula-chopp"))));
+await check("RH NÃO apaga curso", assertFails(deleteDoc(doc(admin, "academy_courses/curso-chopp"))));
 
 // Conferir antes de gravar (o app faz tx.get do evento de id fixo): precisa poder ler o próprio evento
 // ainda inexistente. Isso também destrava o XP de pontualidade e de horas (mesmo padrão).
@@ -59,7 +92,8 @@ await check("colaborador NÃO lista eventos de todo mundo", assertFails(getDocs(
 // XP da aula
 await check("XP: NÃO dá sem a aula aprovada no progresso", assertFails(award(ana, "aula-tipos", 50, { lessons: { "aula-tipos": { videoDoneAt: 1 } } })));
 await check("XP: NÃO aceita pontos diferentes da aula", assertFails(award(ana, "aula-tipos", 500)));
-await check("XP: NÃO aceita aula fora da lista", assertFails(award(ana, "aula-falsa", 50, { lessons: {} })));
+await check("XP: NÃO aceita aula que não existe", assertFails(award(ana, "aula-falsa", 50)));
+await check("XP: NÃO aceita aula escondida", assertFails(award(ana, "aula-escondida", 40)));
 await check("XP: NÃO aceita id fora do padrão", assertFails(award(ana, "aula-tipos", 50, { id: "ana_academy_lesson_training_x" })));
 await check("XP: NÃO aceita validatedBy preenchido", assertFails(award(ana, "aula-tipos", 50, { evExtra: { validatedBy: "ana" } })));
 await check("XP: NÃO cria sem somar o saldo", assertFails(setDoc(doc(ana, "gamificationEvents/ana_academy_lesson_training_aula-tipos"), ev("aula-tipos", 50))));
@@ -83,6 +117,10 @@ await check("XP: saldo NÃO pode pular para outro número", assertFails((async (
   b.set(doc(ana, "gamificationEvents/ana_academy_lesson_training_aula-uvas"), ev("aula-uvas", 50));
   b.set(doc(ana, "gamificationProfiles/ana"), { employeeId: "ana", totalXp: 9999, lastEventId: "ana_academy_lesson_training_aula-uvas", updatedAt: serverTimestamp() });
   await b.commit();
+})()));
+await check("XP: quando o RH muda o XP da aula, a regra segue o valor novo", assertSucceeds((async () => {
+  await updateDoc(doc(admin, "academy_lessons/aula-uvas"), { xp: 70, updatedAt: serverTimestamp(), updatedBy: "admin" });
+  await award(ana, "aula-uvas", 70, { prev: 110, lessons: { "aula-tipos": passed(50), "aula-servico": passed(60), "aula-uvas": passed(70) } });
 })()));
 await check("colaborador lê o próprio evento da Academia", assertSucceeds(getDoc(doc(ana, "gamificationEvents/ana_academy_lesson_training_aula-tipos"))));
 

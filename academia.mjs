@@ -1,20 +1,15 @@
-// Academia Città — regras puras (testadas em academia.test.mjs), portadas da demo academia-citta-mvp.
-// Aprovação com 80%, 5 questões sorteadas de um banco de 10, 3 tentativas e depois pausa de 24 h,
-// sem mostrar o gabarito (só dicas de revisão). Vídeo: libera a avaliação depois de 80% assistido.
-// XP: uma vez por aula (evento com id fixo), no mesmo saldo da capivara (gamificationProfiles).
+// Academia Città — regras puras (testadas em academia.test.mjs).
+// Os cursos, aulas e perguntas ficam no Firestore (academy_courses / academy_lessons) e o RH edita
+// em Checklists › Academia. O curso "Vinhos para Iniciantes" (academia-curso.mjs) é só o conteúdo
+// inicial, importado uma vez. Aprovação com 80%, 5 perguntas sorteadas, 3 tentativas e pausa de
+// 24 h, sem mostrar o gabarito. XP: uma vez por aula (evento com id fixo), valor definido pelo RH.
 // Recompensa em dinheiro: DESLIGADA (só XP e conquistas). Nada aqui mexe em pagamento.
 import { COURSE_VINHOS, LESSONS_VINHOS, QUESTIONS_VINHOS } from "./academia-curso.mjs?v=20261214-academia1";
 
 export const ACADEMY_RULES = Object.freeze({ passPct: 80, maxAttempts: 3, cooldownHours: 24, questionsPerAttempt: 5, keepAttempts: 20 });
-export const COURSE = COURSE_VINHOS;
-export const LESSONS = LESSONS_VINHOS.slice().sort((a, b) => a.order - b.order);
-export const QUESTIONS = QUESTIONS_VINHOS;
-export const QUESTIONS_BY_ID = Object.fromEntries(QUESTIONS.map((q) => [q.id, q]));
+export const LIMITS = Object.freeze({ xpMin: 1, xpMax: 100, minQuestions: 5, maxQuestions: 30, titleMax: 100, summaryMax: 300, contentMax: 20000, questionMax: 300, optionMax: 200, hintMax: 200 });
 export const MONEY_REWARDS_ENABLED = false;
 const HOUR = 3600 * 1000;
-
-export function lessonById(id) { return LESSONS.find((l) => l.id === id) || null; }
-export function lessonXpMap() { return Object.fromEntries(LESSONS.map((l) => [l.id, l.xp])); }
 
 export function shuffle(list, rng = Math.random) {
   const out = list.slice();
@@ -34,7 +29,111 @@ export function seededRng(seed = 1) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+export function newId(prefix, rng = Math.random) {
+  return prefix + "-" + Math.floor(rng() * 36 ** 8).toString(36).padStart(8, "0");
+}
 
+// --- Catálogo (cursos + aulas) ---
+/** Cursos publicados (para a equipe) ou todos (RH), em ordem, cada um com suas aulas ativas em ordem. */
+export function catalogView(catalog = {}, { admin = false } = {}) {
+  const lessons = (catalog.lessons || []).filter((l) => admin || l.active !== false);
+  return (catalog.courses || [])
+    .filter((c) => admin || c.status === "published")
+    .slice()
+    .sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.title).localeCompare(String(b.title), "pt-BR"))
+    .map((c) => ({ ...c, lessons: lessons.filter((l) => l.courseId === c.id).sort((a, b) => (a.order || 0) - (b.order || 0)) }));
+}
+export function findLesson(catalog, lessonId) { return (catalog?.lessons || []).find((l) => l.id === lessonId) || null; }
+
+/** Conteúdo inicial: o curso da demo no formato do Firestore (ids das aulas mantidos). */
+export function seedCatalog() {
+  const course = { id: COURSE_VINHOS.id, title: COURSE_VINHOS.title, subtitle: COURSE_VINHOS.subtitle, emoji: "🍷", status: "published", order: 1 };
+  const lessons = LESSONS_VINHOS.map((l) => ({
+    id: l.id, courseId: course.id, order: l.order, title: l.title, summary: l.summary, minutes: l.minutes, xp: l.xp,
+    video: l.video?.id ? { id: l.video.id, url: l.video.url, minWatchPct: l.video.minWatchPct ?? 80 } : null,
+    content: l.content, active: true,
+    questions: QUESTIONS_VINHOS.filter((q) => q.lessonId === l.id).map((q) => ({ id: q.id, text: q.text, options: q.options.map((o) => o.text), correct: "abcd".indexOf(q.correctOptionId), hint: q.hint || "" })),
+  }));
+  return { courses: [course], lessons };
+}
+
+// --- Vídeo do YouTube ---
+/** Extrai o ID de 11 caracteres de links do YouTube (watch, youtu.be, shorts, embed, live) ou do próprio ID. */
+export function youtubeId(input) {
+  const s = String(input || "").trim();
+  if (/^[\w-]{11}$/.test(s)) return s;
+  let url;
+  try { url = new URL(s.startsWith("http") ? s : `https://${s}`); } catch { return null; }
+  const host = url.hostname.replace(/^(www\.|m\.|music\.)/, "");
+  let id = null;
+  if (host === "youtu.be") id = url.pathname.split("/")[1];
+  else if (host === "youtube.com" || host === "youtube-nocookie.com") {
+    if (url.pathname === "/watch") id = url.searchParams.get("v");
+    else { const m = url.pathname.match(/^\/(?:embed|shorts|live|v)\/([\w-]{11})/); id = m && m[1]; }
+  }
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}
+export function mergeWatched(watched = [], newSeconds = [], durationSec = 0) {
+  const max = Math.max(0, Math.ceil(durationSec || 0));
+  const set = new Set(watched);
+  for (const s of newSeconds) { const n = Math.floor(s); if (n >= 0 && (!max || n < max)) set.add(n); }
+  return [...set].sort((a, b) => a - b);
+}
+export function watchedPct(watched = [], durationSec = 0) {
+  return durationSec > 0 ? Math.min(100, Math.round((watched.length / durationSec) * 100)) : 0;
+}
+
+// --- Validação do que o RH digita ---
+const str = (v, max) => String(v ?? "").trim().replace(/\r\n/g, "\n").slice(0, max);
+export function cleanCourse(input = {}) {
+  const course = {
+    title: str(input.title, LIMITS.titleMax).replace(/\s+/g, " "),
+    subtitle: str(input.subtitle, 160).replace(/\s+/g, " "),
+    emoji: str(input.emoji, 8) || "🎓",
+    status: ["published", "archived"].includes(input.status) ? input.status : "draft",
+    order: Math.max(0, Math.min(999, Math.round(Number(input.order) || 0))),
+  };
+  const errors = [];
+  if (course.title.length < 3) errors.push("Dê um nome ao curso (pelo menos 3 letras).");
+  return { course, errors };
+}
+export function cleanLesson(input = {}) {
+  const errors = [];
+  const videoRaw = str(input.videoUrl ?? input.video?.url ?? "", 300);
+  const vid = videoRaw ? youtubeId(videoRaw) : null;
+  if (videoRaw && !vid) errors.push("O link do vídeo não parece ser do YouTube.");
+  const minWatch = Math.round(Number(input.minWatchPct ?? input.video?.minWatchPct ?? 80));
+  const questions = (input.questions || []).map((q) => ({
+    id: str(q.id, 40) || newId("q"),
+    text: str(q.text, LIMITS.questionMax).replace(/\s+/g, " "),
+    options: (q.options || []).map((o) => str(o, LIMITS.optionMax).replace(/\s+/g, " ")).slice(0, 4),
+    correct: Number.isInteger(Number(q.correct)) && q.correct !== "" && q.correct != null ? Number(q.correct) : -1,
+    hint: str(q.hint, LIMITS.hintMax).replace(/\s+/g, " "),
+  })).filter((q) => q.text || q.options.some(Boolean));
+  const lesson = {
+    title: str(input.title, LIMITS.titleMax).replace(/\s+/g, " "),
+    summary: str(input.summary, LIMITS.summaryMax).replace(/\s+/g, " "),
+    minutes: Math.max(1, Math.min(120, Math.round(Number(input.minutes) || 5))),
+    xp: Math.round(Number(input.xp)),
+    video: vid ? { id: vid, url: videoRaw.startsWith("http") ? videoRaw : "https://www.youtube.com/watch?v=" + vid, minWatchPct: Math.max(10, Math.min(100, Number.isFinite(minWatch) ? minWatch : 80)) } : null,
+    content: str(input.content, LIMITS.contentMax),
+    active: input.active !== false,
+    questions,
+  };
+  if (lesson.title.length < 3) errors.push("Dê um título à aula (pelo menos 3 letras).");
+  if (!Number.isInteger(lesson.xp) || lesson.xp < LIMITS.xpMin || lesson.xp > LIMITS.xpMax) errors.push(`O XP da aula vai de ${LIMITS.xpMin} a ${LIMITS.xpMax}.`);
+  if (!lesson.content && !lesson.video) errors.push("Coloque um texto ou um vídeo na aula.");
+  if (questions.length < LIMITS.minQuestions) errors.push(`A aula precisa de pelo menos ${LIMITS.minQuestions} perguntas (sorteamos 5 por avaliação).`);
+  if (questions.length > LIMITS.maxQuestions) errors.push(`No máximo ${LIMITS.maxQuestions} perguntas por aula.`);
+  questions.forEach((q, i) => {
+    if (q.text.length < 3) errors.push(`Pergunta ${i + 1}: escreva a pergunta.`);
+    if (q.options.length !== 4 || q.options.some((o) => !o)) errors.push(`Pergunta ${i + 1}: preencha as 4 alternativas.`);
+    if (!(q.correct >= 0 && q.correct <= 3)) errors.push(`Pergunta ${i + 1}: marque a alternativa certa.`);
+  });
+  return { lesson, errors };
+}
+
+// --- Avaliação ---
 /** Situação da aula a partir das tentativas enviadas: até 3 reprovações, depois pausa de 24 h. */
 export function attemptStatus(attempts = [], now = Date.now(), rules = ACADEMY_RULES) {
   const sorted = attempts.filter((a) => a && a.submittedAt).slice().sort((a, b) => a.startedAt - b.startedAt);
@@ -46,18 +145,12 @@ export function attemptStatus(attempts = [], now = Date.now(), rules = ACADEMY_R
     if (cycleFails >= rules.maxAttempts) lockedUntil = a.submittedAt + rules.cooldownHours * HOUR;
   }
   if (lockedUntil && now >= lockedUntil) { cycleFails = 0; lockedUntil = null; }
-  return {
-    passed, passedAttempt,
-    attemptsUsed: cycleFails,
-    attemptsLeft: passed ? 0 : Math.max(0, rules.maxAttempts - cycleFails),
-    lockedUntil,
-    totalSubmitted: sorted.length,
-  };
+  return { passed, passedAttempt, attemptsUsed: cycleFails, attemptsLeft: passed ? 0 : Math.max(0, rules.maxAttempts - cycleFails), lockedUntil, totalSubmitted: sorted.length };
 }
 
-/** Sorteia as questões evitando as da última tentativa e, entre as outras, as menos usadas. */
-export function selectQuestions(lessonId, previousAttempts = [], rng = Math.random, count = ACADEMY_RULES.questionsPerAttempt) {
-  const bank = QUESTIONS.filter((q) => q.lessonId === lessonId && q.active !== false);
+/** Sorteia as perguntas evitando as da última tentativa e, entre as outras, as menos usadas. */
+export function selectQuestions(lesson, previousAttempts = [], rng = Math.random, count = ACADEMY_RULES.questionsPerAttempt) {
+  const bank = lesson?.questions || [];
   const usage = new Map();
   for (const a of previousAttempts) for (const id of a.questionIds || []) usage.set(id, (usage.get(id) || 0) + 1);
   const last = previousAttempts.slice().sort((a, b) => b.startedAt - a.startedAt)[0];
@@ -75,49 +168,44 @@ export function selectQuestions(lessonId, previousAttempts = [], rng = Math.rand
     .map((x) => x.q.id);
 }
 
-/** Nova avaliação (fica só no aparelho até enviar). Alternativas também embaralhadas. */
-export function newAttempt(lessonId, previousAttempts = [], now = Date.now(), rng = Math.random) {
-  const questionIds = selectQuestions(lessonId, previousAttempts, rng);
+/** Nova avaliação (fica só no aparelho até enviar). Alternativas também embaralhadas (índices). */
+export function newAttempt(lesson, previousAttempts = [], now = Date.now(), rng = Math.random) {
+  const questionIds = selectQuestions(lesson, previousAttempts, rng);
   const optionOrder = {};
-  for (const id of questionIds) optionOrder[id] = shuffle(QUESTIONS_BY_ID[id].options.map((o) => o.id), rng);
-  return { lessonId, startedAt: now, questionIds, optionOrder, answers: {} };
+  for (const id of questionIds) optionOrder[id] = shuffle([0, 1, 2, 3], rng);
+  return { lessonId: lesson.id, startedAt: now, questionIds, optionOrder, answers: {} };
+}
+/** A avaliação guardada no aparelho ainda serve? (o RH pode ter mudado as perguntas) */
+export function attemptStillValid(attempt, lesson) {
+  const ids = new Set((lesson?.questions || []).map((q) => q.id));
+  return !!attempt && attempt.lessonId === lesson?.id && Array.isArray(attempt.questionIds) && attempt.questionIds.length > 0 && attempt.questionIds.every((id) => ids.has(id));
 }
 
 /** Correção: nota e dicas de revisão, sem revelar a alternativa certa. */
-export function gradeAttempt(attempt, rules = ACADEMY_RULES) {
+export function gradeAttempt(lesson, attempt, rules = ACADEMY_RULES) {
+  const byId = Object.fromEntries((lesson?.questions || []).map((q) => [q.id, q]));
   let correct = 0;
   const wrong = [];
   for (const id of attempt.questionIds) {
-    const q = QUESTIONS_BY_ID[id];
-    if (q && attempt.answers?.[id] === q.correctOptionId) correct += 1; else wrong.push(id);
+    const q = byId[id];
+    const a = attempt.answers?.[id];
+    if (q && a !== undefined && a !== null && a !== "" && Number(a) === q.correct) correct += 1; else wrong.push(id);
   }
   const total = attempt.questionIds.length;
   const scorePct = total ? Math.round((correct / total) * 100) : 0;
-  const reviewHints = [...new Set(wrong.map((id) => QUESTIONS_BY_ID[id]?.hint).filter(Boolean))];
-  return { correct, total, scorePct, passed: scorePct >= rules.passPct, reviewHints };
+  const reviewHints = [...new Set(wrong.map((id) => byId[id]?.hint).filter(Boolean))];
+  return { correct, total, scorePct, passed: total > 0 && scorePct >= rules.passPct, reviewHints };
 }
-
-/** Registro da tentativa enviada (o que vai para o Firestore: sem ordem das alternativas). */
 export function submittedRecord(attempt, grade, now = Date.now()) {
   return { startedAt: attempt.startedAt, submittedAt: now, questionIds: attempt.questionIds.slice(), answers: { ...attempt.answers }, scorePct: grade.scorePct, passed: grade.passed };
 }
 
-/** Junta os segundos assistidos (pular ou repetir não conta duas vezes). */
-export function mergeWatched(watched = [], newSeconds = [], durationSec = 0) {
-  const max = Math.max(0, Math.ceil(durationSec || 0));
-  const set = new Set(watched);
-  for (const s of newSeconds) { const n = Math.floor(s); if (n >= 0 && (!max || n < max)) set.add(n); }
-  return [...set].sort((a, b) => a - b);
-}
-export function watchedPct(watched = [], durationSec = 0) {
-  return durationSec > 0 ? Math.min(100, Math.round((watched.length / durationSec) * 100)) : 0;
-}
-
-/** Situação de cada aula para a pessoa. Aulas abrem em ordem (a seguinte depois de aprovar a anterior). */
-export function lessonStates(progress = {}, now = Date.now()) {
+// --- Progresso da pessoa ---
+/** Situação de cada aula de um curso. Aulas abrem em ordem (a seguinte depois de aprovar a anterior). */
+export function lessonStates(course, progress = {}, now = Date.now()) {
   const lessons = progress?.lessons || {};
   let prevPassed = true;
-  return LESSONS.map((lesson) => {
+  return (course?.lessons || []).map((lesson) => {
     const p = lessons[lesson.id] || {};
     const st = attemptStatus(p.attempts || [], now);
     const passed = !!p.passedAt || st.passed;
@@ -129,21 +217,22 @@ export function lessonStates(progress = {}, now = Date.now()) {
     return { lesson, state, passed, best, videoDone, needsVideo, status: st, xp: passed ? (p.xp ?? lesson.xp) : 0 };
   });
 }
-
-export function courseSummary(progress = {}, now = Date.now()) {
-  const rows = lessonStates(progress, now);
+export function courseSummary(course, progress = {}, now = Date.now()) {
+  const rows = lessonStates(course, progress, now);
   const done = rows.filter((r) => r.passed).length;
-  return { done, total: rows.length, pct: rows.length ? Math.round((done / rows.length) * 100) : 0, xp: rows.reduce((s, r) => s + r.xp, 0), complete: rows.length > 0 && done === rows.length, rows };
+  return { done, total: rows.length, pct: rows.length ? Math.round((done / rows.length) * 100) : 0, xp: rows.reduce((s, r) => s + r.xp, 0), totalXp: rows.reduce((s, r) => s + (r.lesson.xp || 0), 0), complete: rows.length > 0 && done === rows.length, rows };
 }
 
-/** Conquistas (só medalha, sem dinheiro enquanto as recompensas estiverem desligadas). */
-export const BADGES = [
-  { id: "primeira-aula", emoji: "🎓", label: "Primeira aula", hint: "Seja aprovado(a) em uma aula" },
-  { id: "de-primeira", emoji: "🎯", label: "De primeira", hint: "Passe na primeira tentativa" },
-  { id: "nota-100", emoji: "💯", label: "Nota 100", hint: "Acerte todas as perguntas" },
-  { id: "curso-vinhos", emoji: "🍷", label: "Vinhos para Iniciantes", hint: "Conclua as 3 aulas" },
-];
-export function earnedBadges(progress = {}) {
+/** Conquistas (só medalha, sem dinheiro): 3 gerais + 1 por curso publicado. */
+export function badgeList(courses = []) {
+  return [
+    { id: "primeira-aula", emoji: "🎓", label: "Primeira aula", hint: "Seja aprovado(a) em uma aula" },
+    { id: "de-primeira", emoji: "🎯", label: "De primeira", hint: "Passe na primeira tentativa" },
+    { id: "nota-100", emoji: "💯", label: "Nota 100", hint: "Acerte todas as perguntas" },
+    ...courses.map((c) => ({ id: "curso:" + c.id, emoji: c.emoji || "🎓", label: c.title, hint: `Conclua as ${c.lessons?.length || 0} aulas` })),
+  ];
+}
+export function earnedBadges(courses = [], progress = {}) {
   const lessons = progress?.lessons || {};
   const all = Object.values(lessons).flatMap((p) => (p.attempts || []).filter((a) => a.submittedAt));
   const passedIds = new Set(Object.entries(lessons).filter(([, p]) => p.passedAt || (p.attempts || []).some((a) => a.passed)).map(([id]) => id));
@@ -152,28 +241,25 @@ export function earnedBadges(progress = {}) {
   if (passedIds.size) out.add("primeira-aula");
   if (firstTry) out.add("de-primeira");
   if (all.some((a) => a.scorePct === 100)) out.add("nota-100");
-  if (COURSE.lessonIds.every((id) => passedIds.has(id))) out.add("curso-vinhos");
+  for (const c of courses) if (c.lessons?.length && c.lessons.every((l) => passedIds.has(l.id))) out.add("curso:" + c.id);
   return out;
 }
 
-/** Evento de XP da aula aprovada. Id fixo = no máximo uma vez por aula. */
-export function academyXpEvent({ employeeId, lessonId, actorUid }) {
-  const lesson = lessonById(lessonId);
-  if (!employeeId || !lesson || !(lesson.xp > 0)) return null;
-  const idempotencyKey = [employeeId, "academy_lesson", "training", lessonId].join("_");
+/** Evento de XP da aula aprovada. Id fixo = no máximo uma vez por aula. Pontos = XP da aula no Firestore. */
+export function academyXpEvent({ employeeId, lesson, actorUid }) {
+  if (!employeeId || !lesson?.id || !(lesson.xp >= LIMITS.xpMin && lesson.xp <= LIMITS.xpMax)) return null;
+  const idempotencyKey = [employeeId, "academy_lesson", "training", lesson.id].join("_");
   return {
     id: idempotencyKey,
-    data: { employeeId, eventType: "academy_lesson", sourceType: "training", sourceId: lessonId, points: lesson.xp, reason: ("Academia: " + lesson.title).slice(0, 100), createdBy: actorUid || null, validatedBy: null, idempotencyKey, status: "active" },
+    data: { employeeId, eventType: "academy_lesson", sourceType: "training", sourceId: lesson.id, points: lesson.xp, reason: ("Academia: " + lesson.title).slice(0, 100), createdBy: actorUid || null, validatedBy: null, idempotencyKey, status: "active" },
   };
 }
-
-/** Novo documento de progresso depois de enviar uma avaliação (guarda só as últimas tentativas). */
-export function progressAfterSubmit(progress, employeeId, lessonId, record, rules = ACADEMY_RULES) {
+export function progressAfterSubmit(progress, employeeId, lesson, record, rules = ACADEMY_RULES) {
   const lessons = { ...(progress?.lessons || {}) };
-  const cur = { ...(lessons[lessonId] || {}) };
+  const cur = { ...(lessons[lesson.id] || {}) };
   cur.attempts = [...(cur.attempts || []), record].slice(-rules.keepAttempts);
-  if (record.passed && !cur.passedAt) { cur.passedAt = record.submittedAt; cur.xp = lessonById(lessonId)?.xp || 0; }
-  lessons[lessonId] = cur;
+  if (record.passed && !cur.passedAt) { cur.passedAt = record.submittedAt; cur.xp = lesson.xp || 0; }
+  lessons[lesson.id] = cur;
   return { employeeId, lessons };
 }
 export function progressAfterVideo(progress, employeeId, lessonId, mode, now = Date.now()) {
@@ -184,16 +270,18 @@ export function progressAfterVideo(progress, employeeId, lessonId, mode, now = D
   return { employeeId, lessons };
 }
 
-/** Linhas do painel do RH: uma por pessoa ativa, com aulas aprovadas, melhor nota e tentativas. */
-export function adminRows(employees = [], progressDocs = [], now = Date.now()) {
+/** Linhas do painel do RH para um curso: uma por pessoa ativa. */
+export function adminRows(course, employees = [], progressDocs = [], now = Date.now()) {
   const byId = new Map(progressDocs.map((p) => [p.employeeId || p.id, p]));
+  const ids = new Set((course?.lessons || []).map((l) => l.id));
   return employees
     .filter((e) => e.status === "active")
     .map((e) => {
       const p = byId.get(e.id) || {};
-      const s = courseSummary(p, now);
-      const tries = Object.values(p.lessons || {}).reduce((n, l) => n + (l.attempts || []).length, 0);
-      return { id: e.id, name: String(e.fullName || "Colaborador"), summary: s, tries, started: tries > 0 || Object.values(p.lessons || {}).some((l) => l.videoDoneAt) };
+      const s = courseSummary(course, p, now);
+      const mine = Object.entries(p.lessons || {}).filter(([id]) => ids.has(id)).map(([, l]) => l);
+      const tries = mine.reduce((n, l) => n + (l.attempts || []).length, 0);
+      return { id: e.id, name: String(e.fullName || "Colaborador"), summary: s, tries, started: tries > 0 || mine.some((l) => l.videoDoneAt) };
     })
     .sort((a, b) => b.summary.done - a.summary.done || Number(b.started) - Number(a.started) || a.name.localeCompare(b.name, "pt-BR"));
 }
