@@ -141,6 +141,10 @@ await check("recompensa: equipe NÃO liga", assertFails(setDoc(doc(ana, "app_set
 await check("crédito: a pessoa vê o próprio R$ da Academia (Ganhos)", assertSucceeds(getDocs(query(collection(ana, "pay_adjustments"), where("employeeId", "==", "ana")))));
 await check("crédito: a equipe NÃO lança R$ da Academia", assertFails(setDoc(doc(ana, "pay_adjustments/academia_ana_aula-uvas"), { date: "2026-12-14", employeeId: "ana", kind: "academy", amount: 1, createdAt: serverTimestamp(), createdBy: "ana" })));
 await check("crédito: RH também não lança 'academy' pela tela (só a função)", assertFails(setDoc(doc(admin, "pay_adjustments/x"), { date: "2026-12-14", employeeId: "ana", kind: "academy", amount: 1, createdAt: serverTimestamp(), createdBy: "admin" })));
+const bv = (extra = {}) => ({ title: "Oi", opening: "", sections: [{ title: "A", text: "b" }], steps: ["Ponto"], action: "Marcar ponto", updatedAt: serverTimestamp(), ...extra });
+await check("boas-vindas (texto): RH grava", assertSucceeds(setDoc(doc(admin, "app_settings/boasvindas"), bv({ updatedBy: "admin" }))));
+await check("boas-vindas (texto): equipe lê", assertSucceeds(getDoc(doc(ana, "app_settings/boasvindas"))));
+await check("boas-vindas (texto): equipe NÃO grava", assertFails(setDoc(doc(ana, "app_settings/boasvindas"), bv({ updatedBy: "ana" }))));
 await check("colaborador lê o próprio evento da Academia", assertSucceeds(getDoc(doc(ana, "gamificationEvents/ana_academy_lesson_training_aula-tipos"))));
 
 // Boas-vindas antes da Academia (welcomeDoneAt em ms, no próprio progresso)

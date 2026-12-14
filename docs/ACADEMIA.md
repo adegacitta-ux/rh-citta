@@ -25,3 +25,8 @@
 - Recompensa: `app_settings/academia` {moneyOn, perLesson ≤ R$10}, ligada/desligada no card "Recompensa" do RH. Aula aprovada com a recompensa ligada gera `pay_adjustments/academia_{pessoa}_{aula}` (kind `academy`), uma vez por aula, na noite de trabalho (antes das 6h = noite anterior); se o dia já foi pago, vai para o dia seguinte. Aparece nos Ganhos e soma no Pagar.
 - Sem retroativo: aulas aprovadas antes (só em `academy_progress`) não geram R$.
 - Publicação: regras do Firestore + `bash scripts/publicar-funcoes.sh` no Cloud Shell.
+
+## Boas-vindas editáveis (dez/2026)
+- RH edita em Academia › Boas-vindas › "Editar boas-vindas" (título, abertura, partes, primeiros passos, texto do botão). Prévia "Ver como a equipe vê".
+- Fica em `app_settings/boasvindas` (todos leem; só o RH grava). Sem documento, vale o texto padrão de `boas-vindas.mjs`. "Voltar ao texto padrão" regrava o padrão.
+- Mudar o texto não pede para ninguém concluir de novo.
