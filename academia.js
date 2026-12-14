@@ -16,6 +16,7 @@ import {
   welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, adminRows, cleanCourse, cleanLesson, newId, selectQuestions
 } from "./academia.mjs?v=20261214-dinheiro1";
 import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } from "./boas-vindas.mjs?v=20261214-bvedit1";
+import { playPlim } from "./som.mjs?v=20261214-som1";
 
 const COURSES = "academy_courses";
 const LESSONS = "academy_lessons";
@@ -398,6 +399,7 @@ async function submitQuiz() {
   st.result = { lessonId: a.lessonId, grade, xpGiven: res.xpGiven || 0, money: res.money || 0, newBadges: [...after].filter((id) => !before.has(id)) };
   st.attempt = null; st.view = "result";
   st.saving = false; render();
+  if (grade.passed) playPlim("conquista");
 }
 
 function onClick(event) {

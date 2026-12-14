@@ -1,4 +1,5 @@
 import { auth, db, iosAppRedirectLogin } from "./firebase.js";
+import { playPlim, soundOn, setSoundOn, unlockSound } from "./som.mjs?v=20261214-som1";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
 import { renderReservationsPage } from "./reservations.js?v=20261214-lotacao1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
@@ -12,8 +13,8 @@ import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPaul
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
-import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261214-boasvindas2";
-import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261214-bvedit1";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261214-som1";
+import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261214-som1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices, buildHourlyServiceShares, serviceNightMethod, formatShareHours } from "./taxa.mjs?v=20261213-horas1";
@@ -451,6 +452,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
 
       <div class="emp-more-sheet" id="employeeMoreSheet" hidden role="menu" aria-label="Mais opções">
         ${employeeTabsOpen.filter(t=>t.more).map(t=>`<button type="button" role="menuitem" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span></button>`).join("")}
+        <button type="button" role="menuitemcheckbox" class="emp-sound-toggle" data-sound-toggle aria-checked="${soundOn()?"true":"false"}">${employeeTabIcon('<path d="M4 9v6h4l5 4V5L8 9z"/><path class="snd-on" d="M16.5 8.5a5 5 0 0 1 0 7"/><path class="snd-off" d="M17 9l5 6M22 9l-5 6"/>')}<span>${soundOn()?"Som ligado":"Som desligado"}</span></button>
       </div>
       <nav class="emp-tabbar" role="tablist" aria-label="Menu">
         ${employeeTabsOpen.filter(t=>!t.more).map(t=>`<button type="button" role="tab" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span>${t.id==="agenda"?'<i class="emp-badge" id="employeeAgendaBadge" hidden></i>':t.id==="checklist"?'<i class="emp-badge" id="employeeChecklistBadge" hidden></i>':""}</button>`).join("")}
@@ -461,7 +463,10 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   // Telas bloqueadas nem ficam na página (nada é carregado para elas).
   EMPLOYEE_TABS.filter(t=>!employeeTabsOpen.includes(t)).forEach(t=>document.querySelector(`[data-emp-view="${t.id}"]`)?.remove());
   document.querySelector(".emp-tabbar").addEventListener("click",event=>{if(event.target.closest("[data-emp-more]")){toggleEmployeeMore();return;}const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
-  document.getElementById("employeeMoreSheet").addEventListener("click",event=>{const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
+  document.getElementById("employeeMoreSheet").addEventListener("click",event=>{
+    const snd=event.target.closest("[data-sound-toggle]");
+    if(snd){const on=!soundOn();setSoundOn(on);snd.setAttribute("aria-checked",on?"true":"false");snd.querySelector("span").textContent=on?"Som ligado":"Som desligado";if(on){unlockSound();playPlim("ponto");}return;}
+    const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
   document.getElementById("employeeChecklist")?.addEventListener("click",event=>{if(event.target.closest("[data-go-dev]"))showEmployeeTab("desenvolvimento");});
   bindEmployeeWelcome(employeeId);
   document.querySelector(".emp-app").addEventListener("click",event=>{if(!event.target.closest("#employeeMoreSheet,[data-emp-more]"))closeEmployeeMore();});
@@ -1052,9 +1057,11 @@ async function registerClockAction(employeeId,openEntryId){
     // O check verde já confirma a saída; só vibra para dar retorno no celular.
     showFeedback("");
     try{if(navigator.vibrate)navigator.vibrate(120);}catch(e){}
+    playPlim("ponto");
     release();return;
    }
    showFeedback(openEntryId?("✓ Saída registrada"+(savedAt&&savedAt!=="—"?" às "+savedAt:"")+". Bom descanso!"):("✓ Entrada registrada"+(savedAt&&savedAt!=="—"?" às "+savedAt:"")+". Bom trabalho!"),true);
+   playPlim("ponto");
    if(!openEntryId&&saved)announcePunctuality(employeeId,saved,savedAt);
    release();return;
   }
