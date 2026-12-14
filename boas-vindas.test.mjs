@@ -42,3 +42,22 @@ test("boas-vindas: aba liberada para todos e não mexe no ponto nem no Firestore
   const mod = readFileSync(new URL("./boas-vindas.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(mod, /^import /m, "módulo sem imports (não fala com Firebase)");
 });
+
+test("boas-vindas: texto editado pelo RH, com limites e texto padrão de reserva", async () => {
+  const { cleanWelcome, welcomeForSave, WELCOME_LIMITS } = await import("./boas-vindas.mjs");
+  assert.deepEqual(cleanWelcome(null), { ...WELCOME });
+  const w = cleanWelcome({ title: "  ", opening: "Oi", sections: [{ title: "A", text: "x\n\ny" }, { title: "", text: "" }], steps: ["", "Ponto"], action: "" });
+  assert.equal(w.title, WELCOME.title, "título vazio volta ao padrão");
+  assert.equal(w.sections.length, 1, "parte vazia some");
+  assert.deepEqual(w.steps, ["Ponto"]);
+  assert.equal(w.action, WELCOME.action);
+  const big = cleanWelcome({ title: "x".repeat(500), sections: Array.from({ length: 20 }, () => ({ title: "t", text: "y" })), steps: Array.from({ length: 30 }, () => "s") });
+  assert.equal(big.title.length, WELCOME_LIMITS.title);
+  assert.equal(big.sections.length, WELCOME_LIMITS.sections);
+  assert.equal(big.steps.length, WELCOME_LIMITS.steps);
+  assert.deepEqual(Object.keys(welcomeForSave(w)).sort(), ["action", "opening", "sections", "steps", "title"]);
+  const html = welcomeHtml(cleanWelcome({ title: "<b>", sections: [{ title: "A", text: "x\n\ny" }], steps: [] }));
+  assert.match(html, /&lt;b&gt;/, "escapa HTML");
+  assert.match(html, /<p>x<\/p><p>y<\/p>/, "linha em branco separa parágrafos");
+  assert.doesNotMatch(html, /Primeiros passos/, "sem passos, sem título de passos");
+});

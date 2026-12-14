@@ -40,7 +40,13 @@ export async function corrigirAvaliacao(db, FieldValue, { uid, data, now = Date.
     if (!(Number(progress.welcomeDoneAt) > 0)) throw new AcademyError("failed-precondition", "Conclua as Boas-vindas primeiro.");
     const legacy = progress.lessons || {};
     const done = results.lessons || {};
-    const isPassed = (id) => !!done[id]?.passedAt || !!legacy[id]?.passedAt;
+    // Aprovação antiga (do tempo em que o app corrigia) só vale se tem o evento de XP daquela época:
+    // a pessoa ainda grava o próprio academy_progress, então passedAt sozinho não é confiável.
+    // Esses eventos só a função cria hoje (regras).
+    const legacyIds = Object.keys(legacy).filter((id) => legacy[id]?.passedAt && !done[id]?.passedAt && /^[A-Za-z0-9_-]{1,80}$/.test(id)).slice(0, 50);
+    const legacyEvents = await Promise.all(legacyIds.map((id) => tx.get(db.doc(`gamificationEvents/${emp}_academy_lesson_training_${id}`))));
+    const legacyOk = new Set(legacyIds.filter((id, i) => legacyEvents[i].exists));
+    const isPassed = (id) => !!done[id]?.passedAt || legacyOk.has(id);
     if (lesson.video?.id && !legacy[lessonId]?.videoDoneAt) throw new AcademyError("failed-precondition", "Assista ao vídeo primeiro.");
 
     const courseLessons = (await tx.get(db.collection("academy_lessons").where("courseId", "==", lessonData.courseId))).docs
@@ -49,7 +55,13 @@ export async function corrigirAvaliacao(db, FieldValue, { uid, data, now = Date.
 
     const cur = done[lessonId] || {};
     const attempts = cur.attempts || [];
-    if (isPassed(lessonId)) return { alreadyPassed: true, passed: true };
+    if (isPassed(lessonId)) {
+      // Repetição (resposta perdida, outro aparelho): devolve o que já foi gravado, sem dar nada de novo.
+      const last = [...attempts].reverse().find((x) => x.passed) || null;
+      return { alreadyPassed: true, passed: true, total: last?.questionIds?.length ?? null,
+        correct: last ? Math.round((last.scorePct * (last.questionIds?.length || 0)) / 100) : null, scorePct: last?.scorePct ?? null,
+        reviewHints: [], xpGiven: 0, money: 0, moneyDate: null, savedXp: cur.xp || 0, savedMoney: cur.money || 0, attemptsLeft: 0, lockedUntil: null, record: last };
+    }
     const status = attemptStatus(attempts, now);
     if (status.lockedUntil) throw new AcademyError("resource-exhausted", "Tentativas esgotadas.", { lockedUntil: status.lockedUntil });
 

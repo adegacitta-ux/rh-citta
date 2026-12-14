@@ -1058,6 +1058,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Boas-vindas: texto editado pelo RH (Academia › Boas-vindas). Todos leem; só o RH grava.
+    match /app_settings/boasvindas {
+      allow get: if signedIn();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['title','opening','sections','steps','action','updatedAt','updatedBy'])
+        && request.resource.data.title is string && request.resource.data.title.size() <= 80
+        && request.resource.data.opening is string && request.resource.data.opening.size() <= 600
+        && request.resource.data.sections is list && request.resource.data.sections.size() <= 8
+        && request.resource.data.steps is list && request.resource.data.steps.size() <= 10
+        && request.resource.data.action is string && request.resource.data.action.size() <= 40
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
     // Avisos de XP no celular: cada pessoa guarda só os tokens dos próprios aparelhos (até 5).
     // Quem lê é a Cloud Function (Admin SDK). O RH não lê nem escreve (fica fora do catch-all).
     match /push_tokens/{employeeId} {

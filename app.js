@@ -13,8 +13,8 @@ import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentV
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261213-semhora1";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261214-boasvindas2";
-import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone } from "./academia.js?v=20261214-dinheiro1";
-import { welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-boasvindas2";
+import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261214-bvedit1";
+import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices, buildHourlyServiceShares, serviceNightMethod, formatShareHours } from "./taxa.mjs?v=20261213-horas1";
 
@@ -311,9 +311,9 @@ function bindEmployeeFeedback(user){
 // Nada aqui bloqueia o ponto.
 function bindEmployeeWelcome(employeeId){
  const view=document.querySelector('[data-emp-view="boasvindas"]');
- const doneBox=document.getElementById("employeeWelcomeDone");
  const banner=document.getElementById("employeeWelcomeBanner");
- const paint=state=>{if(doneBox)doneBox.innerHTML=welcomeDoneHtml(state);};
+ let doneState="loading";
+ const paint=state=>{doneState=state;const box=document.getElementById("employeeWelcomeDone");if(box&&state!=="loading")box.innerHTML=welcomeDoneHtml(state);};
  const paintBanner=done=>{if(!banner)return;let dismissed=false;try{dismissed=!!localStorage.getItem(WELCOME_DISMISS_KEY);}catch(e){}banner.innerHTML=showWelcomeBanner({done,dismissed})?welcomeBannerHtml():"";};
  view?.addEventListener("click",async e=>{
   if(e.target.closest("[data-welcome-ponto]")){showEmployeeTab("ponto");return;}
@@ -327,6 +327,8 @@ function bindEmployeeWelcome(employeeId){
   if(e.target.closest("[data-welcome-close]")){try{localStorage.setItem(WELCOME_DISMISS_KEY,String(Date.now()));}catch(err){}banner.innerHTML="";return;}
   if(e.target.closest("[data-welcome-open]"))showEmployeeTab("boasvindas");
  });
+ // Texto editado pelo RH (Academia › Boas-vindas); sem ele fica o texto padrão já na tela.
+ loadWelcomeText().then(w=>{if(view&&w!==WELCOME){view.innerHTML=welcomeHtml(w);paint(doneState);}});
  loadWelcomeDone(employeeId).then(done=>{paint(done?"done":"todo");paintBanner(done);}).catch(err=>{console.warn("RH Città - boas-vindas:",err?.code||err);paint("todo");});
 }
 function renderEmployeeHome(user,profile,employeeId=user.uid){

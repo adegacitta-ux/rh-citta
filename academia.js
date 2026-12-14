@@ -15,6 +15,7 @@ import {
   earnedBadges, newAttempt, attemptStillValid, progressAfterVideo, mergeProgress, moneyEarned, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX,
   welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, adminRows, cleanCourse, cleanLesson, newId, selectQuestions
 } from "./academia.mjs?v=20261214-dinheiro1";
+import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } from "./boas-vindas.mjs?v=20261214-bvedit1";
 
 const COURSES = "academy_courses";
 const LESSONS = "academy_lessons";
@@ -22,6 +23,7 @@ const PROGRESS = "academy_progress";
 const RESULTS = "academy_results";
 const KEYS = "academy_keys";
 const SETTINGS = ["app_settings", "academia"];
+const WELCOME_DOC = ["app_settings", "boasvindas"];
 const FN_REGION = "southamerica-east1";
 let corrigir = null;
 function corrigirFn() { corrigir ||= httpsCallable(getFunctions(firebaseApp, FN_REGION), "academiaCorrigir", { timeout: 20000 }); return corrigir; }
@@ -59,6 +61,11 @@ export async function loadWelcomeDone(employeeId) {
   const done = welcomeDone(snap.exists() ? snap.data() : null);
   if (done && st.employeeId === employeeId && st.progress) { st.progress = { ...st.progress, welcomeDoneAt: snap.data().welcomeDoneAt }; st.rawProgress = { ...st.rawProgress, welcomeDoneAt: snap.data().welcomeDoneAt }; }
   return done;
+}
+// Texto das Boas-vindas: o que o RH editou, ou o texto aprovado (sem documento ou sem internet).
+export async function loadWelcomeText() {
+  try { const snap = await getDoc(doc(db, ...WELCOME_DOC)); return snap.exists() ? cleanWelcome(snap.data()) : WELCOME; }
+  catch (e) { console.warn("RH Città - texto das boas-vindas:", e?.code || e); return WELCOME; }
 }
 export async function markWelcomeDone(employeeId) {
   let saved = null;
@@ -452,6 +459,8 @@ export async function renderAcademyAdmin(body, employees = [], isCurrent = () =>
 async function loadAdminCatalog() {
   const [c, l, p, k, r, s] = await Promise.all([getDocs(collection(db, COURSES)), getDocs(collection(db, LESSONS)), getDocs(collection(db, PROGRESS)),
     getDocs(collection(db, KEYS)), getDocs(collection(db, RESULTS)).catch(() => null), getDoc(doc(db, ...SETTINGS)).catch(() => null)]);
+  const w = await getDoc(doc(db, ...WELCOME_DOC)).catch(() => null);
+  ad.welcome = w?.exists() ? cleanWelcome(w.data()) : null;
   const keys = new Map(docs(k).map((x) => [x.id, x]));
   ad.rawLessons = docs(l);
   // O RH edita com o gabarito junto (vem de academy_keys; aulas antigas ainda podem ter "correct" na própria pergunta).
@@ -492,7 +501,7 @@ async function importStarterCourse() {
 
 function adminRender() {
   if (!ad.body || !ad.isCurrent()) return;
-  const html = ad.view === "course" ? adminCourseView() : ad.view === "lesson" ? adminLessonForm() : ad.view === "preview" ? adminPreview() : adminListView();
+  const html = ad.view === "welcome" ? adminWelcomeForm() : ad.view === "welcome-preview" ? adminWelcomePreview() : ad.view === "course" ? adminCourseView() : ad.view === "lesson" ? adminLessonForm() : ad.view === "preview" ? adminPreview() : adminListView();
   ad.body.innerHTML = `<div id="acAdmin" class="ac-admin">${html}</div>`;
   const root = ad.body.querySelector("#acAdmin");
   root.addEventListener("click", onAdminClick);
@@ -522,6 +531,11 @@ function adminListView() {
         ${statusChip(c.status)}
       </button>`).join("")}</div>
       <button type="button" class="btn btn-dark" data-aa-new-course>+ Novo curso</button>
+    </div>
+    <div class="panel ck-admin-panel">
+      <h3>👋 Boas-vindas</h3>
+      <p class="muted">Texto que a pessoa lê antes de liberar os cursos. ${ad.welcome ? "Editado pelo RH." : "Usando o texto padrão."}</p>
+      <button type="button" class="btn btn-light" data-aa-welcome>Editar boas-vindas</button>
     </div>
     <div class="panel ck-admin-panel">
       <h3>Quem já fez</h3>
@@ -692,6 +706,58 @@ async function moveLesson(lessonId, dir) {
   reordered.forEach((l, k) => { if (l.order !== k + 1) batch.update(doc(db, LESSONS, l.id), { order: k + 1, updatedAt: serverTimestamp(), updatedBy: uid() }); });
   try { await batch.commit(); await loadAdminCatalog(); adminRender(); } catch (e) { console.error(e); toastAdmin("Não foi possível mudar a ordem agora."); }
 }
+// ---------- Boas-vindas (texto editável) ----------
+function adminWelcomeForm() {
+  const w = ad.welcomeDraft || (ad.welcomeDraft = JSON.parse(JSON.stringify(ad.welcome || WELCOME)));
+  const L = WELCOME_LIMITS;
+  return `
+    <button type="button" class="ac-back" data-aa-list>‹ Cursos</button>
+    <form class="panel ck-admin-panel ck-form ac-admin-form" id="aaWelcomeForm">
+      <h2>Boas-vindas</h2>
+      <p class="muted">A pessoa lê isto e toca em "Concluir boas-vindas" para liberar a Academia. Quem já concluiu não precisa concluir de novo.</p>
+      <label>Título<input name="w_title" maxlength="${L.title}" required value="${esc(w.title)}"></label>
+      <label>Abertura<textarea name="w_opening" rows="3" maxlength="${L.opening}">${esc(w.opening)}</textarea></label>
+      <h3>Partes do texto</h3>
+      ${w.sections.map((x, i) => `<fieldset class="ac-admin-q ac-welcome-sec"><legend>Parte ${i + 1}<button type="button" class="text-button" data-aa-w-del="${i}">Remover</button></legend>
+        <input name="w_sec_title" maxlength="${L.sectionTitle}" placeholder="Título da parte (ex.: Nosso jeito)" value="${esc(x.title)}">
+        <textarea name="w_sec_text" rows="4" maxlength="${L.sectionText}" placeholder="Texto (linha em branco separa parágrafos)">${esc(x.text)}</textarea>
+      </fieldset>`).join("")}
+      ${w.sections.length < L.sections ? `<button type="button" class="btn btn-light" data-aa-w-add>+ Parte</button>` : ""}
+      <label>Primeiros passos (um por linha)<textarea name="w_steps" rows="5">${esc(w.steps.join("\n"))}</textarea></label>
+      <label>Botão (abre o Ponto)<input name="w_action" maxlength="${L.action}" value="${esc(w.action)}"></label>
+      <div class="ac-form-actions">
+        <button type="submit" class="btn btn-dark" ${ad.welcomeBusy ? "disabled" : ""}>${ad.welcomeBusy ? "Salvando…" : "Salvar"}</button>
+        <button type="button" class="btn btn-light" data-aa-w-preview>Ver como a equipe vê</button>
+        ${ad.welcome ? `<button type="button" class="btn btn-light" data-aa-w-reset>Voltar ao texto padrão</button>` : ""}
+      </div>
+      <p class="form-error" id="aaWelcomeError" role="alert"></p>
+    </form>`;
+}
+function adminWelcomePreview() {
+  return `<button type="button" class="ac-back" data-aa-welcome-back>‹ Voltar a editar</button>
+    <div class="ac-preview-frame">${welcomeHtml(cleanWelcome(ad.welcomeDraft)).replace(/<div class="emp-card emp-welcome-done"[\s\S]*$/, "")}</div>`;
+}
+function readWelcomeForm() {
+  const f = document.getElementById("aaWelcomeForm"); if (!f) return;
+  const titles = [...f.querySelectorAll('[name="w_sec_title"]')].map((x) => x.value);
+  const texts = [...f.querySelectorAll('[name="w_sec_text"]')].map((x) => x.value);
+  ad.welcomeDraft = {
+    title: f.elements.w_title.value, opening: f.elements.w_opening.value,
+    sections: titles.map((t, i) => ({ title: t, text: texts[i] || "" })),
+    steps: f.elements.w_steps.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, WELCOME_LIMITS.steps),
+    action: f.elements.w_action.value,
+  };
+}
+async function saveWelcome(reset = false) {
+  if (!reset) readWelcomeForm();
+  const data = welcomeForSave(reset ? WELCOME : ad.welcomeDraft);
+  ad.welcomeBusy = true; adminRender();
+  try {
+    await setDoc(doc(db, ...WELCOME_DOC), { ...data, updatedAt: serverTimestamp(), updatedBy: uid() });
+    ad.welcome = data; ad.welcomeDraft = null; ad.view = "list"; toastAdmin(reset ? "Voltou ao texto padrão." : "Boas-vindas salvas.");
+  } catch (e) { console.error(e); toastAdmin("Não foi possível salvar agora."); }
+  finally { ad.welcomeBusy = false; adminRender(); }
+}
 function toastAdmin(text) {
   const el = document.createElement("div");
   el.className = "ac-admin-toast"; el.textContent = text; el.setAttribute("role", "status");
@@ -701,6 +767,12 @@ function toastAdmin(text) {
 function onAdminClick(event) {
   const t = event.target;
   if (t.closest("[data-aa-money-off]")) return saveMoney(false, null);
+  if (t.closest("[data-aa-welcome]")) { ad.welcomeDraft = null; ad.view = "welcome"; return adminRender(); }
+  if (t.closest("[data-aa-welcome-back]")) { ad.view = "welcome"; return adminRender(); }
+  if (t.closest("[data-aa-w-preview]")) { readWelcomeForm(); ad.view = "welcome-preview"; return adminRender(); }
+  if (t.closest("[data-aa-w-add]")) { readWelcomeForm(); ad.welcomeDraft.sections.push({ title: "", text: "" }); return adminRender(); }
+  const wdel = t.closest("[data-aa-w-del]"); if (wdel) { readWelcomeForm(); ad.welcomeDraft.sections.splice(Number(wdel.dataset.aaWDel), 1); return adminRender(); }
+  if (t.closest("[data-aa-w-reset]")) return saveWelcome(true);
   if (t.closest("[data-aa-list]")) { ad.view = "list"; ad.courseId = null; return adminRender(); }
   const course = t.closest("[data-aa-course]"); if (course) { ad.courseId = course.dataset.aaCourse; ad.view = "course"; return adminRender(); }
   if (t.closest("[data-aa-new-course]")) { ad.courseId = null; ad.view = "course"; return adminRender(); }
@@ -729,6 +801,7 @@ async function saveMoney(on, form) {
 }
 function onAdminSubmit(event) {
   event.preventDefault(); event.stopPropagation();
+  if (event.target.id === "aaWelcomeForm") return saveWelcome(false);
   if (event.target.id === "aaMoneyForm") return saveMoney(true, event.target);
   if (event.target.id === "aaCourseForm") return saveCourse(event.target);
   if (event.target.id === "aaLessonForm") return saveLesson();
