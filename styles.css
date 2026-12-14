@@ -1184,13 +1184,74 @@ button.gm-stage{cursor:pointer}
 .ck-medal small{color:#8a909b;font-size:11.5px}
 .ck-medal.is-locked{background:#f7f7f8;border-color:#eceef2}
 .ck-medal.is-locked span{filter:grayscale(1);opacity:.4}
-.academy-soon{text-align:center;padding:22px 18px}
-.academy-icon{font-size:46px}
-.academy-soon b{display:block;margin:6px 0;font:700 20px "Playfair Display",Georgia,serif;color:#713c36}
-.academy-soon p{margin:0 0 12px;color:#5b6270;font-size:14px;line-height:1.45}
-.academy-soon ul{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px}
-.academy-soon li{padding:10px;border-radius:12px;background:#f7f6f2;color:#8a909b;font-size:13px}
-.academy-soon small{color:#8a909b}
+/* Academia Città (aulas, vídeo, avaliação) */
+.ac-course{text-align:center;padding:20px 18px}
+.ac-cover{width:64px;height:64px;margin:0 auto 6px;border-radius:18px;display:grid;place-items:center;font-size:34px;background:linear-gradient(135deg,#713c36,#a0574e);box-shadow:0 10px 24px -12px #713c36}
+.ac-eyebrow{display:block;color:#b08a3e;font:700 11px "DM Sans",Arial,sans-serif;letter-spacing:.12em}
+.ac-course h3,.ac-lesson-card h3,.ac-result h3{margin:2px 0 4px;font:700 21px "Playfair Display",Georgia,serif;color:#262b35}
+.ac-course p{margin:0 0 12px;color:#5b6270;font-size:14px;line-height:1.4}
+.ac-progress{height:8px;border-radius:8px;background:#efe9dc;overflow:hidden}
+.ac-progress i{display:block;height:100%;border-radius:8px;background:linear-gradient(90deg,#d4a94f,#713c36);transition:width .3s}
+.ac-progress-text{display:block;margin-top:6px;color:#8a909b;font-size:12.5px}
+.ac-lessons{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:8px}
+.ac-lesson{width:100%;display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid #f0ede6;border-radius:16px;background:#fff;text-align:left;cursor:pointer;color:#262b35;font-family:"DM Sans",Arial,sans-serif}
+.ac-lesson:disabled{cursor:default;opacity:.6}
+.ac-num{flex:0 0 34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#f7f1e6;color:#713c36;font-weight:700}
+.ac-lesson.is-passed .ac-num{background:#e7f4ea;color:#2f7a45}
+.ac-lesson.is-paused .ac-num{background:#fff4e0;color:#8a4b12}
+.ac-lesson-main{flex:1;min-width:0}
+.ac-lesson-main b{display:block;font-size:15px}
+.ac-lesson-main small{color:#8a909b;font-size:12.5px}
+.ac-go{color:#c9c3b6;font-size:22px}
+.ac-badges h3{margin:0 0 10px;font:700 16px "Playfair Display",Georgia,serif;color:#262b35}
+.ac-back{border:0;background:none;color:#713c36;font:700 14px "DM Sans",Arial,sans-serif;padding:4px 0 10px;cursor:pointer}
+.ac-video{position:relative;margin:12px -4px 6px;border-radius:14px;overflow:hidden;background:#1d1a19;aspect-ratio:16/9}
+.ac-player,.ac-player iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.ac-player>p{color:#c9c3b6;text-align:center;margin-top:24%}
+.ac-video-fallback{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;color:#fff;text-align:center}
+.ac-video-fallback p{margin:0;font-size:14px}
+.ac-video-fallback .text-button{color:#f2d58a}
+.ac-watch{margin:2px 0 12px;color:#2f7a45;font-size:13px;font-weight:600}
+.ac-watch small{display:block;margin-top:4px;color:#8a909b;font-weight:400}
+.ac-content{color:#363b45;font-size:15px;line-height:1.55}
+.ac-content h4{margin:18px 0 6px;font:700 17px "Playfair Display",Georgia,serif;color:#713c36}
+.ac-content ul,.ac-content ol{padding-left:20px;margin:6px 0 10px}
+.ac-content li{margin:4px 0}
+.ac-tip,.ac-example{margin:12px 0;padding:10px 12px;border-radius:12px}
+.ac-tip{background:#fff8e8;border-left:4px solid #d4a94f}
+.ac-example{background:#f3ecf0;border-left:4px solid #713c36}
+.ac-tip b,.ac-example b{display:block;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#713c36}
+.ac-tip p,.ac-example p{margin:4px 0 0}
+.ac-actions{margin:14px 0 20px;text-align:center}
+.ac-actions .emp-hint{display:block;margin-top:6px}
+.ac-ok{color:#2f7a45;font-weight:600}
+.ac-warn{color:#8a4b12;background:#fff4e0;border-radius:12px;padding:10px 12px}
+.ac-quiz{display:grid;gap:10px;margin-bottom:20px}
+.ac-q{border:1px solid #f0ede6;margin:0}
+.ac-q legend{display:flex;gap:8px;padding:0;margin-bottom:8px;font:700 15px/1.35 "DM Sans",Arial,sans-serif;color:#262b35}
+.ac-q legend span{flex:0 0 24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#713c36;color:#fff;font-size:12px}
+.ac-opt{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;margin-top:6px;border:1px solid #eceef2;border-radius:12px;cursor:pointer;font-size:14.5px;line-height:1.35}
+.ac-opt input{margin-top:2px;accent-color:#713c36}
+.ac-opt:has(input:checked){border-color:#713c36;background:#f7f1e6}
+.ac-result{text-align:center;padding:24px 18px}
+.ac-result-icon{font-size:46px}
+.ac-result p{margin:6px 0;color:#363b45}
+.ac-xp{display:inline-block;margin:8px 0!important;padding:6px 14px;border-radius:20px;background:linear-gradient(135deg,#fff8e8,#f2d58a);color:#713c36!important;font-weight:700}
+.ac-new-badge{font-size:14px}
+.ac-result .btn{margin-top:12px}
+.ac-hints{text-align:left;margin:10px 0;padding:10px 12px;border-radius:12px;background:#fff8e8}
+.ac-hints ul{margin:6px 0 0;padding-left:18px}
+.ac-admin-lessons{margin:8px 0 0;padding-left:20px}
+.ac-admin-lessons small{color:#8a909b}
+.ac-admin-table{display:grid;gap:6px;margin-bottom:8px}
+.ac-admin-row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:8px 10px;border:1px solid #f0ede6;border-radius:12px}
+.ac-admin-row small{grid-column:1/-1;color:#8a909b}
+.ac-admin-name{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ac-admin-dots{display:flex;gap:4px}
+.ac-admin-dots i{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:12px;background:#f2f2f4;color:#8a909b}
+.ac-admin-dots i.is-pass{background:#e7f4ea;color:#2f7a45}
+.ac-admin-dots i.is-pause{background:#fff4e0;color:#8a4b12}
+.ac-off{display:inline-block;margin-right:6px;padding:2px 10px;border-radius:12px;background:#f2f2f4;color:#5b6270;font-weight:700;font-size:12.5px}
 @media(prefers-reduced-motion:reduce){.emp-more-sheet{animation:none}}
 .ck-mascot-art{border-radius:50%;background:radial-gradient(circle at 50% 55%,#fff6e3 0%,#f2d58a66 45%,transparent 70%)}
 .ck-mascot.is-compact .ck-mascot-art{background:radial-gradient(circle,#fff6e3aa,transparent 70%)}

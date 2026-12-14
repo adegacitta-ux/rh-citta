@@ -15,6 +15,7 @@ import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, le
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261213-horas1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { pushState, enablePush, disablePush } from "./push.js?v=20261213-push1";
+import { renderAcademyAdmin as renderAcademyAdminView } from "./academia.js?v=20261214-academia1";
 
 const ITEMS = "checklist_items";
 const TEMPLATES = "checklist_templates";
@@ -287,13 +288,14 @@ export async function refreshEmployeeDevelopment(force = false) {
         </div>
       </div>
       <details class="emp-card ck-history" open><summary>⭐ Histórico de XP</summary>
-        ${events.length ? events.slice(0, 50).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste do RH: " + (e.reason || "") : e.eventType === "punctuality" ? "⏰ Pontualidade" : e.eventType === "worked_hours" ? "⏱️ Horas trabalhadas" : e.eventType === "recognition" ? "🎁 Reconhecimento: " + (e.reason || "") : e.reason || "Tarefa")}</span><b class="${e.points < 0 ? "is-neg" : "is-pos"}">${e.points > 0 ? "+" : ""}${e.points} XP</b></div><small class="ck-hist-pend">${esc(dateTimeLabel(e.createdAt))}</small>`).join("") : '<p class="muted">Conclua tarefas do Checklist para ganhar seus primeiros XP.</p>'}
+        ${events.length ? events.slice(0, 50).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste do RH: " + (e.reason || "") : e.eventType === "punctuality" ? "⏰ Pontualidade" : e.eventType === "worked_hours" ? "⏱️ Horas trabalhadas" : e.eventType === "recognition" ? "🎁 Reconhecimento: " + (e.reason || "") : e.eventType === "academy_lesson" ? "🎓 " + (e.reason || "Academia") : e.reason || "Tarefa")}</span><b class="${e.points < 0 ? "is-neg" : "is-pos"}">${e.points > 0 ? "+" : ""}${e.points} XP</b></div><small class="ck-hist-pend">${esc(dateTimeLabel(e.createdAt))}</small>`).join("") : '<p class="muted">Conclua tarefas do Checklist para ganhar seus primeiros XP.</p>'}
       </details>
       ${help("Sobre o XP", [
         "Você ganha XP quando o RH aprova as tarefas que você marcou no Checklist. Cada tarefa vale uma vez por turno.",
         "Chegou no horário? Bater a entrada até 19h10 (terça a sábado) vale +1 XP de pontualidade, uma vez por noite.",
         "Cada hora completa de trabalho vale +1 XP. Entra sozinho quando você registra a saída no Ponto (até 12 XP por turno).",
         "Ajudou além do combinado? Os chefes podem te enviar XP de reconhecimento.",
+        "Cada aula aprovada na Academia Città também dá XP, uma vez por aula.",
         "Ninguém perde XP por atraso ou tarefa pendente. Só o RH pode corrigir, sempre com justificativa.",
         "XP é reconhecimento: não muda pagamento, diária, taxa de serviço, bônus nem presença. Só você vê o seu.",
       ])}`;
@@ -981,12 +983,10 @@ async function loadAdminHistory(mode) {
   } catch (e) { console.error(e); out.innerHTML = missingRulesMessage(e); }
 }
 
-// --- Academia Città (fase 2): só a estrutura, sem cadastro ainda ---
+// --- Academia Città: quem já fez as aulas (tela em academia.js) ---
 function renderAcademyAdmin() {
   const body = document.getElementById("ckAdminBody");
-  body.innerHTML = `<div class="panel ck-admin-panel"><div class="eyebrow">FASE 2</div><h2>Academia Città</h2>
-    <p class="muted">Aqui o RH vai cadastrar vídeos, materiais e questionários por função (ex.: "Como tirar o chopp perfeito"). O XP do treinamento entra uma vez só, depois que a pessoa responder as perguntas. Ainda não está ativo.</p>
-    <div class="ck-empty-admin"><p>🎓 Em breve: cadastro de conteúdos.</p></div></div>`;
+  renderAcademyAdminView(body, adm.employees, () => adm.tab === "academia");
 }
 
 // --- Eventos do painel ---

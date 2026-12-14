@@ -8,7 +8,7 @@ export const XP_TASK_MAX = 50;
 export const XP_ADJUST_MAX = 500;
 export const XP_DEFAULT_TASK = 10;
 
-export const XP_EVENT_TYPES = ["task_completed", "task_adjustment", "punctuality", "recognition", "worked_hours"];
+export const XP_EVENT_TYPES = ["task_completed", "task_adjustment", "punctuality", "recognition", "worked_hours", "academy_lesson"];
 // Fontes futuras já previstas (só "checklist" e "admin" existem hoje).
 export const XP_SOURCE_TYPES = ["checklist", "admin", "attendance", "punctuality", "training", "quality", "individual_goal", "team_goal"];
 

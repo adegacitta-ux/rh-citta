@@ -681,6 +681,38 @@ service cloud.firestore {
         && getAfter(xpProfilePath(emp)).data.lastEventId == eventId;
     }
 
+    // Academia Città: XP de aula aprovada, criado pelo próprio colaborador no mesmo lote em que grava
+    // a aprovação no seu progresso (academy_progress). Pontos fixos por aula (mapa abaixo = o mesmo de
+    // academia-curso.mjs; o teste confere), id fixo por aula = uma vez só. Sem aprovação do RH.
+    // A correção do questionário é feita no aparelho: enquanto a Academia não paga dinheiro, o limite
+    // é este mapa (no máximo o XP das aulas publicadas, uma vez cada).
+    function academyLessonXp() {
+      return {'aula-tipos': 50, 'aula-uvas': 50, 'aula-servico': 60};
+    }
+    function academyProgressPath(employeeId) {
+      return /databases/$(database)/documents/academy_progress/$(employeeId);
+    }
+    function employeeCreatesAcademyEvent(eventId) {
+      let d = request.resource.data;
+      let emp = employeeIdForAuth();
+      return isActiveEmployee()
+        && d.keys().hasOnly(['employeeId','eventType','sourceType','sourceId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
+        && d.keys().hasAll(['employeeId','eventType','sourceType','sourceId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
+        && d.employeeId == emp
+        && d.eventType == 'academy_lesson' && d.sourceType == 'training'
+        && d.sourceId is string && d.sourceId in academyLessonXp()
+        && d.points == academyLessonXp()[d.sourceId]
+        && d.reason is string && d.reason.size() <= 100
+        && d.status == 'active'
+        && d.createdBy == request.auth.uid
+        && d.validatedBy == null
+        && d.createdAt == request.time
+        && eventId == emp + '_academy_lesson_training_' + d.sourceId
+        && d.idempotencyKey == eventId
+        && getAfter(academyProgressPath(emp)).data.lessons[d.sourceId].get('passedAt', null) != null
+        && getAfter(xpProfilePath(emp)).data.lastEventId == eventId;
+    }
+
     // Reconhecimento: o RH envia XP quando alguém ajuda além do combinado. Só positivo (1 a 50),
     // com motivo, quem enviou registrado e o saldo somado no mesmo lote.
     function adminCreatesRecognitionEvent(eventId) {
@@ -706,7 +738,13 @@ service cloud.firestore {
     // gravados nela, no mesmo lote em que o saldo é somado. O colaborador não cria XP.
     // RH: correções ("task_adjustment") sempre com justificativa e quem validou.
     match /gamificationEvents/{eventId} {
-      allow get, list: if isAdmin() || (isActiveEmployee() && resource.data.employeeId == employeeIdForAuth());
+      // Antes de gravar XP o app confere se o evento (id fixo) já existe. Para isso o colaborador
+      // precisa conseguir "ler" um evento AINDA INEXISTENTE com o próprio id ({employeeId}_...).
+      allow get: if isAdmin() || (isActiveEmployee()
+        && (resource == null
+          ? eventId.split('_')[0] == employeeIdForAuth()
+          : resource.data.employeeId == employeeIdForAuth()));
+      allow list: if isAdmin() || (isActiveEmployee() && resource.data.employeeId == employeeIdForAuth());
       allow create: if (isAdmin()
           && request.resource.data.keys().hasOnly(['employeeId','eventType','sourceType','sourceId','points','reason','createdAt','createdBy','validatedBy','idempotencyKey','status'])
           && request.resource.data.eventType == 'task_completed'
@@ -742,6 +780,7 @@ service cloud.firestore {
           && getAfter(xpProfilePath(request.resource.data.employeeId)).data.lastEventId == eventId)
         || employeeCreatesPunctualityEvent(eventId)
         || employeeCreatesWorkedHoursEvent(eventId)
+        || employeeCreatesAcademyEvent(eventId)
         || adminCreatesRecognitionEvent(eventId);
       allow update, delete: if false;
     }
@@ -948,6 +987,20 @@ service cloud.firestore {
           + calendarPeople(request.resource.data.date) <= reservationConfig().maxPeoplePerNight;
     }
 
+    // Academia Città: progresso de cada pessoa (vídeo assistido e tentativas da avaliação), um documento
+    // por pessoa. Só a própria pessoa grava (sem apagar); o RH só lê. Não tem valor em dinheiro.
+    match /academy_progress/{employeeId} {
+      allow get: if isAdmin() || (isActiveEmployee() && employeeId == employeeIdForAuth());
+      allow list: if isAdmin();
+      allow create, update: if isActiveEmployee() && employeeId == employeeIdForAuth()
+        && request.resource.data.keys().hasOnly(['employeeId','lessons','updatedAt'])
+        && request.resource.data.employeeId == employeeId
+        && request.resource.data.lessons is map
+        && request.resource.data.lessons.keys().hasOnly(academyLessonXp().keys())
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
     // Avisos de XP no celular: cada pessoa guarda só os tokens dos próprios aparelhos (até 5).
     // Quem lê é a Cloud Function (Admin SDK). O RH não lê nem escreve (fica fora do catch-all).
     match /push_tokens/{employeeId} {
@@ -976,7 +1029,8 @@ service cloud.firestore {
         && collectionId != 'missing_items'
         && collectionId != 'pay_adjustments'
         && collectionId != 'privacy_consents'
-        && collectionId != 'push_tokens';
+        && collectionId != 'push_tokens'
+        && collectionId != 'academy_progress';
     }
   }
 }
