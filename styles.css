@@ -1638,3 +1638,16 @@ button.gm-stage{cursor:pointer}
 /* Botão Sair no topo do painel: no celular o avatar sai para caber o Sair. */
 .top-logout{flex-shrink:0}
 @media(max-width:700px){.top-actions .avatar{display:none}}
+/* Academia: Equipe na Academia (RH vê quem está em que aula, sem filtro) */
+.ac-team{display:grid;gap:10px}
+.ac-team-person{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line,#eceef2);border-radius:12px;background:#fff}
+.ac-team-name{font-size:15px;color:#2b2f38}
+.ac-team-course{display:grid;gap:4px}
+.ac-team-title{font-size:13.5px;color:#4a5160}
+.ac-team-state{font-size:12.5px;font-weight:600;color:#6b7280}
+.ac-team-state.is-video{color:#9a6a12}
+.ac-team-state.is-quiz{color:#713c36}
+.ac-team-state.is-paused{color:#b4472f}
+.ac-team-course.is-done .ac-team-state{color:#2f6b3a}
+.ac-team-none summary{cursor:pointer;color:#6b7280;font-size:13px}
+.ac-team-none p{margin:6px 0 0;font-size:13px;color:#4a5160}

@@ -188,3 +188,39 @@ test("painel do RH: só ativos, quem fez mais primeiro, por curso", () => {
   assert.deepEqual(rows.map((r) => r.id), ["b", "a"]);
   assert.equal(rows[0].summary.done, 1); assert.equal(rows[0].tries, 1); assert.equal(rows[1].started, false);
 });
+
+test("equipe na academia: aula atual e o que falta, sem filtro por curso", async () => {
+  const m = await import("./academia.mjs");
+  const C = { id: "c1", title: "Vinhos", status: "published", lessons: [
+    { id: "a1", title: "Tipos", xp: 50, video: { id: "v1" } }, { id: "a2", title: "Uvas", xp: 50, video: { id: "v2" } }] };
+  const C2 = { id: "c2", title: "Drinks", status: "published", lessons: [{ id: "b1", title: "Caipis", xp: 50, video: null }] };
+  const emps = [{ id: "ana", fullName: "Ana", status: "active" }, { id: "bia", fullName: "Bia", status: "active" }, { id: "caio", fullName: "Caio", status: "active" }, { id: "old", fullName: "Old", status: "inactive" }];
+  const docs = [
+    { employeeId: "ana", lessons: { a1: { videoDoneAt: 1, passedAt: 2 }, a2: { openedAt: 3, watchPct: 40 } } },
+    { employeeId: "bia", lessons: { a1: { openedAt: 10 }, b1: { attempts: [{ submittedAt: 20, scorePct: 40, passed: false }] } } },
+  ];
+  const t = m.teamProgress([C, C2], emps, docs, 100);
+  assert.deepEqual(t.people.map((p) => p.name), ["Bia", "Ana"], "mais recente primeiro");
+  const ana = t.people.find((p) => p.id === "ana").courses[0];
+  assert.equal(ana.index, 2); assert.equal(ana.label, "Assistindo o vídeo (40%)");
+  const bia = t.people.find((p) => p.id === "bia");
+  assert.equal(bia.courses.length, 2, "os dois cursos aparecem juntos");
+  assert.equal(bia.courses.find((r) => r.course.id === "c1").label, "Abriu a aula");
+  assert.equal(bia.courses.find((r) => r.course.id === "c2").label, "Fazendo a prova (1 tentativa)");
+  assert.deepEqual(t.notStarted.map((x) => x.name), ["Caio"]);
+  const done = m.teamProgress([C], [emps[0]], [{ employeeId: "ana", lessons: { a1: { passedAt: 1 }, a2: { passedAt: 5 } } }], 100);
+  assert.equal(done.people[0].courses[0].label, "✓ Curso concluído");
+});
+
+test("andamento do vídeo: grava ao abrir e a cada 10%, nunca desce", async () => {
+  const m = await import("./academia.mjs");
+  assert.equal(m.shouldSaveWatch(undefined, 0), true);
+  assert.equal(m.shouldSaveWatch({ openedAt: 1, watchPct: 12 }, 19), false);
+  assert.equal(m.shouldSaveWatch({ openedAt: 1, watchPct: 12 }, 21), true);
+  assert.equal(m.shouldSaveWatch({ openedAt: 1, videoDoneAt: 2 }, 90), false);
+  const p1 = m.progressAfterWatch({ welcomeDoneAt: 5, lessons: { x: { attempts: [] } } }, "e", "a1", 0, 1000);
+  assert.equal(p1.lessons.a1.openedAt, 1000); assert.equal(p1.welcomeDoneAt, 5); assert.ok(p1.lessons.x);
+  const p2 = m.progressAfterWatch(p1, "e", "a1", 35, 2000);
+  assert.equal(p2.lessons.a1.openedAt, 1000); assert.equal(p2.lessons.a1.watchPct, 35);
+  assert.equal(m.progressAfterWatch(p2, "e", "a1", 10, 3000).lessons.a1.watchPct, 35);
+});

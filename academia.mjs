@@ -239,6 +239,65 @@ export function progressAfterVideo(progress, employeeId, lessonId, mode, now = D
   return keepWelcome(progress, { employeeId, lessons });
 }
 
+// Andamento do vídeo para o RH ver quem está no meio da aula (Ronan, 15/12): abriu a aula (openedAt)
+// e quanto do vídeo já viu (watchPct, só sobe). O app grava a cada 10% para não gastar escrita.
+export const WATCH_SAVE_STEP = 10;
+export function progressAfterWatch(progress, employeeId, lessonId, pct = 0, now = Date.now()) {
+  const lessons = { ...(progress?.lessons || {}) };
+  const cur = { ...(lessons[lessonId] || {}) };
+  if (!cur.openedAt) cur.openedAt = now;
+  const p = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+  if (p > (Number(cur.watchPct) || 0)) cur.watchPct = p;
+  lessons[lessonId] = cur;
+  return keepWelcome(progress, { employeeId, lessons });
+}
+/** Vale gravar o andamento? Na primeira abertura e a cada WATCH_SAVE_STEP%. */
+export function shouldSaveWatch(saved = {}, pct = 0) {
+  if (saved?.videoDoneAt) return false;
+  if (!saved?.openedAt) return true;
+  return Math.floor((Number(pct) || 0) / WATCH_SAVE_STEP) > Math.floor((Number(saved.watchPct) || 0) / WATCH_SAVE_STEP);
+}
+
+/**
+ * Equipe na Academia (tela do RH, sem filtro): para cada pessoa que já começou, cada curso publicado
+ * em que mexeu, com a aula atual e o que falta (vídeo, prova, pausa) e a última atividade.
+ */
+export function teamProgress(courses = [], employees = [], progressDocs = [], now = Date.now()) {
+  const byId = new Map(progressDocs.map((p) => [p.employeeId || p.id, p]));
+  const lastOf = (l) => Math.max(0, Number(l.openedAt) || 0, Number(l.videoDoneAt) || 0, Number(l.passedAt) || 0, ...(l.attempts || []).map((a) => Number(a.submittedAt) || 0));
+  const people = [], notStarted = [];
+  for (const e of employees.filter((x) => x.status === "active")) {
+    const p = byId.get(e.id) || {};
+    const pl = p.lessons || {};
+    const rows = [];
+    for (const c of courses) {
+      const mine = (c.lessons || []).map((l) => pl[l.id]).filter(Boolean);
+      const touched = mine.some((l) => l.openedAt || l.watchPct || l.videoDoneAt || l.passedAt || (l.attempts || []).length);
+      if (!touched) continue;
+      const s = courseSummary(c, p, now);
+      const idx = s.rows.findIndex((r) => !r.passed);
+      const last = Math.max(0, ...mine.map(lastOf));
+      if (idx < 0) { rows.push({ course: c, summary: s, done: true, index: s.total, label: "✓ Curso concluído", last }); continue; }
+      const r = s.rows[idx], l = pl[r.lesson.id] || {};
+      const tries = (l.attempts || []).length;
+      let label, kind;
+      if (r.state === "paused") { kind = "paused"; label = "Em pausa depois de 3 tentativas"; }
+      else if (r.videoDone && tries) { kind = "quiz"; label = `Fazendo a prova (${tries} tentativa${tries > 1 ? "s" : ""})`; }
+      else if (r.videoDone && r.needsVideo) { kind = "quiz"; label = "Vídeo assistido, falta a prova"; }
+      else if (r.videoDone) { kind = "quiz"; label = "Falta a prova"; }
+      else if (Number(l.watchPct) > 0) { kind = "video"; label = `Assistindo o vídeo (${Math.min(99, Number(l.watchPct))}%)`; }
+      else if (l.openedAt) { kind = "video"; label = "Abriu a aula"; }
+      else { kind = "next"; label = "Ainda não abriu a próxima aula"; }
+      rows.push({ course: c, summary: s, done: false, index: idx + 1, lesson: r.lesson, kind, label, last, until: r.status.lockedUntil || null });
+    }
+    if (rows.length) people.push({ id: e.id, name: String(e.fullName || "Colaborador"), courses: rows, last: Math.max(...rows.map((r) => r.last)) });
+    else notStarted.push({ id: e.id, name: String(e.fullName || "Colaborador") });
+  }
+  people.sort((a, b) => b.last - a.last || a.name.localeCompare(b.name, "pt-BR"));
+  notStarted.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  return { people, notStarted };
+}
+
 // --- Boas-vindas antes da Academia (Ronan, 14/12) ---
 // A pessoa conclui as Boas-vindas uma vez; a data fica no próprio progresso (welcomeDoneAt, ms).
 // É só uma ordem de passos na tela, não vale XP nem dinheiro.

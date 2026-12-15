@@ -13,8 +13,8 @@ import {
 import {
   ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, lessonStates, courseSummary, badgeList,
   earnedBadges, newAttempt, attemptStillValid, progressAfterVideo, mergeProgress, moneyEarned, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX,
-  welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, adminRows, cleanCourse, cleanLesson, newId, selectQuestions
-} from "./academia.mjs?v=20261214-dinheiro1";
+  welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, teamProgress, progressAfterWatch, shouldSaveWatch, cleanCourse, cleanLesson, newId, selectQuestions
+} from "./academia.mjs?v=20261215-equipe1";
 import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { playPlim } from "./som.mjs?v=20261214-som1";
 
@@ -36,6 +36,13 @@ function help(title, lines) {
 }
 function untilLabel(ms) {
   return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(ms)).replace(".", "");
+}
+function agoLabel(ms) {
+  const min = Math.round((Date.now() - ms) / 60000);
+  if (min < 60) return min <= 1 ? "agora" : `há ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `há ${h} h`;
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" }).format(new Date(ms));
 }
 function store(key, value) { try { if (value === undefined) return JSON.parse(localStorage.getItem(key) || "null"); if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); } catch (e) { return null; } }
 const docs = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -303,6 +310,7 @@ function startVideo() {
       const el = document.querySelector("[data-ac-pct]");
       if (el) { el.textContent = String(pct); el.closest(".ac-watch")?.querySelector(".ac-progress i")?.setAttribute("style", `width:${pct}%`); }
       if (pct >= min) markVideoDone(lid, "player");
+      else saveWatch(lid, pct);
     };
     ytTimer = setInterval(() => {
       if (!document.body.contains(host)) { clearInterval(ytTimer); ytTimer = null; flush(); return; }
@@ -326,6 +334,23 @@ function videoFallback(host, lesson) {
   host.innerHTML = `<div class="ac-video-fallback"><p>Não deu para tocar o vídeo aqui.</p>
     <a class="btn btn-light emp-btn" href="${esc(lesson.video.url || "https://www.youtube.com/watch?v=" + lesson.video.id)}" target="_blank" rel="noopener">▶ Abrir no YouTube</a>
     ${done ? "" : '<button type="button" class="text-button" data-ac-declare>Já assisti ao vídeo inteiro</button>'}</div>`;
+}
+// Grava "abriu a aula" e o andamento do vídeo (a cada 10%) para o RH ver quem está no meio da aula.
+let watchSaving = false;
+async function saveWatch(lid, pct = 0) {
+  if (watchSaving || st.saving || !st.employeeId || !shouldSaveWatch(st.rawProgress?.lessons?.[lid], pct)) return;
+  watchSaving = true;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, PROGRESS, st.employeeId);
+      const cur = await tx.get(ref);
+      const merged = progressAfterWatch(cur.exists() ? cur.data() : { lessons: {} }, st.employeeId, lid, pct);
+      tx.set(ref, { ...merged, updatedAt: serverTimestamp() });
+      st.rawProgress = merged;
+      st.progress = mergeProgress(merged, st.results);
+    });
+  } catch (e) { console.warn("RH Città - andamento da aula:", e?.code || e); }
+  finally { watchSaving = false; }
 }
 async function markVideoDone(lid, mode) {
   if (st.progress?.lessons?.[lid]?.videoDoneAt || st.saving) return;
@@ -409,7 +434,7 @@ function onClick(event) {
   const course = t.closest("[data-ac-course]");
   if (course) { st.courseId = course.dataset.acCourse; st.view = "course"; return render(); }
   const open = t.closest("[data-ac-open]");
-  if (open) { st.lessonId = open.dataset.acOpen; st.view = "lesson"; return render(); }
+  if (open) { st.lessonId = open.dataset.acOpen; st.view = "lesson"; render(); saveWatch(st.lessonId, 0); return; }
   if (t.closest("[data-ac-home]")) { st.view = "home"; st.courseId = null; st.result = null; return render(); }
   if (t.closest("[data-ac-back-course]")) { st.view = "course"; st.result = null; return render(); }
   if (t.closest("[data-ac-lesson]")) { st.view = "lesson"; return render(); }
@@ -516,13 +541,11 @@ const statusChip = (s) => `<span class="ac-chip is-${esc(s)}">${esc(STATUS_LABEL
 
 function adminListView() {
   const courses = catalogView(ad.catalog, { admin: true });
-  const report = courses.find((c) => c.id === ad.reportCourseId) || courses.find((c) => c.status === "published") || courses[0];
   const resById = new Map(ad.results.map((r) => [r.employeeId || r.id, r]));
   const merged = ad.employees.map((e) => { const p = ad.progress.find((x) => (x.employeeId || x.id) === e.id); const r = resById.get(e.id); return p || r ? { ...mergeProgress(p || {}, r || {}), employeeId: e.id } : null; }).filter(Boolean);
-  const rows = report ? adminRows(report, ad.employees, merged) : [];
+  const team = teamProgress(courses.filter((c) => c.status === "published"), ad.employees, merged);
   const per = rewardAmount(ad.settings);
   const paidTotal = ad.results.reduce((s2, r) => s2 + moneyEarned(r), 0);
-  const started = rows.filter((r) => r.started);
   return `
     <div class="panel ck-admin-panel">
       <div class="eyebrow">ACADEMIA CITTÀ</div><h2>Cursos</h2>
@@ -540,14 +563,17 @@ function adminListView() {
       <button type="button" class="btn btn-light" data-aa-welcome>Editar boas-vindas</button>
     </div>
     <div class="panel ck-admin-panel">
-      <h3>Quem já fez</h3>
-      ${courses.length > 1 ? `<label class="ac-report-pick">Curso <select data-aa-report>${courses.map((c) => `<option value="${esc(c.id)}" ${c.id === report?.id ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label>` : ""}
-      ${started.length ? `<div class="ac-admin-table">${started.map((r) => `<div class="ac-admin-row">
-        <span class="ac-admin-name">${esc(r.name)}</span>
-        <span class="ac-admin-dots">${r.summary.rows.map((x, i) => `<i class="${x.passed ? "is-pass" : x.state === "paused" ? "is-pause" : ""}" title="${esc(x.lesson.title)}${x.passed ? " · " + x.best + "%" : ""}">${x.passed ? "✓" : i + 1}</i>`).join("")}</span>
-        <small>${r.summary.done}/${r.summary.total} · ${r.summary.xp} XP · ${r.tries} tentativa(s)</small>
+      <h3>Equipe na Academia</h3>
+      <p class="muted">Quem já começou, em que curso e aula está e o que falta. Mais recente primeiro.</p>
+      ${team.people.length ? `<div class="ac-team">${team.people.map((pp) => `<div class="ac-team-person">
+        <b class="ac-team-name">${esc(pp.name)}</b>
+        ${pp.courses.map((r) => `<div class="ac-team-course${r.done ? " is-done" : ""}">
+          <span class="ac-team-title">${esc(r.course.emoji || "🎓")} ${esc(r.course.title)}${r.done ? "" : ` · Aula ${r.index} de ${r.summary.total}: ${esc(r.lesson.title)}`}</span>
+          <span class="ac-admin-dots">${r.summary.rows.map((x, i) => `<i class="${x.passed ? "is-pass" : x.state === "paused" ? "is-pause" : ""}" title="${esc(x.lesson.title)}${x.passed ? " · " + x.best + "%" : ""}">${x.passed ? "✓" : i + 1}</i>`).join("")}</span>
+          <small class="ac-team-state is-${esc(r.kind || "done")}">${esc(r.kind === "paused" && r.until ? `Em pausa até ${untilLabel(r.until)}` : r.label)}${r.last ? ` · ${esc(agoLabel(r.last))}` : ""}</small>
+        </div>`).join("")}
       </div>`).join("")}</div>` : '<p class="muted">Ninguém começou ainda.</p>'}
-      ${rows.length - started.length ? `<small class="muted">${rows.length - started.length} pessoa(s) ativa(s) ainda não abriram este curso.</small>` : ""}
+      ${team.notStarted.length ? `<details class="ac-team-none"><summary>${team.notStarted.length} pessoa(s) ainda não começaram</summary><p>${team.notStarted.map((x) => esc(x.name)).join(", ")}</p></details>` : ""}
     </div>
     <form class="panel ck-admin-panel ac-money" id="aaMoneyForm">
       <h3>💰 Recompensa em dinheiro</h3>
@@ -811,5 +837,4 @@ function onAdminSubmit(event) {
 function onAdminChange(event) {
   event.stopPropagation();
   const t = event.target;
-  if (t.matches("[data-aa-report]")) { ad.reportCourseId = t.value; adminRender(); }
 }
