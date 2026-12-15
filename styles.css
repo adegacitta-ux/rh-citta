@@ -659,6 +659,7 @@ body{background:var(--paper);color:var(--ink)}
 /* Marca d'água leve com o nome do colaborador (desencoraja print/compartilhamento) */
 .emp-app{position:relative}
 .emp-watermark{position:fixed;inset:-20%;z-index:50;pointer-events:none;display:flex;flex-wrap:wrap;align-content:flex-start;gap:70px 50px;transform:rotate(-24deg);opacity:.06;overflow:hidden;user-select:none;-webkit-user-select:none}
+.emp-watermark[hidden]{display:none}
 .emp-watermark span{font:700 15px "DM Sans",Arial,sans-serif;color:#2b2140;white-space:nowrap}
 /* Aviso de escala pelo WhatsApp */
 .whatsapp-btn{display:inline-flex;align-items:center;margin-top:8px;text-decoration:none;color:#1f7a3d;border-color:#9fd3ae;background:#f1faf3}

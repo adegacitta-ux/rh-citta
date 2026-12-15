@@ -258,12 +258,15 @@ function employeeTabIcon(paths){return '<svg viewBox="0 0 24 24" width="24" heig
 function employeeHelp(title,lines){
  return '<details class="emp-help"><summary>ⓘ '+escapeHtml(title)+'</summary>'+lines.map(l=>'<p>'+escapeHtml(l)+'</p>').join("")+'</details>';
 }
+const NO_WATERMARK_TABS=["academia","boasvindas"];
 function showEmployeeTab(id){
  if(!employeeTabsOpen.some(t=>t.id===id))id="ponto";
  document.querySelectorAll("[data-emp-view]").forEach(v=>{v.hidden=v.dataset.empView!==id;});
  const inMore=employeeTabsOpen.find(t=>t.id===id)?.more===true;
  document.querySelectorAll("[data-emp-tab]").forEach(b=>{const on=b.dataset.empTab===id;b.classList.toggle("is-active",on);b.setAttribute("aria-selected",on?"true":"false");});
  document.querySelector("[data-emp-more]")?.classList.toggle("is-active",inMore);
+ // Sem marca d'água nas telas de leitura (Academia e Boas-vindas): atrapalhava ler a aula (Ronan, 15/12).
+ document.querySelector(".emp-watermark")?.toggleAttribute("hidden",NO_WATERMARK_TABS.includes(id));
  closeEmployeeMore();
  try{sessionStorage.setItem(EMPLOYEE_TAB_KEY,id);}catch(e){}
  if(id==="checklist")refreshEmployeeChecklist();
