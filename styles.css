@@ -1624,11 +1624,11 @@ button.gm-stage{cursor:pointer}
 .emp-sound-toggle[aria-checked="true"] .snd-off,.emp-sound-toggle[aria-checked="false"] .snd-on{display:none}
 .emp-sound-toggle[aria-checked="false"]{color:#9aa0aa}
 /* Mudanças na escala (14/12/2026): avisos de indisponibilidade no topo do Hoje. */
-.dash-absences{margin-bottom:12px;border-left:4px solid #c0392b}
+.dash-absences{margin:0 0 14px;border-left:4px solid #c0392b;background:#fff7f5}
 .dash-absences-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .dash-absence-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
 .dash-absence-row:last-child{border-bottom:0}
-.dash-absence-row b{display:block;font-size:14px}
+.dash-absence-row b{display:block;font-size:16px}
 .dash-absence-row.is-bad b{color:#a1281b}
 .dash-absence-row.is-good b{color:#1d6b41}
 .dash-absence-row.is-past{opacity:.6}

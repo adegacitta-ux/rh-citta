@@ -159,6 +159,7 @@ export function pendingShiftPrompt(shifts = [], today = "") {
 // "toda alteração de indisponibilidade deles"). Cada mudança do colaborador grava um aviso em
 // absence_notices: declined (Não vou), undeclined (mudou para Vou), off_added (Não posso trabalhar),
 // off_removed (Já posso trabalhar). O RH toca em Visto e o aviso sai da tela.
+const WEEKDAY_LONG = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 export const ABSENCE_KINDS = ["declined", "undeclined", "off_added", "off_removed"];
 export function absenceNoticeKind(previous, response) {
   if (response === "declined" && previous !== "declined") return "declined";
@@ -177,13 +178,14 @@ export function absenceNoticeView(notices = [], names = {}, today = "") {
     .filter(n => n && !n.seen && ABSENCE_KINDS.includes(n.kind) && /^\d{4}-\d{2}-\d{2}$/.test(String(n.date || "")))
     .map(n => {
       const first = String(names[n.uid] || "Freelancer").trim().split(/\s+/)[0];
-      const day = WEEKDAY_SHORT[weekdayOf(n.date)] + " " + shortDate(n.date);
-      const text = n.kind === "declined" ? `${first} não vai na ${day}`
-        : n.kind === "undeclined" ? `${first} agora vai na ${day}`
-        : n.kind === "off_added" ? `${first} não pode trabalhar na ${day}`
-        : `${first} já pode trabalhar na ${day}`;
-      return { id: n.id, kind: n.kind, text, reason: String(n.reason || ""), date: n.date, past: !!today && n.date < today,
-        bad: n.kind === "declined" || n.kind === "off_added", at: millisOf(n.createdAt) };
+      // Frase direta, do jeito do Ronan: "João não pode vir quarta, 16/12".
+      const day = WEEKDAY_LONG[weekdayOf(n.date)] + ", " + shortDate(n.date);
+      const bad = n.kind === "declined" || n.kind === "off_added";
+      const text = bad ? `${first} não pode vir ${day}` : `${first} agora pode vir ${day}`;
+      const how = n.kind === "declined" ? "Marcou Não vou na escala" : n.kind === "undeclined" ? "Mudou a resposta para Vou"
+        : n.kind === "off_added" ? "Marcou no app que não pode trabalhar" : "Tirou o aviso de folga";
+      return { id: n.id, kind: n.kind, text, how, reason: String(n.reason || ""), date: n.date, past: !!today && n.date < today,
+        bad, at: millisOf(n.createdAt) };
     })
     .sort((a, b) => b.at - a.at);
 }
