@@ -174,21 +174,26 @@ function academyHelp() {
     "XP é reconhecimento: não muda pagamento, diária, taxa de serviço, bônus nem presença.",
   ].filter(Boolean));
 }
+// Recompensa visível logo na entrada (Ronan, 15/12: "o colaborador sabe que será remunerado?").
+function moneyBanner() {
+  const v = rewardAmount(st.settings);
+  return v ? `<div class="emp-card ac-money-banner">💰 <span>Cada aula aprovada vale <b>${brl(v)}</b> nos seus Ganhos, pago junto com as diárias. Uma vez por aula.</span></div>` : "";
+}
 function homeView() {
   if (!st.courses.length) return `<div class="emp-card academy-empty"><div class="ac-cover" aria-hidden="true">🎓</div><b>Em breve</b><p>Ainda não há cursos publicados. Quando o RH publicar, eles aparecem aqui.</p></div>`;
-  return `${st.courses.map((c) => courseCard(c, { link: true })).join("")}${badgesCard()}${academyHelp()}`;
+  return `${moneyBanner()}${st.courses.map((c) => courseCard(c, { link: true })).join("")}${badgesCard()}${academyHelp()}`;
 }
 function courseView() {
   const c = curCourse();
   const s = courseSummary(c, st.progress);
   return `
-    ${st.courses.length > 1 ? '<button type="button" class="ac-back" data-ac-home>‹ Cursos</button>' : ""}
+    ${st.courses.length > 1 ? '<button type="button" class="ac-back" data-ac-home>‹ Cursos</button>' : moneyBanner()}
     ${courseCard(c)}
     <ol class="ac-lessons">${s.rows.map((r, i) => `
       <li><button type="button" class="ac-lesson is-${r.state}" data-ac-open="${esc(r.lesson.id)}" ${r.state === "locked" ? "disabled" : ""}>
         <span class="ac-num">${r.passed ? "✓" : r.state === "locked" ? "🔒" : i + 1}</span>
         <span class="ac-lesson-main"><b>${esc(r.lesson.title)}</b>
-          <small>${r.state === "passed" ? `Aprovada · nota ${r.best}% · +${r.xp} XP` : r.state === "locked" ? "Libera depois da aula anterior" : r.state === "paused" ? `Pausa até ${esc(untilLabel(r.status.lockedUntil))}` : `${r.lesson.video?.id ? "▶ Vídeo + " : ""}${r.lesson.minutes || 5} min · vale ${r.lesson.xp} XP`}</small></span>
+          <small>${r.state === "passed" ? `Aprovada · nota ${r.best}% · +${r.xp} XP${Number(st.results?.lessons?.[r.lesson.id]?.money) > 0 ? ` · +${brl(st.results.lessons[r.lesson.id].money)}` : ""}` : r.state === "locked" ? `Libera depois da aula anterior${rewardAmount(st.settings) ? ` · vale ${brl(rewardAmount(st.settings))}` : ""}` : r.state === "paused" ? `Pausa até ${esc(untilLabel(r.status.lockedUntil))}` : `${r.lesson.video?.id ? "▶ Vídeo + " : ""}${r.lesson.minutes || 5} min · vale ${r.lesson.xp} XP${rewardAmount(st.settings) ? ` + ${brl(rewardAmount(st.settings))}` : ""}`}</small></span>
         <span class="ac-go" aria-hidden="true">›</span>
       </button></li>`).join("")}
     </ol>
