@@ -1,6 +1,6 @@
 import { auth } from "./firebase.js";
 
-const VERSION = "5";
+const VERSION = "6";
 const STORAGE_PREFIX = "rhCittaGuidedTour:";
 let active = false, stepIndex = 0, steps = [], root = null, paintToken = 0, currentTarget = null;
 
@@ -17,7 +17,7 @@ function availableSteps() {
     { tab:"ponto", selector:"#employeeClockHistory", title:"4. Ver os últimos registros", text:"Aqui ficam os registros recentes de ponto. Use esta parte para conferir os horários que você marcou. Se notar um horário errado ou se esqueceu de marcar, avise o RH; não tente registrar um horário que já passou." },
     { tab:"checklist", selector:'[data-emp-tab="checklist"]', title:"5. Abrir o Checklist", text:"Toque em Checklist na barra inferior para ver as tarefas do seu turno. As tarefas podem mudar conforme sua função e o dia de trabalho." , requiresTab:"checklist"},
     { tab:"checklist", selector:["#employeeChecklist .ck-item .ck-check","#employeeChecklist .ck-group","#employeeChecklist .ck-empty"], title:"6. Marcar uma tarefa concluída", text:"Cada cartão branco é uma tarefa. Quando terminar de verdade, toque no quadradinho à esquerda daquela tarefa. Não marque antes de fazer. O sistema registra o envio para conferência do RH; o XP só é liberado depois da aprovação." , requiresTab:"checklist"},
-    { tab:"checklist", selector:"#employeeChecklist [data-go-dev]", title:"7. Acompanhar seu desenvolvimento", text:"Este botão abre Meu Desenvolvimento. Lá você acompanha sua capivara, seus níveis, conquistas e o histórico de XP. XP é reconhecimento e não substitui pagamento, diária ou taxa de serviço.", requiresTab:"checklist"},
+    { tab:"checklist", selector:"#employeeChecklist button.ck-dev-link[data-go-dev]", title:"7. Acompanhar seu desenvolvimento", text:"Este botão abre Meu Desenvolvimento. Lá você acompanha sua capivara, seus níveis, conquistas e o histórico de XP. XP é reconhecimento e não substitui pagamento, diária ou taxa de serviço.", requiresTab:"checklist"},
     { tab:"ganhos", selector:'[data-emp-tab="ganhos"]', title:"8. Abrir Meus ganhos", text:"Toque em Ganhos na barra inferior para consultar os valores dos dias trabalhados e os pagamentos disponíveis para sua conta." },
     { tab:"ganhos", selector:'[data-emp-view="ganhos"] .emp-help summary', title:"9. Entender como os ganhos são calculados", text:"Se tiver dúvida sobre os valores, abra Como é calculado. Ali você encontra a explicação sobre horas trabalhadas, taxa de serviço, gorjetas, descontos e dias já pagos." },
     { tab:"agenda", selector:'[data-emp-tab="agenda"]', title:"10. Abrir a Agenda", text:"Toque em Agenda na barra inferior para consultar suas escalas e convocações. Confira essa tela com frequência para não perder pedidos de confirmação." },
@@ -54,6 +54,7 @@ function ensureRoot() {
   });
   document.addEventListener("keydown", onKeydown);
   window.addEventListener("resize", onResize, { passive:true });
+  window.addEventListener("scroll", onResize, { passive:true, capture:true });
   return root;
 }
 function onKeydown(event) {
@@ -109,6 +110,8 @@ function positionSpotlight(target) {
   const w=Math.min(window.innerWidth-x-4,rect.width+pad*2), h=Math.min(window.innerHeight-y-4,rect.height+pad*2);
   const vw=window.innerWidth,vh=window.innerHeight,svg=root.querySelector(".rh-tour-svg");
   svg.setAttribute("viewBox",`0 0 ${vw} ${vh}`);
+  svg.style.width = `${vw}px`;
+  svg.style.height = `${vh}px`;
   root.querySelector(".rh-tour-dim").setAttribute("d",`M0 0H${vw}V${vh}H0Z ${roundedRectPath(x,y,w,h,13)}`);
   const ring=root.querySelector(".rh-tour-ring");
   ring.setAttribute("x",x);ring.setAttribute("y",y);ring.setAttribute("width",w);ring.setAttribute("height",h);
@@ -135,7 +138,7 @@ async function paint() {
   const target=await findVisibleTarget(item.selector);
   if(!active||token!==paintToken)return;
   currentTarget=target;
-  if(target&&!String(item.selector).includes("data-emp-tab")&&!String(item.selector).includes("data-emp-more"))target.scrollIntoView?.({block:"center",inline:"nearest",behavior:"smooth"});
+  if(target&&!String(item.selector).includes("data-emp-tab")&&!String(item.selector).includes("data-emp-more"))target.scrollIntoView?.({block:"center",inline:"nearest",behavior:"auto"});
   const card=root.querySelector(".rh-tour-dialog");
   card.querySelector(".rh-tour-count").textContent=`ETAPA ${stepIndex+1} DE ${steps.length}`;
   card.querySelector("h2").textContent=item.title;
@@ -163,8 +166,8 @@ function finish() {
   document.body.classList.remove("rh-tour-open");markCompleted();
 }
 function install(app) {
-  if(app.dataset.guidedTourInstalled==="5")return;
-  app.dataset.guidedTourInstalled="5";
+  if(app.dataset.guidedTourInstalled==="6")return;
+  app.dataset.guidedTourInstalled="6";
   const sheet=app.querySelector("#employeeMoreSheet");
   if(sheet&&!sheet.querySelector("[data-guided-tour-start]")){
     const button=document.createElement("button");button.type="button";button.className="rh-tour-restart";
