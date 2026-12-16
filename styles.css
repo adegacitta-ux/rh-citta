@@ -1654,3 +1654,40 @@ button.gm-stage{cursor:pointer}
 /* Academia: recompensa em dinheiro visível na entrada */
 .ac-money-banner{display:flex;gap:10px;align-items:flex-start;background:#fff8e6;border:1px solid #f0d28a;border-left:4px solid #c9a227;color:#5c4510;font-size:14.5px;line-height:1.4}
 .ac-money-banner b{color:#2f6b3a}
+
+
+/* Cadastro manual de reservas no RH */
+.reservation-manual-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.reservation-manual-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--text, #302b29);
+  font-size: 14px;
+  font-weight: 600;
+}
+.reservation-manual-form input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #ded8d2);
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+.reservation-manual-form .wide { grid-column: span 2; }
+.reservation-manual-form button { min-height: 46px; }
+@media (max-width: 720px) {
+  .reservation-manual-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reservation-manual-form .wide { grid-column: span 2; }
+  .reservation-manual-form button { grid-column: span 2; width: 100%; }
+}
+@media (max-width: 420px) {
+  .reservation-manual-form { grid-template-columns: 1fr; }
+  .reservation-manual-form .wide, .reservation-manual-form button { grid-column: auto; }
+}
