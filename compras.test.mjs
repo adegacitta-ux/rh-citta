@@ -46,3 +46,8 @@ test("texto para copiar", () => {
   assert.equal(shoppingText([{ name: " Gelo " }, { name: "Limão" }]), "🛒 Lista de compras Città\n• Gelo\n• Limão");
   assert.equal(SHOPPING_STATUS.provided, "Comprado");
 });
+
+test("registro incluído pela Gestão usa a mesma estrutura da lista compartilhada", async () => {
+  const { buildAdminShoppingItem } = await import("./compras.mjs");
+  assert.deepEqual(buildAdminShoppingItem({ name: "  2 kg   de limão ", workDay: "2026-12-16", uid: "admin-1" }), { employeeId: null, employeeName: "Gestão", name: "2 kg de limão", workDay: "2026-12-16", turnSource: "gestao", status: "open", createdBy: "admin-1" });
+});
