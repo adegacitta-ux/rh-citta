@@ -175,7 +175,7 @@ async function loadSavedData() {
   dayCount = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
   dayCalendarCount = calendarSnap && calendarSnap.exists() ? Number(calendarSnap.data().people) || 0 : 0;
   currentReservations = reservationSnap.docs.map(item => ({ id: item.id, ...item.data() }))
-    .filter(item => item.status !== "cancelled")
+    .filter(item => item.status !== "cancelled" || (item.source === "rh_manual" && item.calendarSyncStatus !== "synced"))
     .sort((a, b) => (a.name || "").localeCompare(b.name || "", "pt-BR"));
   daySettings = settingsSnap.exists() ? settingsSnap.data() : { walkIns: 0 };
   if (!Number.isFinite(Number(daySettings.walkIns))) daySettings.walkIns = 0;
@@ -442,8 +442,12 @@ function renderReservationData() {
       ? (item.calendarSyncStatus === "synced" || item.googleEventId ? '<small class="rv-agenda-ok">📅 Sincronizada com Google</small>'
         : item.calendarSyncStatus === "error" || item.calendarError ? '<small class="rv-agenda-err">⚠ Falha na agenda: ' + escapeHtml(item.calendarError || "verifique a conexão") + '</small>'
         : '<small class="muted">⏳ Sincronização pendente</small>') : "";
-    const manualActions = item.source === "rh_manual" && !cancelled
-      ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-edit-rh-reservation="' + escapeHtml(item.id) + '">Editar</button><button class="btn btn-outline btn-small" type="button" data-retry-rh-sync="' + escapeHtml(item.id) + '">Tentar sincronizar</button><button class="btn btn-outline btn-small" type="button" data-cancel-rh-reservation="' + escapeHtml(item.id) + '">Cancelar</button></div>' : "";
+    const manualActions = item.source === "rh_manual"
+      ? (cancelled && item.calendarSyncStatus !== "synced"
+        ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-retry-rh-sync="' + escapeHtml(item.id) + '">Tentar remover da agenda</button></div>'
+        : !cancelled
+          ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-edit-rh-reservation="' + escapeHtml(item.id) + '">Editar</button><button class="btn btn-outline btn-small" type="button" data-retry-rh-sync="' + escapeHtml(item.id) + '">Tentar sincronizar</button><button class="btn btn-outline btn-small" type="button" data-cancel-rh-reservation="' + escapeHtml(item.id) + '">Cancelar</button></div>'
+          : "") : "";
     return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
       '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + missingControl + manualActions +
       (isToday && !cancelled && !guests.length && item.source !== "rh_manual" ? '<div class="reservation-row-actions rv-site-actions">' + reminderButton({ name: "", people: hasPeople ? peopleNumber : 0, phone: phoneInText(item.name + " " + item.description) }) + '</div>' : '') + '</article>';
@@ -606,6 +610,12 @@ function bindPublicPanel() {
   });
 }
 
+function isValidManualDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ""))) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 async function createRhReservation() {
   const date = document.getElementById("rhReservationDate").value;
   const time = document.getElementById("rhReservationTime").value;
