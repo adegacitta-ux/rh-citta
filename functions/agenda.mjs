@@ -59,9 +59,45 @@ export function buildEvent(reservationId, data) {
   };
 }
 
+
+// Reserva manual cadastrada pelo RH. O ID determinístico evita duplicação em reexecuções.
+export function isRhManualReservation(data) {
+  return Boolean(data) && data.source === "rh_manual"
+    && /^\\d{4}-\\d{2}-\\d{2}$/.test(String(data.date || ""))
+    && /^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(data.time || ""))
+    && typeof data.name === "string" && data.name.trim().length >= 2
+    && Number.isInteger(Number(data.people)) && Number(data.people) > 0;
+}
+export function isCalendarManagedReservation(data) {
+  return isSiteReservation(data) || isRhManualReservation(data);
+}
+export function buildManualEvent(reservationId, data) {
+  const name = String(data.name || "Cliente").replace(/[()]/g, "").trim().slice(0, 80);
+  const people = Number(data.people);
+  const extras = [data.time, data.phone ? "WhatsApp " + formatPhone(data.phone) : "", String(data.note || "").replace(/[()]/g, "").trim()]
+    .filter(Boolean).join(" · ");
+  return {
+    id: eventIdFor(reservationId),
+    summary: eventSummary({ ...data, status: "confirmed" }),
+    description: name + " - " + people + (people === 1 ? " pessoa" : " pessoas") + (extras ? " (" + extras + ")" : "")
+      + "\\n\\nCadastrada manualmente pelo RH Città.",
+    start: { dateTime: data.date + "T" + data.time + ":00", timeZone: TIME_ZONE },
+    end: { dateTime: addHours(data.date, data.time, EVENT_HOURS), timeZone: TIME_ZONE },
+    extendedProperties: { private: { rhCittaReservationId: String(reservationId), rhCittaSource: "rh_manual" } },
+    reminders: { useDefault: true }
+  };
+}
+export function reservationCalendarEvent(reservationId, data) {
+  return data && data.source === "rh_manual" ? buildManualEvent(reservationId, data) : buildEvent(reservationId, data);
+}
+export function reservationChanged(before, after) {
+  if (!before || !after || !isCalendarManagedReservation(after)) return false;
+  return ["date","time","name","phone","people","note","status"].some(key => before[key] !== after[key]);
+}
+
 // A reserva do site acabou de ser cancelada no RH?
 export function becameCancelled(before, after) {
-  return Boolean(before && after) && after.source === "site" && before.status !== "cancelled" && after.status === "cancelled";
+  return Boolean(before && after) && isCalendarManagedReservation(after) && before.status !== "cancelled" && after.status === "cancelled";
 }
 
 // A reserva do site acabou de ser confirmada no RH?
