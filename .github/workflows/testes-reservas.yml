@@ -1,0 +1,29 @@
+name: Testes de reservas
+
+on:
+  pull_request:
+    paths:
+      - "functions/agenda.mjs"
+      - "functions/agenda.test.mjs"
+      - "reservas-parse.mjs"
+      - ".github/workflows/testes-reservas.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "functions/agenda.mjs"
+      - "functions/agenda.test.mjs"
+      - "reservas-parse.mjs"
+
+jobs:
+  agenda:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Executar testes de reservas
+        run: node --test functions/agenda.test.mjs
