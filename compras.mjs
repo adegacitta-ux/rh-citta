@@ -44,3 +44,8 @@ export function shoppingText(toBuy, title = "Lista de compras Città") {
   if (!toBuy?.length) return "";
   return "🛒 " + title + "\n" + toBuy.map((m) => "• " + cleanShoppingName(m.name)).join("\n");
 }
+
+// Registro criado diretamente pela Gestão, mantendo a mesma coleção missing_items.
+export function buildAdminShoppingItem({ name, workDay, uid }) {
+  return { employeeId: null, employeeName: "Gestão", name: cleanShoppingName(name), workDay, turnSource: "gestao", status: "open", createdBy: String(uid || "") };
+}
