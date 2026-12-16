@@ -61,7 +61,8 @@ export const reservaCanceladaNaAgenda = onDocumentUpdated("reservations/{reserva
   const id = event.params.reservationId;
   if (!isCalendarManagedReservation(after)) return;
 
-  if (becameCancelled(before, after)) {
+  const retryCancellation = after.source === "rh_manual" && after.status === "cancelled" && before.calendarRetryAt !== after.calendarRetryAt;
+  if (becameCancelled(before, after) || retryCancellation) {
     const res = await calendar("DELETE", BASE + "/" + eventIdFor(id));
     if (res.status >= 300 && res.status !== 404 && res.status !== 410) {
       logger.error("Agenda não apagou a reserva cancelada", { id, status: res.status, body: res.data });
