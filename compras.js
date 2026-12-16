@@ -9,7 +9,7 @@ import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { lastDays } from "./checklist.mjs?v=20261214-hist1";
 import {
   SHOPPING_STATUS, SHOPPING_OPEN, SHOPPING_SOURCE, SHOPPING_BOUGHT_DAYS,
-  cleanShoppingName, findOpenDuplicate, splitShopping, canRemove, shoppingText
+  cleanShoppingName, findOpenDuplicate, splitShopping, canRemove, shoppingText, buildAdminShoppingItem
 } from "./compras.mjs?v=20261212-compras1";
 
 const COL = "missing_items";
@@ -138,11 +138,12 @@ async function onEmployeeClick(event) {
 // =====================================================================
 let admList = { toBuy: [], bought: [] };
 const boundAdmin = new WeakSet();
+let adminAddBusy = false;
 
 export async function renderShoppingAdmin(content) {
   content.innerHTML = `<div class="welcome-row"><div><div class="eyebrow">EQUIPE</div><h1>Lista de compras</h1><p class="muted">O que a equipe anotou no celular (Mais › Lista de compras e conferência da cozinha).</p></div><div><button class="btn btn-outline" type="button" data-shop-reload>Atualizar</button></div></div>
     <div id="shopAdminBody"><p class="muted">Carregando…</p></div>`;
-  if (!boundAdmin.has(content)) { boundAdmin.add(content); content.addEventListener("click", onAdminClick); }
+  if (!boundAdmin.has(content)) { boundAdmin.add(content); content.addEventListener("click", onAdminClick); content.addEventListener("submit", onAdminSubmit); }
   await loadAdmin();
 }
 async function loadAdmin() {
@@ -152,6 +153,11 @@ async function loadAdmin() {
   catch (e) { console.error(e); body.innerHTML = rulesError(e); return; }
   const { toBuy, bought } = admList;
   body.innerHTML = `<div class="panel shop-admin">
+      <form class="shop-admin-form" autocomplete="off">
+        <label class="shop-label" for="shopAdminName">Adicionar item pela Gestão</label>
+        <div class="shop-add"><input id="shopAdminName" name="name" maxlength="80" minlength="2" required placeholder="Ex.: Gelo, limão, guardanapo" ${adminAddBusy ? "disabled" : ""}><button class="shop-add-btn" type="submit" aria-label="Adicionar item pela Gestão" ${adminAddBusy ? "disabled" : ""}>+</button></div>
+        <p class="shop-msg shop-admin-msg" role="status" hidden></p>
+      </form>
       <div class="panel-heading"><div><div class="eyebrow">PARA COMPRAR</div><h2>${toBuy.length} ${toBuy.length === 1 ? "item" : "itens"}</h2></div>${toBuy.length ? '<button class="btn btn-outline" type="button" data-shop-copy>Copiar lista</button>' : ""}</div>
       <p class="shop-copy-msg muted" role="status" hidden></p>
       ${toBuy.length ? toBuy.map((m) => `<div class="ck-review shop-row"><div><b>${esc(m.name)}</b><small>${esc(firstName(m.employeeName))} · ${esc(whenLabel(m.createdAt))}${m.turnSource === SHOPPING_SOURCE ? "" : " · conferência da cozinha"}</small></div>
@@ -162,6 +168,33 @@ async function loadAdmin() {
     ${bought.length ? `<details class="panel shop-admin shop-bought"><summary>✓ Comprados nos últimos ${SHOPPING_BOUGHT_DAYS} dias (${bought.length})</summary>${bought.map((m) => `<div class="ck-review shop-row"><div><b>${esc(m.name)}</b><small>Pedido por ${esc(firstName(m.employeeName))} · comprado ${esc(whenLabel(m.statusAt))}</small></div><div class="ck-review-actions"><button type="button" class="text-button" data-shop-set="${esc(m.id)}" data-status="open">Desfazer</button></div></div>`).join("")}</details>` : ""}
     <details class="panel shop-admin"><summary>ⓘ Como funciona</summary><p class="muted">Qualquer pessoa da equipe anota no celular o que está faltando. Todos veem a mesma lista, então ninguém pede a mesma coisa duas vezes. Quando você comprar, toque em Comprado: o item sai da lista e fica em "Comprados" por ${SHOPPING_BOUGHT_DAYS} dias. Remover tira um pedido errado (fica guardado no histórico). Não é controle de estoque.</p></details>`;
 }
+async function onAdminSubmit(event) {
+  const form = event.target.closest(".shop-admin-form");
+  if (!form) return;
+  event.preventDefault();
+  const name = cleanShoppingName(form.elements.name.value);
+  if (name.length < 2 || adminAddBusy) return;
+  const duplicate = findOpenDuplicate(admList.toBuy, name);
+  const msg = form.querySelector(".shop-admin-msg");
+  if (duplicate) { if (msg) { msg.textContent = '"' + duplicate.name + '" já está na lista.'; msg.hidden = false; } form.elements.name.focus(); return; }
+  if (navigator.onLine === false) { if (msg) { msg.textContent = "Sem internet. Tente quando a conexão voltar."; msg.hidden = false; } return; }
+  adminAddBusy = true;
+  const data = buildAdminShoppingItem({ name, workDay: workDayKeyAt(new Date()), uid: auth.currentUser?.uid });
+  const button = form.querySelector('button[type="submit"]'); if (button) button.disabled = true;
+  try {
+    const ref = doc(collection(db, COL));
+    await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+    await loadAdmin();
+    const status = document.querySelector(".shop-admin-msg");
+    if (status) { status.textContent = '"' + name + '" adicionado à lista compartilhada.'; status.hidden = false; }
+    document.querySelector("#shopAdminName")?.focus();
+  } catch (e) {
+    console.error("RH Città - inclusão de item pela Gestão:", e);
+    if (msg) { msg.textContent = e?.code === "permission-denied" ? "Sem permissão. Confira as regras do Firestore." : "Não foi possível adicionar. Tente novamente."; msg.hidden = false; }
+    if (button) button.disabled = false;
+  } finally { adminAddBusy = false; }
+}
+
 async function onAdminClick(event) {
   if (event.target.closest("[data-shop-reload]")) return loadAdmin();
   if (event.target.closest("[data-shop-copy]")) {
