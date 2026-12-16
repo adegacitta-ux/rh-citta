@@ -21,7 +21,7 @@ function availableSteps() {
     { tab:"ganhos", selector:'[data-emp-tab="ganhos"]', title:"8. Abrir Meus ganhos", text:"Toque em Ganhos na barra inferior para consultar os valores dos dias trabalhados e os pagamentos disponíveis para sua conta." },
     { tab:"ganhos", selector:'[data-emp-view="ganhos"] .emp-help summary', title:"9. Entender como os ganhos são calculados", text:"Se tiver dúvida sobre os valores, abra Como é calculado. Ali você encontra a explicação sobre horas trabalhadas, taxa de serviço, gorjetas, descontos e dias já pagos." },
     { tab:"agenda", selector:'[data-emp-tab="agenda"]', title:"10. Abrir a Agenda", text:"Toque em Agenda na barra inferior para consultar suas escalas e convocações. Confira essa tela com frequência para não perder pedidos de confirmação." },
-    { tab:"agenda", selector:["#myCalendar","#myShifts"], title:"11. Consultar suas escalas", text:"Aqui aparecem o calendário e suas escalas. Toque em um dia ou em uma escala para conferir os detalhes. Observe se a convocação está aguardando resposta ou já foi confirmada.", },
+    { tab:"agenda", selector:["#myShifts","#myCalendar"], title:"11. Consultar suas escalas", text:"Aqui aparecem o calendário e suas escalas. Toque em um dia ou em uma escala para conferir os detalhes. Observe se a convocação está aguardando resposta ou já foi confirmada.", },
     { tab:"agenda", selector:"#unavailableForm", title:"12. Avisar que não pode trabalhar", text:"Se não puder trabalhar em algum dia, escolha a data neste campo. Se quiser, informe o motivo e toque em Avisar. Faça isso com antecedência para o RH conseguir organizar a escala." },
     { selector:"[data-emp-more]", title:"13. Abrir o menu Mais", text:"Toque em Mais para abrir as outras funções disponíveis. Nem todas as pessoas terão exatamente as mesmas opções: a lista depende do que o RH liberou para cada função." },
     { openMore:true, selector:"#employeeMoreSheet [data-emp-tab]", title:"14. Encontrar as outras funções", text:"As opções adicionais aparecem nesta lista. Toque no nome da função que deseja abrir, por exemplo Academia Città ou Boas-vindas. Para voltar às telas principais, use os botões da barra inferior." }
@@ -90,7 +90,8 @@ async function findVisibleTarget(selectors) {
     for (const selector of list) {
       const target = [...document.querySelectorAll(selector)].find(el => {
         const style = getComputedStyle(el);
-        return el.getClientRects().length && style.visibility !== "hidden" && style.display !== "none";
+        const rect = el.getBoundingClientRect();
+        return el.getClientRects().length && rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
       });
       if (target) return target;
     }
