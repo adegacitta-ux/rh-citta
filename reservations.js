@@ -623,7 +623,7 @@ async function createRhReservation() {
   const phone = document.getElementById("rhReservationPhone").value.trim();
   const people = Number(document.getElementById("rhReservationPeople").value);
   const note = document.getElementById("rhReservationNote").value.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+  if (!isValidManualDate(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)
       || name.length < 2 || !Number.isInteger(people) || people < 1 || people > 300) {
     setStatus("Preencha data, horário, nome e uma quantidade de 1 a 300 pessoas.", true); return;
   }
