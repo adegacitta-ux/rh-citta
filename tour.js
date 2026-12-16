@@ -1,11 +1,10 @@
 import { auth } from "./firebase.js";
 
-const VERSION = "2";
+const VERSION = "3";
 const STORAGE_PREFIX = "rhCittaGuidedTour:";
 let active = false;
 let stepIndex = 0;
 let steps = [];
-let currentTarget = null;
 let root = null;
 let paintToken = 0;
 
@@ -23,23 +22,24 @@ function hasTab(id) {
 }
 function availableSteps() {
   const items = [
-    { id: "ponto", tab: "ponto", selector: "#employeeClockActions .emp-clock-btn, #employeeClockActions button", title: "Registrar ponto", text: "Este é o botão para registrar sua entrada ou saída. A marcação só é liberada quando você está dentro da área permitida do Città." },
-    { id: "checklist", tab: "checklist", selector: "#employeeChecklist", title: "Checklist", text: "Aqui aparecem as tarefas da sua função. Toque em cada tarefa para marcar o que já foi concluído.", requiresTab: "checklist" },
-    { id: "ganhos", tab: "ganhos", selector: "#employeeEarnings", title: "Seus ganhos", text: "Nesta tela você acompanha os valores dos dias trabalhados, pagamentos e informações disponíveis para sua conta." },
-    { id: "agenda", tab: "agenda", selector: '[data-emp-view="agenda"]', title: "Agenda e escalas", text: "Aqui você consulta suas escalas, responde às convocações e informa quando não poderá trabalhar." },
-    { id: "mais", selector: "[data-emp-more]", title: "Menu Mais", text: "Toque aqui para abrir as outras áreas do RH Città, como Academia, Boas-vindas e outras opções liberadas para você." },
-    { id: "mais-opcoes", openMore: true, selector: "#employeeMoreSheet [data-emp-tab]", title: "Outras áreas", text: "Estas são as opções adicionais disponíveis para sua conta. A lista pode variar conforme as permissões liberadas pelo RH." }
+    { tab: "ponto", selector: "#employeeClockActions .emp-clock-btn, #employeeClockActions button", title: "Ponto", text: "Aqui você registra sua entrada ou saída e consulta seus últimos registros. A marcação só funciona dentro da área permitida do Città." },
+    { tab: "checklist", selector: "#employeeChecklist .ck-item .ck-check", title: "Checklist", text: "As tarefas do seu turno aparecem aqui. Toque no quadrado de uma tarefa depois de concluí-la. O RH confere e aprova o XP.", requiresTab: "checklist" },
+    { tab: "ganhos", selector: "#employeeEarnings .emp-card, #employeeEarnings > *", title: "Seus ganhos", text: "Acompanhe os valores dos dias trabalhados e consulte os pagamentos disponíveis para sua conta." },
+    { tab: "agenda", selector: "#myShifts, #myCalendar, [data-emp-view='agenda'] .emp-card", title: "Agenda", text: "Confira suas escalas, responda às convocações e informe os dias em que não poderá trabalhar." },
+    { selector: "[data-emp-more]", title: "Menu Mais", text: "As outras áreas do RH ficam reunidas neste menu. Toque em Mais para abrir as opções disponíveis para sua conta." },
+    { openMore: true, selector: "#employeeMoreSheet [data-emp-tab]", title: "Outras opções", text: "Aqui você encontra recursos como Boas-vindas, Academia Città e outras áreas liberadas pelo RH." }
   ];
   return items.filter(item => !item.requiresTab || hasTab(item.requiresTab));
 }
 function ensureRoot() {
   if (root) return root;
   root = document.createElement("div");
+  root.id = "rh-guided-tour";
   root.className = "rh-tour";
   root.innerHTML = `
-    <div class="rh-tour-scrim" aria-hidden="true"></div>
-    <section class="rh-tour-card" role="dialog" aria-modal="true" aria-labelledby="rhTourTitle">
-      <div class="rh-tour-top"><span class="rh-tour-kicker">CONHEÇA O RH CITTÀ</span><button type="button" class="rh-tour-close" data-tour-close aria-label="Fechar tour">×</button></div>
+    <div class="rh-tour-backdrop" aria-hidden="true"></div>
+    <section class="rh-tour-dialog" role="dialog" aria-modal="true" aria-labelledby="rhTourTitle">
+      <div class="rh-tour-header"><span class="rh-tour-kicker">GUIA DO RH CITTÀ</span><button type="button" class="rh-tour-close" data-tour-close aria-label="Fechar tour">×</button></div>
       <div class="rh-tour-progress" aria-hidden="true"><span></span></div>
       <p class="rh-tour-count"></p><h2 id="rhTourTitle"></h2><p class="rh-tour-copy"></p>
       <div class="rh-tour-actions"><button type="button" class="rh-tour-skip" data-tour-skip>Pular tour</button><div><button type="button" class="rh-tour-prev" data-tour-prev>Voltar</button><button type="button" class="rh-tour-next" data-tour-next>Próximo</button></div></div>
@@ -59,62 +59,53 @@ function onKeydown(event) {
   if (event.key === "ArrowRight") move(1);
   if (event.key === "ArrowLeft") move(-1);
 }
-function clearSpotlight() {
-  currentTarget?.classList.remove("rh-tour-spotlight");
-  currentTarget = null;
-}
 function delay(ms) {
   return new Promise(resolve => window.setTimeout(resolve, ms));
-}
-async function waitForTarget(selector, attempts = 16) {
-  for (let i = 0; i < attempts; i++) {
-    const target = document.querySelector(selector);
-    if (target && target.getClientRects().length) return target;
-    await delay(150);
-  }
-  return null;
 }
 async function navigateToStep(item) {
   if (item.tab) {
     const visible = document.querySelector(`[data-emp-view="${item.tab}"]:not([hidden])`);
     if (!visible) {
-      let tabButton = document.querySelector(`[data-emp-tab="${item.tab}"]`);
-      if (tabButton && tabButton.closest("#employeeMoreSheet")) {
-        const moreButton = document.querySelector("[data-emp-more]");
-        if (moreButton && document.getElementById("employeeMoreSheet")?.hidden) {
-          moreButton.click();
+      let button = document.querySelector(`[data-emp-tab="${item.tab}"]`);
+      if (button?.closest("#employeeMoreSheet")) {
+        const more = document.querySelector("[data-emp-more]");
+        if (more && document.getElementById("employeeMoreSheet")?.hidden) {
+          more.click();
           await delay(120);
         }
-        tabButton = document.querySelector(`#employeeMoreSheet [data-emp-tab="${item.tab}"]`);
+        button = document.querySelector(`#employeeMoreSheet [data-emp-tab="${item.tab}"]`);
       }
-      tabButton?.click();
-      await delay(280);
+      button?.click();
+      await delay(350);
     }
   }
   if (item.openMore) {
     const sheet = document.getElementById("employeeMoreSheet");
     if (sheet?.hidden) {
       document.querySelector("[data-emp-more]")?.click();
-      await delay(160);
+      await delay(180);
     }
   }
+}
+async function findVisibleTarget(selector) {
+  for (let i = 0; i < 18; i++) {
+    const target = document.querySelector(selector);
+    if (target && target.getClientRects().length) return target;
+    await delay(120);
+  }
+  return null;
 }
 async function paint() {
   if (!active || !steps.length) return;
   const token = ++paintToken;
-  clearSpotlight();
   const item = steps[stepIndex];
   await navigateToStep(item);
   if (!active || token !== paintToken) return;
-  currentTarget = await waitForTarget(item.selector);
+  const target = await findVisibleTarget(item.selector);
   if (!active || token !== paintToken) return;
-  if (!currentTarget) {
-    move(1);
-    return;
-  }
-  currentTarget.classList.add("rh-tour-spotlight");
-  currentTarget.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "smooth" });
-  const card = root.querySelector(".rh-tour-card");
+  // Nunca destaca um painel inteiro: apenas leva o elemento relevante à área visível.
+  if (target) target.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "smooth" });
+  const card = root.querySelector(".rh-tour-dialog");
   card.querySelector(".rh-tour-count").textContent = `ETAPA ${stepIndex + 1} DE ${steps.length}`;
   card.querySelector("h2").textContent = item.title;
   card.querySelector(".rh-tour-copy").textContent = item.text;
@@ -144,14 +135,13 @@ function finish() {
   if (!active) return;
   active = false;
   paintToken++;
-  clearSpotlight();
   if (root) root.hidden = true;
   document.body.classList.remove("rh-tour-open");
   markCompleted();
 }
 function install(app) {
-  if (app.dataset.guidedTourInstalled === "2") return;
-  app.dataset.guidedTourInstalled = "2";
+  if (app.dataset.guidedTourInstalled === "3") return;
+  app.dataset.guidedTourInstalled = "3";
   const sheet = app.querySelector("#employeeMoreSheet");
   if (sheet && !sheet.querySelector("[data-guided-tour-start]")) {
     const button = document.createElement("button");
@@ -172,7 +162,7 @@ function install(app) {
   });
   if (!completed()) window.setTimeout(() => {
     if (document.querySelector(".emp-app") === app) start();
-  }, 650);
+  }, 700);
 }
 const observer = new MutationObserver(() => {
   const app = document.querySelector(".emp-app");
