@@ -618,7 +618,7 @@ async function createRhReservation() {
     setStatus("Preencha data, horário, nome e uma quantidade de 1 a 300 pessoas.", true); return;
   }
   const ref = doc(collection(db, "reservations"));
-  await setDoc(ref, { source:"rh_manual", date, time, name, phone, people, note, status:"confirmed",
+  await setDoc(ref, { source:"rh_manual", date, time, name, phone, people, note, description:note, status:"confirmed",
     calendarSyncStatus:"pending", createdAt:serverTimestamp(), updatedAt:serverTimestamp(), createdBy:auth.currentUser.uid });
   document.getElementById("rhReservationForm").reset();
   document.getElementById("rhReservationDate").value = currentDate;
@@ -630,11 +630,13 @@ async function editRhReservation(id) {
   const name=prompt("Nome da reserva:",item.name||""); if(name===null)return;
   const date=prompt("Data (AAAA-MM-DD):",item.date||currentDate); if(date===null)return;
   const time=prompt("Horário (HH:MM):",item.time||"20:00"); if(time===null)return;
+  const phone=prompt("WhatsApp (opcional):",item.phone||""); if(phone===null)return;
+  const note=prompt("Observações:",item.note||""); if(note===null)return;
   const people=Number(prompt("Quantidade de pessoas:",String(item.people||1)));
   if(name.trim().length<2 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isInteger(people) || people<1 || people>300) {
     setStatus("Dados inválidos. A reserva não foi alterada.",true); return;
   }
-  await updateDoc(doc(db,"reservations",id),{name:name.trim(),date,time,people,updatedAt:serverTimestamp(),calendarSyncStatus:"pending"});
+  await updateDoc(doc(db,"reservations",id),{name:name.trim(),date,time,phone:phone.trim(),note:note.trim(),description:note.trim(),people,updatedAt:serverTimestamp(),calendarSyncStatus:"pending"});
   await loadSavedData(); await loadMonthlyData();
   setStatus("Reserva atualizada no RH. A agenda Google será atualizada automaticamente.",false);
 }
@@ -677,15 +679,15 @@ async function saveWalkIns() {
   setStatus("Estimativa de clientes sem reserva salva.", false);
 }
 export async function renderReservationsPage(container) {
-  container.innerHTML = '<div class="welcome-row"><div><div class="eyebrow">PLANEJAMENTO OPERACIONAL</div><h1>Reservas</h1><p class="muted">Consulte as reservas do Google Calendar e estime a equipe necessária.</p></div><span class="demo-tag">ACESSO ADMINISTRATIVO</span></div>' +
+  container.innerHTML = '<div class="welcome-row"><div><div class="eyebrow">PLANEJAMENTO OPERACIONAL</div><h1>Reservas</h1><p class="muted">Cadastre reservas no RH, sincronize com o Google Calendar e estime a equipe necessária.</p></div><span class="demo-tag">ACESSO ADMINISTRATIVO</span></div>' +
     '<section class="panel reservation-manual-panel"><div class="panel-heading"><div><div class="eyebrow">CADASTRO PELO RH</div><h2>Nova reserva</h2><p class="muted">A reserva será salva no RH e enviada automaticamente à agenda Google.</p></div></div><form id="rhReservationForm" class="reservation-manual-form"><label>Data<input id="rhReservationDate" type="date" required></label><label>Horário<input id="rhReservationTime" type="time" value="20:00" required></label><label>Nome<input id="rhReservationName" maxlength="80" required placeholder="Nome do cliente"></label><label>WhatsApp (opcional)<input id="rhReservationPhone" type="tel" maxlength="20" placeholder="(19) 99999-9999"></label><label>Quantidade de pessoas<input id="rhReservationPeople" type="number" min="1" max="300" required></label><label class="wide">Observações<input id="rhReservationNote" maxlength="300" placeholder="Aniversário, preferência de mesa..."></label><button class="btn btn-dark" type="submit">Salvar reserva e enviar à agenda</button></form></section>' +
     '<section class="panel rv-site-pending-panel" id="sitePendingPanel" hidden></section>' +
     '<details class="panel rv-admin" id="publicReservationPanel"><summary>🌐 Página de reservas dos clientes</summary></details>' +
-    '<div class="panel reservation-connect-panel"><div><div class="eyebrow">GOOGLE CALENDAR · SOMENTE LEITURA</div><h2>Agenda de reservas</h2><p class="muted">O ERP consulta a agenda adegacitta@gmail.com. Nenhum evento será criado, editado ou excluído.</p></div><div class="reservation-connect-actions"><label>Data de operação<input id="reservationDate" type="date"></label><button class="btn btn-outline" id="connectReservations" type="button">Conectar agenda</button><button class="btn btn-dark" id="syncReservations" type="button">Importar / atualizar reservas</button></div><p class="calendar-sync-status" id="reservationSyncStatus" role="status">Conecte sua agenda para importar as reservas. O acesso será somente de leitura.</p></div>' +
+    '<div class="panel reservation-connect-panel"><div><div class="eyebrow">IMPORTAR RESERVAS DO GOOGLE CALENDAR</div><h2>Agenda de reservas</h2><p class="muted">Importe eventos digitados diretamente na agenda adegacitta@gmail.com. Reservas cadastradas pelo RH são enviadas e atualizadas automaticamente pela integração do Firebase.</p></div><div class="reservation-connect-actions"><label>Data de operação<input id="reservationDate" type="date"></label><button class="btn btn-outline" id="connectReservations" type="button">Conectar agenda</button><button class="btn btn-dark" id="syncReservations" type="button">Importar / atualizar reservas</button></div><p class="calendar-sync-status" id="reservationSyncStatus" role="status">Conecte sua agenda para importar as reservas. O acesso será somente de leitura.</p></div>' +
     '<div class="reservation-view-switch"><button type="button" class="btn btn-outline active" id="showDailyReservations">Visão diária</button><button type="button" class="btn btn-outline" id="showMonthlyReservations">Visão mensal</button></div>' +
     '<section id="reservationDailyView">' +
     '<div class="stats-grid" id="reservationStats"><article class="stat-card"><div class="stat-top"><span>Reservas no dia</span></div><strong>—</strong></article></div>' +
-    '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">LISTA DO DIA</div><h2>Reservas importadas</h2></div></div><div id="reservationList"><p class="muted">Carregando...</p></div></div>' +
+    '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">LISTA DO DIA</div><h2>Reservas do dia</h2></div></div><div id="reservationList"><p class="muted">Carregando...</p></div></div>' +
     '<div class="panel reservation-planning-panel"><div><div class="eyebrow">PREVISÃO DE MOVIMENTO</div><h2>Clientes sem reserva</h2><p class="muted">Informe uma estimativa adicional para clientes que chegam sem reserva. Esse número será somado ao público previsto.</p></div><div class="reservation-walkin-control"><label>Clientes adicionais estimados<input id="walkInEstimate" type="number" min="0" max="1000" step="1" value="0"></label><button class="btn btn-outline" id="saveWalkIns" type="button">Salvar estimativa</button></div><div class="eyebrow">DIMENSIONAMENTO DE FREELANCERS</div><div id="reservationStaffing"><p class="muted">Calculando...</p></div></div></section>' +
     '<section id="reservationMonthlyView" hidden><div class="panel reservation-month-panel"><div class="reservation-month-toolbar"><div><div class="eyebrow">PLANEJAMENTO DO MÊS</div><h2 id="reservationMonthLabel">Mês</h2></div><div class="reservation-month-actions"><input id="reservationMonth" type="month"><button class="btn btn-dark" id="syncReservationsMonth" type="button">Importar mês</button></div></div><div class="reservation-month-summary" id="reservationMonthSummary"></div><div class="reservation-month-grid" id="reservationMonthlyCalendar"></div><p class="muted reservation-month-note">Selecione qualquer dia para abrir sua visão diária. A previsão mensal soma o público estimado de cada dia; não representa pessoas únicas.</p></div></section>';
   currentDate = todayInSaoPaulo();
