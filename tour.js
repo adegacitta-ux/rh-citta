@@ -1,12 +1,13 @@
 import { auth } from "./firebase.js";
 
-const VERSION = "1";
+const VERSION = "2";
 const STORAGE_PREFIX = "rhCittaGuidedTour:";
 let active = false;
 let stepIndex = 0;
 let steps = [];
 let currentTarget = null;
 let root = null;
+let paintToken = 0;
 
 function storageKey() {
   return STORAGE_PREFIX + (auth.currentUser?.uid || "local");
@@ -17,15 +18,19 @@ function completed() {
 function markCompleted() {
   try { localStorage.setItem(storageKey(), VERSION); } catch {}
 }
+function hasTab(id) {
+  return !!document.querySelector(`[data-emp-tab="${id}"]`);
+}
 function availableSteps() {
   const items = [
-    { selector: '[data-emp-tab="ponto"]', title: "Ponto", text: "Aqui você registra sua entrada e saída e consulta os últimos registros. A marcação continua seguindo a regra de localização do Città." },
-    { selector: '[data-emp-tab="checklist"]', title: "Checklist", text: "Consulte as tarefas disponíveis para sua função e marque o que já foi concluído." },
-    { selector: '[data-emp-tab="ganhos"]', title: "Ganhos", text: "Acompanhe seus ganhos e os dias em aberto. Os valores ficam protegidos e podem ser exibidos quando você tocar para ver." },
-    { selector: '[data-emp-tab="agenda"]', title: "Agenda", text: "Confira suas escalas, responda às convocações e informe os dias em que não poderá trabalhar." },
-    { selector: '[data-emp-more]', title: "Mais opções", text: "As outras áreas ficam reunidas aqui, como Boas-vindas, Academia Città e recursos adicionais liberados para você." }
+    { id: "ponto", tab: "ponto", selector: "#employeeClockActions .emp-clock-btn, #employeeClockActions button", title: "Registrar ponto", text: "Este é o botão para registrar sua entrada ou saída. A marcação só é liberada quando você está dentro da área permitida do Città." },
+    { id: "checklist", tab: "checklist", selector: "#employeeChecklist", title: "Checklist", text: "Aqui aparecem as tarefas da sua função. Toque em cada tarefa para marcar o que já foi concluído.", requiresTab: "checklist" },
+    { id: "ganhos", tab: "ganhos", selector: "#employeeEarnings", title: "Seus ganhos", text: "Nesta tela você acompanha os valores dos dias trabalhados, pagamentos e informações disponíveis para sua conta." },
+    { id: "agenda", tab: "agenda", selector: '[data-emp-view="agenda"]', title: "Agenda e escalas", text: "Aqui você consulta suas escalas, responde às convocações e informa quando não poderá trabalhar." },
+    { id: "mais", selector: "[data-emp-more]", title: "Menu Mais", text: "Toque aqui para abrir as outras áreas do RH Città, como Academia, Boas-vindas e outras opções liberadas para você." },
+    { id: "mais-opcoes", openMore: true, selector: "#employeeMoreSheet [data-emp-tab]", title: "Outras áreas", text: "Estas são as opções adicionais disponíveis para sua conta. A lista pode variar conforme as permissões liberadas pelo RH." }
   ];
-  return items.filter(item => document.querySelector(item.selector));
+  return items.filter(item => !item.requiresTab || hasTab(item.requiresTab));
 }
 function ensureRoot() {
   if (root) return root;
@@ -41,7 +46,7 @@ function ensureRoot() {
     </section>`;
   document.body.appendChild(root);
   root.addEventListener("click", event => {
-    if (event.target.closest("[data-tour-close],[data-tour-skip]")) finish(false);
+    if (event.target.closest("[data-tour-close],[data-tour-skip]")) finish();
     if (event.target.closest("[data-tour-prev]")) move(-1);
     if (event.target.closest("[data-tour-next]")) move(1);
   });
@@ -50,7 +55,7 @@ function ensureRoot() {
 }
 function onKeydown(event) {
   if (!active) return;
-  if (event.key === "Escape") finish(false);
+  if (event.key === "Escape") finish();
   if (event.key === "ArrowRight") move(1);
   if (event.key === "ArrowLeft") move(-1);
 }
@@ -58,17 +63,57 @@ function clearSpotlight() {
   currentTarget?.classList.remove("rh-tour-spotlight");
   currentTarget = null;
 }
-function paint() {
+function delay(ms) {
+  return new Promise(resolve => window.setTimeout(resolve, ms));
+}
+async function waitForTarget(selector, attempts = 16) {
+  for (let i = 0; i < attempts; i++) {
+    const target = document.querySelector(selector);
+    if (target && target.getClientRects().length) return target;
+    await delay(150);
+  }
+  return null;
+}
+async function navigateToStep(item) {
+  if (item.tab) {
+    const visible = document.querySelector(`[data-emp-view="${item.tab}"]:not([hidden])`);
+    if (!visible) {
+      let tabButton = document.querySelector(`[data-emp-tab="${item.tab}"]`);
+      if (tabButton && tabButton.closest("#employeeMoreSheet")) {
+        const moreButton = document.querySelector("[data-emp-more]");
+        if (moreButton && document.getElementById("employeeMoreSheet")?.hidden) {
+          moreButton.click();
+          await delay(120);
+        }
+        tabButton = document.querySelector(`#employeeMoreSheet [data-emp-tab="${item.tab}"]`);
+      }
+      tabButton?.click();
+      await delay(280);
+    }
+  }
+  if (item.openMore) {
+    const sheet = document.getElementById("employeeMoreSheet");
+    if (sheet?.hidden) {
+      document.querySelector("[data-emp-more]")?.click();
+      await delay(160);
+    }
+  }
+}
+async function paint() {
   if (!active || !steps.length) return;
+  const token = ++paintToken;
   clearSpotlight();
   const item = steps[stepIndex];
-  currentTarget = document.querySelector(item.selector);
-  if (!currentTarget) { finish(false); return; }
-  if (item.selector === '[data-emp-more]') {
-    // Mantém o menu fechado para destacar o próprio botão Mais.
+  await navigateToStep(item);
+  if (!active || token !== paintToken) return;
+  currentTarget = await waitForTarget(item.selector);
+  if (!active || token !== paintToken) return;
+  if (!currentTarget) {
+    move(1);
+    return;
   }
   currentTarget.classList.add("rh-tour-spotlight");
-  currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  currentTarget.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "smooth" });
   const card = root.querySelector(".rh-tour-card");
   card.querySelector(".rh-tour-count").textContent = `ETAPA ${stepIndex + 1} DE ${steps.length}`;
   card.querySelector("h2").textContent = item.title;
@@ -91,23 +136,24 @@ function move(direction) {
   if (!active) return;
   const next = stepIndex + direction;
   if (next < 0) return;
-  if (next >= steps.length) { finish(true); return; }
+  if (next >= steps.length) { finish(); return; }
   stepIndex = next;
   paint();
 }
-function finish(wasCompleted) {
+function finish() {
   if (!active) return;
   active = false;
+  paintToken++;
   clearSpotlight();
   if (root) root.hidden = true;
   document.body.classList.remove("rh-tour-open");
-  // Fechar ou pular também dispensa a abertura automática; o tour continua disponível no menu Mais.\n  markCompleted();
+  markCompleted();
 }
 function install(app) {
-  if (app.dataset.guidedTourInstalled === "1") return;
-  app.dataset.guidedTourInstalled = "1";
+  if (app.dataset.guidedTourInstalled === "2") return;
+  app.dataset.guidedTourInstalled = "2";
   const sheet = app.querySelector("#employeeMoreSheet");
-  if (sheet) {
+  if (sheet && !sheet.querySelector("[data-guided-tour-start]")) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "rh-tour-restart";
