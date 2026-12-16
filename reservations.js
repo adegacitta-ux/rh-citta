@@ -643,7 +643,7 @@ async function editRhReservation(id) {
   const phone=prompt("WhatsApp (opcional):",item.phone||""); if(phone===null)return;
   const note=prompt("Observações:",item.note||""); if(note===null)return;
   const people=Number(prompt("Quantidade de pessoas:",String(item.people||1)));
-  if(name.trim().length<2 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isInteger(people) || people<1 || people>300) {
+  if(name.trim().length<2 || !isValidManualDate(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isInteger(people) || people<1 || people>300) {
     setStatus("Dados inválidos. A reserva não foi alterada.",true); return;
   }
   await updateDoc(doc(db,"reservations",id),{name:name.trim(),date,time,phone:phone.trim(),note:note.trim(),description:note.trim(),people,updatedAt:serverTimestamp(),calendarSyncStatus:"pending"});
