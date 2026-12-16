@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eventIdFor, buildEvent, buildManualEvent, addHours, isSiteReservation, isRhManualReservation, isSiteEvent, reservationChanged, becameCancelled, becameConfirmed, eventSummary, calendarCountsByDate } from "./agenda.mjs";
+import { eventIdFor, buildEvent, buildManualEvent, addHours, isSiteReservation, isRhManualReservation, isSiteEvent, reservationChanged, isValidCalendarDate, becameCancelled, becameConfirmed, eventSummary, calendarCountsByDate } from "./agenda.mjs";
 import { parseReservationGuests } from "../reservas-parse.mjs";
 
 const data = { source: "site", date: "2026-12-19", time: "20:00", name: "Maria (Silva)", phone: "19988887777", people: 4, note: "Aniversário (Ana)", status: "pending" };
@@ -106,4 +106,11 @@ test("reservas manuais do RH entram na lotação, mas reservas do site não dupl
 test("alteração de reserva manual aciona sincronização", () => {
   assert.equal(reservationChanged(manual, { ...manual, people: 14 }), true);
   assert.equal(reservationChanged(manual, { ...manual, calendarSyncStatus:"synced" }), false);
+});
+
+test("data manual rejeita datas inexistentes", () => {
+  assert.equal(isValidCalendarDate("2026-12-15"), true);
+  assert.equal(isValidCalendarDate("2026-02-31"), false);
+  assert.equal(isValidCalendarDate("2026-13-01"), false);
+  assert.equal(isValidCalendarDate("2026-2-01"), false);
 });
