@@ -184,6 +184,7 @@ async function onAdminSubmit(event) {
   try {
     const ref = doc(collection(db, COL));
     await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+    adminAddBusy = false;
     await loadAdmin();
     const status = document.querySelector(".shop-admin-msg");
     if (status) { status.textContent = '"' + name + '" adicionado à lista compartilhada.'; status.hidden = false; }
