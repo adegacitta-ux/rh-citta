@@ -110,7 +110,10 @@ export function becameConfirmed(before, after) {
 // quantidade = soma de "N pessoas" da descrição (ou do título). Eventos criados pelo site ficam de fora
 // (já estão em reservation_counts).
 export function isSiteEvent(event) {
-  return Boolean(event && event.extendedProperties && event.extendedProperties.private && event.extendedProperties.private.rhCittaReservationId);
+  const meta = event && event.extendedProperties && event.extendedProperties.private;
+  if (!meta || !meta.rhCittaReservationId) return false;
+  // Site reservations already occupy reservation_counts; RH manual reservations must count here.
+  return !meta.rhCittaSource || meta.rhCittaSource === "site";
 }
 export function isCalendarReservation(event) {
   if (!event || event.status === "cancelled" || isSiteEvent(event)) return false;
