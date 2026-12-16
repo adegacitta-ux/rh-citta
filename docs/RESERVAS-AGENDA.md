@@ -1,8 +1,8 @@
-# Reservas do site → agenda do Google
+# Reservas do RH e do site → agenda do Google
 
-Cada reserva feita em `reservar.html` vira um evento na agenda **adegacitta@gmail.com**
+Cada reserva feita em `reservar.html` e cada reserva cadastrada manualmente na tela **Reservas** do RH viram um evento na agenda **adegacitta@gmail.com**
 ("Reserva 20:00 - Maria - 4 pessoas", 2 horas, com WhatsApp e observação na descrição).
-Se o RH cancelar a reserva (botão **Cancelar reserva** em Reservas), o evento some da agenda.
+Se o RH editar uma reserva manual, o evento é atualizado. Se cancelar, o evento some da agenda. Reservas cadastradas no RH ficam identificadas como `source: "rh_manual"` e exibem o estado da sincronização.
 
 Quem faz isso é uma Cloud Function (`functions/`), por isso precisa do plano **Blaze**.
 Custo esperado: zero ou centavos. Cada reserva usa uma execução curta, e a cota grátis
@@ -30,10 +30,10 @@ demora um pouco para liberar as APIs recém-ligadas).
 
 ## Como funciona
 
-- `reservaNaAgenda`: quando nasce um documento em `reservations` com `source: "site"`, cria o evento
+- `reservaNaAgenda`: quando nasce um documento em `reservations` com `source: "site"` ou `source: "rh_manual"`, cria o evento
   com id fixo (`rc` + id da reserva em hexadecimal), então nunca duplica. Grava na reserva
   `googleEventId`, `googleCalendarId` e `calendarSyncedAt` (ou `calendarError` se a agenda recusar).
-- `reservaCanceladaNaAgenda`: quando a reserva do site muda para `cancelled`, apaga o evento.
+- `reservaCanceladaNaAgenda`: quando uma reserva do site ou do RH muda para `cancelled`, apaga o evento. Para reservas manuais, alterações de data, horário, nome, telefone, quantidade ou observação atualizam o mesmo evento; o botão **Tentar sincronizar** solicita nova tentativa.
 - O botão **Importar** da tela Reservas ignora esses eventos (eles já estão no RH),
   para a mesma reserva não aparecer duas vezes.
 - `lotacaoDaAgenda` (a cada 15 min, Cloud Scheduler): lê a agenda de hoje até a antecedência
