@@ -37,8 +37,8 @@ async function calendar(method, url, data) {
 export const reservaNaAgenda = onDocumentCreated("reservations/{reservationId}", async event => {
   const data = event.data && event.data.data();
   const id = event.params.reservationId;
-  if (!isSiteReservation(data)) return;
-  const res = await calendar("POST", BASE, buildEvent(id, data));
+  if (!isCalendarManagedReservation(data)) return;
+  const res = await calendar("POST", BASE, reservationCalendarEvent(id, data));
   // 409 = já criado numa tentativa anterior (mesmo id): está tudo certo.
   if (res.status !== 200 && res.status !== 409) {
     logger.error("Agenda recusou a reserva", { id, status: res.status, body: res.data });
@@ -48,7 +48,7 @@ export const reservaNaAgenda = onDocumentCreated("reservations/{reservationId}",
   }
   await event.data.ref.update({
     googleEventId: eventIdFor(id), googleCalendarId: CALENDAR_ID,
-    calendarSyncedAt: FieldValue.serverTimestamp(), calendarError: FieldValue.delete()
+    calendarSyncedAt: FieldValue.serverTimestamp(), calendarSyncStatus: "synced", calendarError: FieldValue.delete()
   });
   logger.info("Reserva na agenda", { id, date: data.date, time: data.time, people: data.people });
 });
