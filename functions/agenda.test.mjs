@@ -53,7 +53,7 @@ test("confirmação detectada só na mudança para confirmed", () => {
   assert.equal(becameConfirmed({ ...data, source: "google" }, { ...data, source: "google", status: "confirmed" }), false);
 });
 
-import { isCalendarReservation, peopleInEvent, eventDays, calendarCountsByDate, countChanges } from "./agenda.mjs";
+import { isCalendarReservation, peopleInEvent, eventDays, countChanges } from "./agenda.mjs";
 test("lotação: conta reservas da agenda, sem as do site nem canceladas", () => {
   const events = [
     { summary: "Reservas", description: "CAROL - 16 PESSOAS (PARTE SUPERIOR)<br>Sueli - 6 pessoas", start: { date: "2026-12-19" }, end: { date: "2026-12-20" } },
