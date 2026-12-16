@@ -1,6 +1,6 @@
 import { auth } from "./firebase.js";
 
-const VERSION = "5";
+const VERSION = "6";
 const STORAGE_PREFIX = "rhCittaGuidedTour:";
 let active = false, stepIndex = 0, steps = [], root = null, paintToken = 0, currentTarget = null;
 
@@ -166,8 +166,8 @@ function finish() {
   document.body.classList.remove("rh-tour-open");markCompleted();
 }
 function install(app) {
-  if(app.dataset.guidedTourInstalled==="5")return;
-  app.dataset.guidedTourInstalled="5";
+  if(app.dataset.guidedTourInstalled==="6")return;
+  app.dataset.guidedTourInstalled="6";
   const sheet=app.querySelector("#employeeMoreSheet");
   if(sheet&&!sheet.querySelector("[data-guided-tour-start]")){
     const button=document.createElement("button");button.type="button";button.className="rh-tour-restart";
