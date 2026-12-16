@@ -1,8 +1,11 @@
-/* Tour guiado RH Città — diálogo fixo, isolado e responsivo */
+/* RH Città — spotlight com seta dinâmica por etapa */
 #rh-guided-tour.rh-tour[hidden]{display:none!important}
-#rh-guided-tour.rh-tour{position:fixed!important;inset:0!important;z-index:2147483000!important;display:block!important;isolation:isolate!important;font-family:"DM Sans",Arial,sans-serif;pointer-events:auto!important}
-#rh-guided-tour .rh-tour-backdrop{position:fixed!important;inset:0!important;background:rgba(22,25,32,.48)!important}
-#rh-guided-tour .rh-tour-dialog{position:fixed!important;top:calc(env(safe-area-inset-top,0px) + 14px)!important;left:12px!important;right:12px!important;bottom:auto!important;width:auto!important;max-width:520px!important;max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 28px)!important;overflow:auto!important;margin:0 auto!important;padding:17px 17px 15px!important;background:#fff!important;color:#262b35!important;border:1px solid #e5e7eb!important;border-radius:16px!important;box-shadow:0 18px 55px rgba(16,24,40,.28)!important;z-index:2!important}
+#rh-guided-tour.rh-tour{position:fixed!important;inset:0!important;z-index:2147483000!important;display:block!important;isolation:isolate!important;font-family:"DM Sans",Arial,sans-serif;pointer-events:none!important}
+#rh-guided-tour .rh-tour-svg{position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;overflow:visible!important;z-index:0!important;pointer-events:none!important}
+#rh-guided-tour .rh-tour-dim{fill:rgba(22,25,32,.55)!important;fill-rule:evenodd!important}
+#rh-guided-tour .rh-tour-ring{fill:none!important;stroke:#fff!important;stroke-width:3!important;filter:drop-shadow(0 0 5px #713c36)!important}
+#rh-guided-tour .rh-tour-arrow,#rh-guided-tour .rh-tour-arrowhead{fill:none!important;stroke:#713c36!important;stroke-width:5!important;stroke-linecap:round!important;stroke-linejoin:round!important;filter:drop-shadow(0 1px 2px #fff)!important}
+#rh-guided-tour .rh-tour-dialog{position:fixed!important;top:12px;left:12px!important;right:12px!important;bottom:auto;width:auto!important;max-width:520px!important;max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 24px)!important;overflow:auto!important;margin:0 auto!important;padding:17px 17px 15px!important;background:#fff!important;color:#262b35!important;border:1px solid #e5e7eb!important;border-radius:16px!important;box-shadow:0 18px 55px rgba(16,24,40,.28)!important;z-index:2!important;pointer-events:auto!important}
 #rh-guided-tour .rh-tour-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #rh-guided-tour .rh-tour-kicker{font-size:10px;letter-spacing:1.3px;font-weight:700;color:#713c36}
 #rh-guided-tour .rh-tour-close{display:grid;place-items:center;flex:0 0 40px;width:40px!important;height:40px!important;padding:0!important;border:0!important;border-radius:50%!important;background:#f2f3f6!important;color:#596273!important;font-size:24px!important;line-height:1!important}
@@ -18,6 +21,6 @@
 #rh-guided-tour .rh-tour-next{border:1px solid #713c36!important;background:#713c36!important;color:#fff!important;min-width:94px}
 #rh-guided-tour .rh-tour-prev:disabled{opacity:.35}
 #rh-guided-tour .rh-tour-restart{display:flex!important;align-items:center;gap:10px;width:100%;min-height:48px;padding:12px 14px;margin-top:8px;border:1px solid #eadfdd;border-radius:8px;background:#fbf6f5;color:#713c36;font:600 13px "DM Sans",Arial,sans-serif;text-align:left;cursor:pointer}
-@media(min-width:700px){#rh-guided-tour .rh-tour-dialog{top:24px!important;left:auto!important;right:24px!important;width:min(440px,calc(100vw - 48px))!important}}
+@media(min-width:700px){#rh-guided-tour .rh-tour-dialog{left:auto!important;right:24px!important;width:min(440px,calc(100vw - 48px))!important}}
 @media(max-width:360px){#rh-guided-tour .rh-tour-dialog{left:8px!important;right:8px!important;padding:14px!important}#rh-guided-tour .rh-tour-actions button{padding:8px 9px!important;font-size:12px!important}}
 @media(prefers-reduced-motion:reduce){#rh-guided-tour .rh-tour-progress span{transition:none}}
