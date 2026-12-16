@@ -1691,3 +1691,14 @@ button.gm-stage{cursor:pointer}
   .reservation-manual-form { grid-template-columns: 1fr; }
   .reservation-manual-form .wide, .reservation-manual-form button { grid-column: auto; }
 }
+
+
+/* Edição rápida da quantidade de pessoas na lista de reservas */
+.reservation-row-controls input[data-people-input] {
+  width: min(100%, 220px);
+  min-height: 44px;
+  font-size: 16px;
+}
+@media (max-width: 560px) {
+  .reservation-row-controls input[data-people-input] { width: 100%; }
+}
