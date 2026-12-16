@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eventIdFor, buildEvent, addHours, isSiteReservation, becameCancelled, becameConfirmed, eventSummary } from "./agenda.mjs";
+import { eventIdFor, buildEvent, buildManualEvent, addHours, isSiteReservation, isRhManualReservation, isSiteEvent, reservationChanged, becameCancelled, becameConfirmed, eventSummary, calendarCountsByDate } from "./agenda.mjs";
 import { parseReservationGuests } from "../reservas-parse.mjs";
 
 const data = { source: "site", date: "2026-12-19", time: "20:00", name: "Maria (Silva)", phone: "19988887777", people: 4, note: "Aniversário (Ana)", status: "pending" };
@@ -81,4 +81,29 @@ test("lotação: só grava o que mudou e zera data que perdeu reservas", () => {
     { date: "2026-12-20", people: 4, reservations: 1 },
     { date: "2026-12-27", people: 0, reservations: 0 }
   ]);
+});
+
+
+const manual = { source:"rh_manual", date:"2026-12-20", time:"19:30", name:"João Silva", phone:"19999998888", people:12, note:"Aniversário", status:"confirmed" };
+test("reserva manual do RH gera evento confirmado com ID determinístico", () => {
+  assert.equal(isRhManualReservation(manual), true);
+  const event = buildManualEvent("rh1", manual);
+  assert.equal(event.id, eventIdFor("rh1"));
+  assert.equal(event.summary, "Reserva 19:30 - João Silva - 12 pessoas");
+  assert.equal(event.start.dateTime, "2026-12-20T19:30:00");
+  assert.equal(event.extendedProperties.private.rhCittaSource, "rh_manual");
+  assert.match(event.description, /Cadastrada manualmente pelo RH Città/);
+});
+test("reservas manuais do RH entram na lotação, mas reservas do site não duplicam", () => {
+  const site = buildEvent("site1", data);
+  const rh = buildManualEvent("rh1", manual);
+  assert.equal(isSiteEvent(site), true);
+  assert.equal(isSiteEvent(rh), false);
+  assert.deepEqual(calendarCountsByDate([site, rh], "2026-12-19", "2026-12-20"), {
+    "2026-12-20": { people: 12, reservations: 1 }
+  });
+});
+test("alteração de reserva manual aciona sincronização", () => {
+  assert.equal(reservationChanged(manual, { ...manual, people: 14 }), true);
+  assert.equal(reservationChanged(manual, { ...manual, calendarSyncStatus:"synced" }), false);
 });
