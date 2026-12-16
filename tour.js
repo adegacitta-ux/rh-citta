@@ -101,7 +101,7 @@ function finish(wasCompleted) {
   clearSpotlight();
   if (root) root.hidden = true;
   document.body.classList.remove("rh-tour-open");
-  if (wasCompleted) markCompleted();
+  // Fechar ou pular também dispensa a abertura automática; o tour continua disponível no menu Mais.\n  markCompleted();
 }
 function install(app) {
   if (app.dataset.guidedTourInstalled === "1") return;
