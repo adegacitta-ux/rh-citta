@@ -78,7 +78,8 @@ export const reservaCanceladaNaAgenda = onDocumentUpdated("reservations/{reserva
   const manualChanged = after.source === "rh_manual" && reservationChanged(before, after);
   if (after.source === "rh_manual" && (retryRequested || manualChanged)) {
     const eventBody = reservationCalendarEvent(id, after);
-    let res = await calendar("PATCH", BASE + "/" + eventIdFor(id), eventBody);
+    const { id: ignoredEventId, ...patchBody } = eventBody;
+    let res = await calendar("PATCH", BASE + "/" + eventIdFor(id), patchBody);
     if (res.status === 404) res = await calendar("POST", BASE, eventBody);
     if (res.status >= 300 && res.status !== 409) {
       logger.error("Agenda não sincronizou reserva manual", { id, status: res.status, body: res.data });
