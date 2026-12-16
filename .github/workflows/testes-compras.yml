@@ -1,0 +1,31 @@
+name: Testes da lista de compras
+
+on:
+  pull_request:
+    paths:
+      - "compras.js"
+      - "compras.mjs"
+      - "compras.test.mjs"
+      - "firestore.rules"
+      - ".github/workflows/testes-compras.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "compras.js"
+      - "compras.mjs"
+      - "compras.test.mjs"
+      - "firestore.rules"
+
+jobs:
+  compras:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Executar testes da lista de compras
+        run: node --test compras.test.mjs
