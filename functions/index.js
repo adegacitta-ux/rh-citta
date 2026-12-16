@@ -1,5 +1,5 @@
 // Funções do RH Città (plano Blaze):
-// 1) reserva feita pela página pública (reservar.html) -> evento na agenda do Google adegacitta@gmail.com;
+// 1) reservas do site e reservas manuais do RH -> evento na agenda do Google adegacitta@gmail.com;
 // 1b) a cada 15 min, soma as reservas digitadas direto na agenda (lotação do site conta site + agenda);
 // 2) XP novo -> aviso no celular do colaborador que ligou os avisos (xpNoCelular);
 // 3) Academia: corrige a avaliação no servidor e credita XP e R$ por aula (academiaCorrigir).
@@ -15,7 +15,7 @@ import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { GoogleAuth } from "google-auth-library";
-import { CALENDAR_ID, buildEvent, eventIdFor, eventSummary, isSiteReservation, becameCancelled, becameConfirmed,
+import { CALENDAR_ID, eventIdFor, eventSummary, isCalendarManagedReservation, reservationCalendarEvent, reservationChanged, becameCancelled, becameConfirmed,
   calendarCountsByDate, countChanges, plusDays, TIME_ZONE } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
@@ -42,7 +42,7 @@ export const reservaNaAgenda = onDocumentCreated("reservations/{reservationId}",
   // 409 = já criado numa tentativa anterior (mesmo id): está tudo certo.
   if (res.status !== 200 && res.status !== 409) {
     logger.error("Agenda recusou a reserva", { id, status: res.status, body: res.data });
-    await event.data.ref.update({ calendarError: "Agenda respondeu " + res.status }).catch(() => {});
+    await event.data.ref.update({ calendarError: "Agenda respondeu " + res.status, calendarSyncStatus: "error" }).catch(() => {});
     if (res.status >= 500 || res.status === 429) throw new Error("Agenda indisponível (" + res.status + ")");
     return;
   }
@@ -59,26 +59,49 @@ export const reservaCanceladaNaAgenda = onDocumentUpdated("reservations/{reserva
   const before = event.data.before.data();
   const after = event.data.after.data();
   const id = event.params.reservationId;
+  if (!isCalendarManagedReservation(after)) return;
+
+  if (becameCancelled(before, after)) {
+    const res = await calendar("DELETE", BASE + "/" + eventIdFor(id));
+    if (res.status >= 300 && res.status !== 404 && res.status !== 410) {
+      logger.error("Agenda não apagou a reserva cancelada", { id, status: res.status, body: res.data });
+      await event.data.after.ref.update({ calendarError: "Não foi possível cancelar na agenda (" + res.status + ")", calendarSyncStatus: "error" }).catch(() => {});
+      if (res.status >= 500 || res.status === 429) throw new Error("Agenda indisponível (" + res.status + ")");
+      return;
+    }
+    await event.data.after.ref.update({ calendarSyncStatus: "synced", calendarError: FieldValue.delete() });
+    logger.info("Reserva cancelada removida da agenda", { id, source: after.source });
+    return;
+  }
+
+  const retryRequested = after.source === "rh_manual" && before.calendarRetryAt !== after.calendarRetryAt;
+  const manualChanged = after.source === "rh_manual" && reservationChanged(before, after);
+  if (after.source === "rh_manual" && (retryRequested || manualChanged)) {
+    const eventBody = reservationCalendarEvent(id, after);
+    let res = await calendar("PATCH", BASE + "/" + eventIdFor(id), eventBody);
+    if (res.status === 404) res = await calendar("POST", BASE, eventBody);
+    if (res.status >= 300 && res.status !== 409) {
+      logger.error("Agenda não sincronizou reserva manual", { id, status: res.status, body: res.data });
+      await event.data.after.ref.update({ calendarError: "Agenda respondeu " + res.status, calendarSyncStatus: "error" }).catch(() => {});
+      if (res.status >= 500 || res.status === 429) throw new Error("Agenda indisponível (" + res.status + ")");
+      return;
+    }
+    await event.data.after.ref.update({
+      googleEventId: eventIdFor(id), googleCalendarId: CALENDAR_ID,
+      calendarSyncedAt: FieldValue.serverTimestamp(), calendarSyncStatus: "synced",
+      calendarError: FieldValue.delete()
+    });
+    logger.info("Reserva manual sincronizada na agenda", { id });
+    return;
+  }
+
   if (becameConfirmed(before, after)) {
     const res = await calendar("PATCH", BASE + "/" + eventIdFor(id), { summary: eventSummary(after) });
     if (res.status >= 300) logger.error("Agenda não marcou a reserva como confirmada", { id, status: res.status, body: res.data });
     else logger.info("Reserva confirmada na agenda", { id });
-    return;
   }
-  if (!becameCancelled(before, after)) return;
-  const res = await calendar("DELETE", BASE + "/" + eventIdFor(id));
-  // 404/410 = não existe ou já apagado.
-  if (res.status >= 300 && res.status !== 404 && res.status !== 410) {
-    logger.error("Agenda não apagou a reserva cancelada", { id, status: res.status, body: res.data });
-    if (res.status >= 500 || res.status === 429) throw new Error("Agenda indisponível (" + res.status + ")");
-    return;
-  }
-  logger.info("Reserva cancelada removida da agenda", { id });
 });
 
-// Reservas digitadas direto na agenda -> reservation_calendar_counts/{data} {people, reservations}.
-// As regras do Firestore somam isso com as reservas do site antes de aceitar um pedido novo.
-// Roda a cada 15 minutos (Cloud Scheduler: até 3 tarefas grátis por conta; leitura da agenda é grátis).
 export const lotacaoDaAgenda = onSchedule({ schedule: "every 15 minutes", timeZone: TIME_ZONE, timeoutSeconds: 120 }, async () => {
   const db = getFirestore();
   const today = new Date().toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
