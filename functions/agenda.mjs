@@ -70,7 +70,7 @@ export function buildEvent(reservationId, data) {
 // Reserva manual cadastrada pelo RH. O ID determinístico evita duplicação em reexecuções.
 export function isRhManualReservation(data) {
   return Boolean(data) && data.source === "rh_manual"
-    && /^\d{4}-\d{2}-\d{2}$/.test(String(data.date || ""))
+    && isValidCalendarDate(data.date)
     && /^([01]\d|2[0-3]):[0-5]\d$/.test(String(data.time || ""))
     && typeof data.name === "string" && data.name.trim().length >= 2
     && Number.isInteger(Number(data.people)) && Number(data.people) > 0;
