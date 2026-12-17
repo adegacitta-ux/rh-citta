@@ -101,6 +101,8 @@ export function validateReservation(form, config, today, booked) {
   const phone = onlyDigits(form.phone);
   const people = Number(form.people);
   const note = String(form.note || "").trim().slice(0, 140);
+  const accessibilityNeeded = form.accessibilityNeeded === true;
+  const accessibilityNotes = accessibilityNeeded ? String(form.accessibilityNotes || "").trim().slice(0, 200) : "";
   if (!config.open || config.maxPeoplePerNight < 1) errors.push("As reservas pelo site estão fechadas no momento.");
   if (name.length < 2 || name.length > 80) errors.push("Informe seu nome.");
   if (phone.length < 10 || phone.length > 13) errors.push("Informe um WhatsApp com DDD.");
@@ -117,7 +119,7 @@ export function validateReservation(form, config, today, booked) {
   return {
     ok: errors.length === 0,
     errors,
-    data: { name, phone, date: form.date, time: form.time, people, note }
+    data: { name, phone, date: form.date, time: form.time, people, note, accessibilityNeeded, accessibilityNotes }
   };
 }
 
