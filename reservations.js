@@ -744,7 +744,7 @@ async function editReservationGuest(id, guestIndex) {
   const item = currentReservations.find(reservation => reservation.id === id);
   if (!item) throw new Error("Reserva não encontrada. Atualize a lista.");
   const originalDescription = String(item.description || "");
-  const cleanDescription = originalDescription.replace(/^Total RH:\\s*\\d{1,3}\\s+pessoas\\s*\\r?\\n?/gim, "").trim();
+  const cleanDescription = originalDescription.replace(/^Total RH:\s*\d{1,3}\s+pessoas\s*\r?\n?/gim, "").trim();
   const guests = parseReservationGuests(cleanDescription);
   const guest = guests[guestIndex];
   if (!guest || !Number.isInteger(guest.people)) throw new Error("Não foi possível identificar este grupo.");
@@ -760,7 +760,7 @@ async function editReservationGuest(id, guestIndex) {
   const description = guests.map(entry => {
     if (!Number.isInteger(entry.people)) return entry.name || "";
     return (entry.name ? entry.name + " - " : "") + entry.people + " pessoas" + (entry.note ? " (" + entry.note + ")" : "");
-  }).filter(Boolean).join("\\n");
+  }).filter(Boolean).join("\n");
   if (item.googleEventId) {
     if (!reservationToken) await requestReservationToken();
     await calendarPatch("/calendars/" + encodeURIComponent(item.googleCalendarId || RESERVATION_CALENDAR_ID) + "/events/" + encodeURIComponent(item.googleEventId), { description });
