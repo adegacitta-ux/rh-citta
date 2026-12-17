@@ -6,13 +6,13 @@ import {
   formatPhoneBR, whatsappLink, confirmationLink, holdAnswer, formatDateBR, reminderLink, phoneInText
 } from "./reservas-publico.mjs?v=20261214-lotacao1";
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, serverTimestamp, query, where, runTransaction
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, serverTimestamp, query, where, runTransaction
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";
 const RESERVATION_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
-const RESERVATION_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly";
-const RESERVATION_CONSENT_KEY = "rhCittaReservationsCalendarReadonlyConsent";
+const RESERVATION_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+const RESERVATION_CONSENT_KEY = "rhCittaReservationsCalendarEditConsent";
 let reservationToken = null;
 let reservationTokenClient = null;
 let currentDate = "";
@@ -92,6 +92,8 @@ function isReservationEvent(event) {
 }
 function parsePeople(event) {
   const description = String(event.description || "");
+  const explicitTotal = description.match(/^Total RH:[ ]*([0-9]{1,3})[ ]+pessoas[ ]*$/im);
+  if (explicitTotal) return Number(explicitTotal[1]);
   const summary = String(event.summary || "");
   const pattern = /(\d{1,3})\s*(?:pessoas?|pax|adultos?|clientes?)/gi;
   function collect(text) {
@@ -150,6 +152,42 @@ async function calendarGet(path) {
     throw new Error(data.error && data.error.message ? data.error.message : "Erro ao consultar o Google Calendar (" + response.status + ").");
   }
   return data;
+}
+async function calendarPatch(path, body) {
+  if (!reservationToken) throw new Error("Conecte a agenda de reservas antes de salvar.");
+  const response = await fetch("https://www.googleapis.com/calendar/v3" + path, {
+    method: "PATCH",
+    headers: { Authorization: "Bearer " + reservationToken, "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401) reservationToken = null;
+    throw new Error(data.error && data.error.message ? data.error.message : "Erro ao atualizar o Google Calendar (" + response.status + ").");
+  }
+  return data;
+}
+async function updateGoogleReservationPeople(reservation, value) {
+  if (!reservation.googleEventId) return;
+  if (!reservationToken) await requestReservationToken();
+  const original = String(reservation.description || "");
+  const clean = original.replace(/^Total RH:\s*\d{1,3}\s+pessoas\s*\r?\n?/gim, "").trim();
+  const description = (clean ? clean + "\n\n" : "") + "Total RH: " + value + " pessoas";
+  await calendarPatch("/calendars/" + encodeURIComponent(reservation.googleCalendarId || RESERVATION_CALENDAR_ID) + "/events/" + encodeURIComponent(reservation.googleEventId), { description });
+}
+async function deleteGoogleReservationEvent(reservation) {
+  if (!reservation.googleEventId) return;
+  if (!reservationToken) await requestReservationToken();
+  const path = "/calendars/" + encodeURIComponent(reservation.googleCalendarId || RESERVATION_CALENDAR_ID) + "/events/" + encodeURIComponent(reservation.googleEventId);
+  const response = await fetch("https://www.googleapis.com/calendar/v3" + path, {
+    method: "DELETE",
+    headers: { Authorization: "Bearer " + reservationToken }
+  });
+  if (!response.ok && response.status !== 404 && response.status !== 410) {
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) reservationToken = null;
+    throw new Error(data.error && data.error.message ? data.error.message : "Não foi possível excluir o evento do Google Calendar (" + response.status + ").");
+  }
 }
 async function listReservationsForDate(date) {
   const timeMin = encodeURIComponent(date + "T00:00:00-03:00");
@@ -420,16 +458,18 @@ function renderReservationData() {
     const cancelled = item.status === "cancelled" || item.status === "released";
     const peopleNumber = Number(item.people);
     const hasPeople = item.people != null && Number.isFinite(peopleNumber) && peopleNumber > 0;
-    const badge = cancelled
-      ? '<span class="reservation-state muted">' + (item.status === "cancelled" ? "Cancelada" : "Liberada") + '</span>'
-      : hasPeople
-        ? '<span class="reservation-people">' + reservationPeople(item) + ' pessoas</span>'
-        : '<span class="reservation-state warning">Sem quantidade</span>';
+    const badge = '<span class="reservation-count-actions">' +
+      (cancelled
+        ? '<span class="reservation-state muted">' + (item.status === "cancelled" ? "Cancelada" : "Liberada") + '</span>'
+        : hasPeople
+          ? '<span class="reservation-people">' + reservationPeople(item) + ' pessoas</span>'
+          : '<span class="reservation-state warning">Sem quantidade</span>') +
+      (!cancelled ? '<button class="btn btn-outline btn-small reservation-edit-people" type="button" data-edit-people="' + escapeHtml(item.id) + '" aria-label="Editar quantidade de pessoas de ' + escapeHtml(item.name || "reserva") + '" title="Editar quantidade">✎</button>' : '') +
+      '</span>';
     // Quantidade editável em qualquer reserva ativa; valores importados ficam protegidos
     // contra sobrescrita na próxima leitura do Google Calendar.
     const peopleControl = !cancelled
-      ? '<div class="reservation-row-controls"><label>Quantidade de pessoas<input type="number" min="1" max="300" step="1" inputmode="numeric" data-people-input="' + escapeHtml(item.id) + '" value="' + (hasPeople ? escapeHtml(String(peopleNumber)) : '') + '" placeholder="Informar quantidade"></label>' +
-        '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-save-reservation="' + escapeHtml(item.id) + '">Salvar quantidade</button></div></div>'
+      ? '<div class="reservation-people-editor" data-people-editor="' + escapeHtml(item.id) + '" hidden><label>Quantidade de pessoas<input type="number" min="1" max="300" step="1" inputmode="numeric" data-people-input="' + escapeHtml(item.id) + '" value="' + (hasPeople ? escapeHtml(String(peopleNumber)) : '') + '" placeholder="Informar quantidade"></label><div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-save-reservation="' + escapeHtml(item.id) + '">Salvar</button></div></div>'
       : "";
     // Uma linha por grupo quando a descrição traz "Nome - N pessoas".
     if (item.source === "site") return siteReservationRow(item, cancelled, badge, false, isToday, peopleControl);
@@ -448,10 +488,13 @@ function renderReservationData() {
       ? (cancelled && item.calendarSyncStatus !== "synced"
         ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-retry-rh-sync="' + escapeHtml(item.id) + '">Tentar remover da agenda</button></div>'
         : !cancelled
-          ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-edit-rh-reservation="' + escapeHtml(item.id) + '">Editar</button><button class="btn btn-outline btn-small" type="button" data-retry-rh-sync="' + escapeHtml(item.id) + '">Tentar sincronizar</button><button class="btn btn-outline btn-small" type="button" data-cancel-rh-reservation="' + escapeHtml(item.id) + '">Cancelar</button></div>'
+          ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-edit-rh-reservation="' + escapeHtml(item.id) + '">Editar</button><button class="btn btn-outline btn-small" type="button" data-retry-rh-sync="' + escapeHtml(item.id) + '">Tentar sincronizar</button><button class="btn btn-outline btn-small" type="button" data-cancel-rh-reservation="' + escapeHtml(item.id) + '">Cancelar</button><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>'
           : "") : "";
+    const genericDelete = !cancelled && item.source !== "site" && item.source !== "rh_manual"
+      ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>'
+      : "";
     return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
-      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + peopleControl + manualActions +
+      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + peopleControl + manualActions + genericDelete +
       (isToday && !cancelled && !guests.length && item.source !== "rh_manual" ? '<div class="reservation-row-actions rv-site-actions">' + reminderButton({ name: "", people: hasPeople ? peopleNumber : 0, phone: phoneInText(item.name + " " + item.description) }) + '</div>' : '') + '</article>';
   }).join("");
 }
@@ -468,7 +511,8 @@ function siteReservationRow(item, cancelled, badge, showDate, isToday, peopleCon
   const actions = cancelled ? '' : '<div class="reservation-row-actions rv-site-actions">' +
     (pending ? '<a class="btn btn-dark btn-small rv-whats" href="' + escapeHtml(confirmationLink(item, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">💬 Confirmar no WhatsApp</a>' +
       '<button class="btn btn-outline btn-small" type="button" data-confirm-site-reservation="' + escapeHtml(item.id) + '">✓ Marcar confirmada</button>' : (isToday ? reminderButton(item) : '')) +
-    '<button class="btn btn-outline btn-small" type="button" data-cancel-site-reservation="' + escapeHtml(item.id) + '">Cancelar reserva</button></div>';
+    '<button class="btn btn-outline btn-small" type="button" data-cancel-site-reservation="' + escapeHtml(item.id) + '">Cancelar reserva</button>' +
+    '<button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>';
   return '<article class="reservation-row' + (pending ? ' rv-site-pending' : '') + '" data-reservation-row="' + escapeHtml(item.id) + '">' +
     '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b> ' + state + '<small>🌐 Site · ' + (showDate ? escapeHtml(formatDateBR(item.date)) + ' · ' : '') + escapeHtml(item.time || "") + (phone ? ' · <a href="' + escapeHtml(whatsappLink(item.phone)) + '" target="_blank" rel="noopener">' + escapeHtml(phone) + '</a>' : '') + '</small>' +
     (item.note ? '<small>' + escapeHtml(item.note) + '</small>' : '') +
@@ -664,6 +708,38 @@ async function retryRhReservationSync(id) {
   setStatus("Nova tentativa de sincronização solicitada.",false);
 }
 
+async function deleteReservation(id) {
+  const item = findSiteReservation(id) || currentReservations.find(reservation => reservation.id === id);
+  if (!item) throw new Error("Reserva não encontrada. Atualize a lista.");
+  const message = "Excluir definitivamente a reserva de " + (item.name || "cliente") + "?" +
+    (item.googleEventId ? " O evento correspondente também será excluído do Google Calendar." : "") +
+    (item.source === "site" && item.date ? " A quantidade será devolvida à lotação do site." : "");
+  if (!confirm(message)) return;
+  if (item.source === "rh_manual" && !item.googleEventId) {
+    await updateDoc(doc(db, "reservations", id), { status: "cancelled", updatedAt: serverTimestamp(), calendarSyncStatus: "pending" });
+    await loadSavedData();
+    await loadMonthlyData();
+    setStatus("Reserva removida da lista. A sincronização pendente concluirá a remoção da agenda.", false);
+    return;
+  }
+  if (item.googleEventId) await deleteGoogleReservationEvent(item);
+  if (item.source === "site" && item.date) {
+    await runTransaction(db, async tx => {
+      const ref = doc(db, "reservations", id);
+      const countRef = doc(db, "reservation_counts", item.date);
+      const [snap, countSnap] = await Promise.all([tx.get(ref), tx.get(countRef)]);
+      if (!snap.exists()) return;
+      const current = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
+      const previous = parsePeopleCount(snap.data().people) || 0;
+      tx.delete(ref);
+      tx.set(countRef, { date: item.date, people: Math.max(0, current - previous), lastReservationId: id }, { merge: true });
+    });
+  } else {
+    await deleteDoc(doc(db, "reservations", id));
+  }
+  await Promise.all([loadSavedData(), loadPendingSite(), loadMonthlyData()]);
+  setStatus("Reserva excluída. Totais e previsão de público atualizados.", false);
+}
 async function saveReservationCount(id) {
   const input = document.querySelector('[data-people-input="' + CSS.escape(id) + '"]');
   const value = parsePeopleCount(input ? input.value : null);
@@ -672,6 +748,8 @@ async function saveReservationCount(id) {
     return;
   }
   const reservationRef = doc(db, "reservations", id);
+  const current = currentReservations.find(item => item.id === id);
+  if (current && current.googleEventId) await updateGoogleReservationPeople(current, value);
   await runTransaction(db, async tx => {
     const reservationSnap = await tx.get(reservationRef);
     if (!reservationSnap.exists()) throw new Error("Esta reserva não existe mais. Atualize a lista.");
@@ -693,7 +771,7 @@ async function saveReservationCount(id) {
   });
   await loadSavedData();
   await loadMonthlyData();
-  setStatus("Quantidade de pessoas atualizada. Totais e previsão recalculados.", false);
+  setStatus("Quantidade atualizada. Totais e previsão recalculados" + (current && current.googleEventId ? ", e evento atualizado no Google Calendar." : "."), false);
 }
 async function saveWalkIns() {
   const input = document.getElementById("walkInEstimate");
@@ -741,7 +819,7 @@ export async function renderReservationsPage(container) {
     button.disabled = true;
     try {
       await requestReservationToken();
-      setStatus("Agenda conectada com permissão somente de leitura.", false);
+      setStatus("Agenda conectada. Você pode consultar e atualizar as quantidades das reservas.", false);
       await importReservations();
     } catch (error) {
       setStatus("Não foi possível conectar: " + error.message, true);
@@ -804,6 +882,8 @@ export async function renderReservationsPage(container) {
     catch (error) { console.error(error); setStatus("Não foi possível salvar a estimativa: " + error.message, true); }
   });
   const onRowClick = async event => {
+    const editPeople = event.target.closest("[data-edit-people]");
+    const deleteReservationBtn = event.target.closest("[data-delete-reservation]");
     const save = event.target.closest("[data-save-reservation]");
     const cancel = event.target.closest("[data-cancel-site-reservation]");
     const confirmBtn = event.target.closest("[data-confirm-site-reservation]");
@@ -811,6 +891,8 @@ export async function renderReservationsPage(container) {
     const cancelRh = event.target.closest("[data-cancel-rh-reservation]");
     const retryRh = event.target.closest("[data-retry-rh-sync]");
     try {
+      if (deleteReservationBtn) await deleteReservation(deleteReservationBtn.dataset.deleteReservation);
+      if (editPeople) { const editor = document.querySelector('[data-people-editor="' + CSS.escape(editPeople.dataset.editPeople) + '"]'); if (editor) { editor.hidden = !editor.hidden; if (!editor.hidden) editor.querySelector("input")?.focus(); } }
       if (save) await saveReservationCount(save.dataset.saveReservation);
       if (cancel) await cancelSiteReservation(cancel.dataset.cancelSiteReservation);
       if (confirmBtn) { confirmBtn.disabled = true; await confirmSiteReservation(confirmBtn.dataset.confirmSiteReservation); }
