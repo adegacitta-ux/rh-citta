@@ -25,6 +25,14 @@ test("evento: título, horário de 2h e marca da reserva", () => {
   assert.match(accessible.description, /ACESSIBILIDADE.*Cadeira de rodas/);
 });
 
+test("mesa é incluída no evento e sua alteração solicita sincronização", () => {
+  const withTable = buildEvent("r-mesa", { ...data, tableNumber: "4" });
+  assert.match(withTable.description, /Mesa 4/);
+  assert.equal(reservationChanged(data, { ...data, tableNumber: "4" }), true);
+  const manual = buildManualEvent("r-manual", { ...data, source: "rh_manual", phone: "", tableNumber: "varanda" });
+  assert.match(manual.description, /Mesa varanda/);
+});
+
 test("a tela Reservas lê nome e quantidade da descrição", () => {
   const guests = parseReservationGuests(buildEvent("r1", data).description);
   assert.equal(guests[0].name, "Maria Silva");
