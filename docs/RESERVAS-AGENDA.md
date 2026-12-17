@@ -1,8 +1,7 @@
 # Reservas do RH e do site → agenda do Google
 
-Cada reserva feita em `reservar.html` e cada reserva cadastrada manualmente na tela **Reservas** do RH viram um evento na agenda **adegacitta@gmail.com**
-("Reserva 20:00 - Maria - 4 pessoas", 2 horas, com WhatsApp e observação na descrição).
-Se o RH editar uma reserva manual, o evento é atualizado. Se cancelar, o evento some da agenda. Reservas cadastradas no RH ficam identificadas como `source: "rh_manual"` e exibem o estado da sincronização.
+Cada reserva feita em `reservar.html` e cada reserva cadastrada manualmente na tela **Reservas** do RH são sincronizadas automaticamente na descrição do evento diário **RESERVAS** da agenda **adegacitta@gmail.com**. A integração não cria eventos individuais nem cria um evento diário ausente: procura o evento RESERVAS da data e altera somente a linha correspondente à reserva.
+Ao editar, substitui a linha; ao cancelar/excluir, remove somente aquela linha. Se o evento diário não existir, a reserva fica com erro de sincronização para nova tentativa.
 
 Quem faz isso é uma Cloud Function (`functions/`), por isso precisa do plano **Blaze**.
 Custo esperado: zero ou centavos. Cada reserva usa uma execução curta, e a cota grátis
@@ -30,10 +29,9 @@ demora um pouco para liberar as APIs recém-ligadas).
 
 ## Como funciona
 
-- `reservaNaAgenda`: quando nasce um documento em `reservations` com `source: "site"` ou `source: "rh_manual"`, cria o evento
-  com id fixo (`rc` + id da reserva em hexadecimal), então nunca duplica. Grava na reserva
-  `googleEventId`, `googleCalendarId` e `calendarSyncedAt` (ou `calendarError` se a agenda recusar).
-- `reservaCanceladaNaAgenda`: quando uma reserva do site ou do RH muda para `cancelled`, apaga o evento. Para reservas manuais, alterações de data, horário, nome, telefone, quantidade ou observação atualizam o mesmo evento; o botão **Tentar sincronizar** solicita nova tentativa.
+- `reservaNaAgenda`: ao criar uma reserva no site ou no RH, procura o evento diário com título exato `RESERVAS` e acrescenta uma linha à descrição. Não usa POST e nunca cria um evento.
+- `reservaCanceladaNaAgenda`: ao editar, substitui a linha daquela reserva; ao cancelar, remove somente essa linha. A sincronização é disparada automaticamente pelo Firestore; **Tentar sincronizar** apenas solicita nova tentativa quando houver erro.
+- O identificador da reserva e a linha sincronizada ficam em `extendedProperties.private.rhCittaReservationLines` no próprio evento, para permitir editar/remover sem afetar as outras reservas.
 - O botão **Importar** da tela Reservas ignora esses eventos (eles já estão no RH),
   para a mesma reserva não aparecer duas vezes.
 - `lotacaoDaAgenda` (a cada 15 min, Cloud Scheduler): lê a agenda de hoje até a antecedência
