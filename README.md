@@ -29,7 +29,7 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 - O total mensal é a soma das previsões diárias e não representa pessoas únicas.
 
 ### Configuração Google OAuth para reservas
-- O módulo usa o escopo `https://www.googleapis.com/auth/calendar.events.readonly` e não altera eventos da agenda de reservas.
+- O módulo usa o escopo `https://www.googleapis.com/auth/calendar.events` para consultar reservas e atualizar a descrição do evento quando a quantidade de pessoas é corrigida pelo RH. A autorização Google pode precisar ser concedida novamente após a mudança de permissão.
 - No Google Cloud Console, confirme a API Google Calendar habilitada e inclua esse escopo na tela de consentimento OAuth (Data Access), se ainda não estiver listado.
 - Autorize a conta `adegacitta@gmail.com` pelo botão **Conectar agenda** no módulo Reservas.
 - A leitura de reservas e os controles de chegada ficam restritos às regras administrativas existentes do Firestore.
