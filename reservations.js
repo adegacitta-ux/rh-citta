@@ -711,18 +711,8 @@ async function retryRhReservationSync(id) {
 async function deleteReservation(id) {
   const item = findSiteReservation(id) || currentReservations.find(reservation => reservation.id === id);
   if (!item) throw new Error("Reserva não encontrada. Atualize a lista.");
-  const message = "Excluir definitivamente a reserva de " + (item.name || "cliente") + "?" +
-    (item.googleEventId ? " O evento correspondente também será excluído do Google Calendar." : "") +
-    (item.source === "site" && item.date ? " A quantidade será devolvida à lotação do site." : "");
-  if (!confirm(message)) return;
-  if (item.source === "rh_manual" && !item.googleEventId) {
-    await updateDoc(doc(db, "reservations", id), { status: "cancelled", updatedAt: serverTimestamp(), calendarSyncStatus: "pending" });
-    await loadSavedData();
-    await loadMonthlyData();
-    setStatus("Reserva removida da lista. A sincronização pendente concluirá a remoção da agenda.", false);
-    return;
-  }
-  if (item.googleEventId) await deleteGoogleReservationEvent(item);
+  if (!confirm("Excluir a reserva de " + (item.name || "cliente") + "? A linha será removida da descrição do evento RESERVAS no Google Agenda.")) return;
+
   if (item.source === "site" && item.date) {
     await runTransaction(db, async tx => {
       const ref = doc(db, "reservations", id);
@@ -731,14 +721,16 @@ async function deleteReservation(id) {
       if (!snap.exists()) return;
       const current = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
       const previous = parsePeopleCount(snap.data().people) || 0;
-      tx.delete(ref);
+      tx.update(ref, { status: "cancelled", calendarSyncStatus: "pending", updatedAt: serverTimestamp() });
       tx.set(countRef, { date: item.date, people: Math.max(0, current - previous), lastReservationId: id }, { merge: true });
     });
   } else {
-    await deleteDoc(doc(db, "reservations", id));
+    await updateDoc(doc(db, "reservations", id), {
+      status: "cancelled", updatedAt: serverTimestamp(), calendarSyncStatus: "pending"
+    });
   }
   await Promise.all([loadSavedData(), loadPendingSite(), loadMonthlyData()]);
-  setStatus("Reserva excluída. Totais e previsão de público atualizados.", false);
+  setStatus("Reserva cancelada. Somente a linha dela será removida do evento RESERVAS.", false);
 }
 async function editReservationGuest(id, guestIndex) {
   const item = currentReservations.find(reservation => reservation.id === id);
