@@ -1748,3 +1748,24 @@ button.gm-stage{cursor:pointer}
 .reservation-table-control{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;padding:9px 11px;border:1px solid #ece8e2;border-radius:10px;background:#f7f6f2;color:#555;font-size:13px}
 .reservation-table-control b{color:#713c36}
 @media(max-width:420px){.employee-reservation-row{align-items:flex-start}.reservation-table-control{align-items:flex-start;flex-wrap:wrap}}
+
+/* Seleção de checklists pendentes para penalidade de XP */
+.ck-missed-section{margin:18px 0 22px;padding:14px;border:1px solid #e8d9d2;border-radius:14px;background:#fffdfb}
+.ck-missed-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:12px}
+.ck-missed-heading h3{margin:3px 0 0}
+.ck-missed-heading>small,.ck-missed-already{color:#777;font-size:12px}
+.ck-missed-list{display:grid;gap:8px}
+.ck-missed-item{display:flex!important;align-items:center;gap:10px;padding:11px 10px;border:1px solid #e9e3dc;border-radius:11px;background:#fff;cursor:pointer}
+.ck-missed-item>input{width:20px;height:20px;min-width:20px;accent-color:#713c36}
+.ck-missed-copy{display:grid;gap:4px;min-width:0;flex:1}
+.ck-missed-copy b{font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.ck-missed-copy small{font-size:12px;color:#777}
+.ck-missed-item>strong{flex:0 0 auto;color:#8a2b24;font-size:13px}
+.ck-missed-item:has(input:checked){border-color:#713c36;background:#fbf2f0}
+.ck-missed-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:13px}
+.ck-missed-actions>span{font-size:13px;color:#6d625d;font-weight:600}
+.ck-missed-actions button:disabled{opacity:.45;cursor:not-allowed}
+.ck-missed-already{display:block;margin-top:12px}
+.ck-manual-remove{margin:18px 0}
+.ck-manual-remove>summary{cursor:pointer;color:#713c36;font-weight:700;padding:10px 0}
+@media(max-width:480px){.ck-missed-section{padding:11px}.ck-missed-heading{align-items:flex-start;flex-direction:column}.ck-missed-actions{align-items:stretch;flex-direction:column}.ck-missed-actions button{width:100%;min-height:48px}.ck-missed-item{align-items:flex-start}.ck-missed-item>input{margin-top:2px}}
