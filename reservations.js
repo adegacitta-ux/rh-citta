@@ -673,7 +673,7 @@ async function createRhReservation() {
   const note = document.getElementById("rhReservationNote").value.trim();
   const accessibilityNeeded = document.getElementById("rhReservationAccessibility").checked;
   const accessibilityNotes = accessibilityNeeded ? document.getElementById("rhReservationAccessibilityNotes").value.trim().slice(0, 200) : "";
-  if (!isValidManualDate(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+  if (!isValidManualDate(date)
       || name.length < 2 || !Number.isInteger(people) || people < 1 || people > 300) {
     setStatus("Preencha data, nome e uma quantidade de 1 a 300 pessoas.", true); return;
   }
@@ -697,7 +697,7 @@ async function editRhReservation(id) {
   const accessibilityNeeded=/^(sim|s|1|true)$/i.test(accessibilityAnswer.trim());
   const accessibilityNotes=accessibilityNeeded?prompt("Como preparar o salão? (opcional, até 200 caracteres):",item.accessibilityNotes||""): "";
   if(accessibilityNotes===null)return;
-  if(name.trim().length<2 || !isValidManualDate(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isInteger(people) || people<1 || people>300) {
+  if(name.trim().length<2 || !isValidManualDate(date) || !Number.isInteger(people) || people<1 || people>300) {
     setStatus("Dados inválidos. A reserva não foi alterada.",true); return;
   }
   await updateDoc(doc(db,"reservations",id),{name:name.trim(),date,time,phone:phone.trim(),note:note.trim(),description:note.trim(),people,accessibilityNeeded,accessibilityNotes:String(accessibilityNotes).trim().slice(0,200),updatedAt:serverTimestamp(),calendarSyncStatus:"pending"});
