@@ -666,7 +666,7 @@ function isValidManualDate(value) {
 }
 async function createRhReservation() {
   const date = document.getElementById("rhReservationDate").value;
-  const time = document.getElementById("rhReservationTime").value;
+  const time = "";
   const name = document.getElementById("rhReservationName").value.trim();
   const phone = document.getElementById("rhReservationPhone").value.trim();
   const people = Number(document.getElementById("rhReservationPeople").value);
@@ -675,7 +675,7 @@ async function createRhReservation() {
   const accessibilityNotes = accessibilityNeeded ? document.getElementById("rhReservationAccessibilityNotes").value.trim().slice(0, 200) : "";
   if (!isValidManualDate(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)
       || name.length < 2 || !Number.isInteger(people) || people < 1 || people > 300) {
-    setStatus("Preencha data, horário, nome e uma quantidade de 1 a 300 pessoas.", true); return;
+    setStatus("Preencha data, nome e uma quantidade de 1 a 300 pessoas.", true); return;
   }
   const ref = doc(collection(db, "reservations"));
   await setDoc(ref, { source:"rh_manual", date, time, name, phone, people, note, description:note, accessibilityNeeded, accessibilityNotes, status:"confirmed",
@@ -689,7 +689,7 @@ async function editRhReservation(id) {
   const item=currentReservations.find(r=>r.id===id); if(!item || item.source!=="rh_manual") return;
   const name=prompt("Nome da reserva:",item.name||""); if(name===null)return;
   const date=prompt("Data (AAAA-MM-DD):",item.date||currentDate); if(date===null)return;
-  const time=prompt("Horário (HH:MM):",item.time||"20:00"); if(time===null)return;
+  const time="";
   const phone=prompt("WhatsApp (opcional):",item.phone||""); if(phone===null)return;
   const note=prompt("Observações:",item.note||""); if(note===null)return;
   const people=Number(prompt("Quantidade de pessoas:",String(item.people||1)));
@@ -706,10 +706,10 @@ async function editRhReservation(id) {
 }
 async function cancelRhReservation(id) {
   const item=currentReservations.find(r=>r.id===id); if(!item || item.source!=="rh_manual")return;
-  if(!confirm("Cancelar a reserva de "+item.name+"? O evento também será removido da agenda Google."))return;
+  if(!confirm("Cancelar a reserva de "+item.name+"? Somente a linha dela será removida do evento RESERVAS na agenda Google."))return;
   await updateDoc(doc(db,"reservations",id),{status:"cancelled",updatedAt:serverTimestamp(),calendarSyncStatus:"pending"});
   await loadSavedData(); await loadMonthlyData();
-  setStatus("Reserva cancelada no RH. Remoção da agenda Google solicitada.",false);
+  setStatus("Reserva cancelada no RH. A linha dela será removida do evento RESERVAS.",false);
 }
 async function retryRhReservationSync(id) {
   await updateDoc(doc(db,"reservations",id),{calendarRetryAt:serverTimestamp(),calendarSyncStatus:"pending",updatedAt:serverTimestamp()});
@@ -719,18 +719,8 @@ async function retryRhReservationSync(id) {
 async function deleteReservation(id) {
   const item = findSiteReservation(id) || currentReservations.find(reservation => reservation.id === id);
   if (!item) throw new Error("Reserva não encontrada. Atualize a lista.");
-  const message = "Excluir definitivamente a reserva de " + (item.name || "cliente") + "?" +
-    (item.googleEventId ? " O evento correspondente também será excluído do Google Calendar." : "") +
-    (item.source === "site" && item.date ? " A quantidade será devolvida à lotação do site." : "");
-  if (!confirm(message)) return;
-  if (item.source === "rh_manual" && !item.googleEventId) {
-    await updateDoc(doc(db, "reservations", id), { status: "cancelled", updatedAt: serverTimestamp(), calendarSyncStatus: "pending" });
-    await loadSavedData();
-    await loadMonthlyData();
-    setStatus("Reserva removida da lista. A sincronização pendente concluirá a remoção da agenda.", false);
-    return;
-  }
-  if (item.googleEventId) await deleteGoogleReservationEvent(item);
+  if (!confirm("Excluir a reserva de " + (item.name || "cliente") + "? A linha será removida da descrição do evento RESERVAS no Google Agenda.")) return;
+
   if (item.source === "site" && item.date) {
     await runTransaction(db, async tx => {
       const ref = doc(db, "reservations", id);
@@ -739,14 +729,16 @@ async function deleteReservation(id) {
       if (!snap.exists()) return;
       const current = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
       const previous = parsePeopleCount(snap.data().people) || 0;
-      tx.delete(ref);
+      tx.update(ref, { status: "cancelled", calendarSyncStatus: "pending", updatedAt: serverTimestamp() });
       tx.set(countRef, { date: item.date, people: Math.max(0, current - previous), lastReservationId: id }, { merge: true });
     });
   } else {
-    await deleteDoc(doc(db, "reservations", id));
+    await updateDoc(doc(db, "reservations", id), {
+      status: "cancelled", updatedAt: serverTimestamp(), calendarSyncStatus: "pending"
+    });
   }
   await Promise.all([loadSavedData(), loadPendingSite(), loadMonthlyData()]);
-  setStatus("Reserva excluída. Totais e previsão de público atualizados.", false);
+  setStatus("Reserva cancelada. Somente a linha dela será removida do evento RESERVAS.", false);
 }
 async function editReservationGuest(id, guestIndex) {
   const item = currentReservations.find(reservation => reservation.id === id);
@@ -828,7 +820,7 @@ async function saveWalkIns() {
 }
 export async function renderReservationsPage(container) {
   container.innerHTML = '<div class="welcome-row"><div><div class="eyebrow">PLANEJAMENTO OPERACIONAL</div><h1>Reservas</h1><p class="muted">Cadastre reservas no RH, sincronize com o Google Calendar e estime a equipe necessária.</p></div><span class="demo-tag">ACESSO ADMINISTRATIVO</span></div>' +
-    '<section class="panel reservation-manual-panel"><div class="panel-heading"><div><div class="eyebrow">CADASTRO PELO RH</div><h2>Nova reserva</h2><p class="muted">A reserva será salva no RH e enviada automaticamente à agenda Google.</p></div></div><form id="rhReservationForm" class="reservation-manual-form"><label>Data<input id="rhReservationDate" type="date" required></label><label>Horário<input id="rhReservationTime" type="time" value="20:00" required></label><label>Nome<input id="rhReservationName" maxlength="80" required placeholder="Nome do cliente"></label><label>WhatsApp (opcional)<input id="rhReservationPhone" type="tel" maxlength="20" placeholder="(19) 99999-9999"></label><label>Quantidade de pessoas<input id="rhReservationPeople" type="number" min="1" max="300" required></label><label class="wide">Observações<input id="rhReservationNote" maxlength="300" placeholder="Aniversário, preferência de mesa..."></label><label class="wide"><span><input id="rhReservationAccessibility" type="checkbox"> ♿ Precisamos preparar acessibilidade para alguém do grupo</span></label><label class="wide">Como preparar o salão? (opcional)<input id="rhReservationAccessibilityNotes" maxlength="200" placeholder="Ex.: espaço para cadeira de rodas e circulação livre"></label><button class="btn btn-dark" type="submit">Salvar reserva e enviar à agenda</button></form></section>' +
+    '<section class="panel reservation-manual-panel"><div class="panel-heading"><div><div class="eyebrow">CADASTRO PELO RH</div><h2>Nova reserva</h2><p class="muted">A reserva será salva no RH e enviada automaticamente à agenda Google.</p></div></div><form id="rhReservationForm" class="reservation-manual-form"><label>Data<input id="rhReservationDate" type="date" required></label><label>Nome<input id="rhReservationName" maxlength="80" required placeholder="Nome do cliente"></label><label>WhatsApp (opcional)<input id="rhReservationPhone" type="tel" maxlength="20" placeholder="(19) 99999-9999"></label><label>Quantidade de pessoas<input id="rhReservationPeople" type="number" min="1" max="300" required></label><label class="wide">Observações<input id="rhReservationNote" maxlength="300" placeholder="Aniversário, preferência de mesa..."></label><label class="wide"><span><input id="rhReservationAccessibility" type="checkbox"> ♿ Precisamos preparar acessibilidade para alguém do grupo</span></label><label class="wide">Como preparar o salão? (opcional)<input id="rhReservationAccessibilityNotes" maxlength="200" placeholder="Ex.: espaço para cadeira de rodas e circulação livre"></label><button class="btn btn-dark" type="submit">Salvar reserva e enviar à agenda</button></form></section>' +
     '<section class="panel rv-site-pending-panel" id="sitePendingPanel" hidden></section>' +
     '<details class="panel rv-admin" id="publicReservationPanel"><summary>🌐 Página de reservas dos clientes</summary></details>' +
     '<div class="panel reservation-connect-panel"><div><div class="eyebrow">IMPORTAR RESERVAS DO GOOGLE CALENDAR</div><h2>Agenda de reservas</h2><p class="muted">Importe eventos digitados diretamente na agenda adegacitta@gmail.com. Reservas cadastradas pelo RH são enviadas e atualizadas automaticamente pela integração do Firebase.</p></div><div class="reservation-connect-actions"><label>Data de operação<input id="reservationDate" type="date"></label><button class="btn btn-outline" id="connectReservations" type="button">Conectar agenda</button><button class="btn btn-dark" id="syncReservations" type="button">Importar / atualizar reservas</button></div><p class="calendar-sync-status" id="reservationSyncStatus" role="status">Conecte sua agenda para importar as reservas. O acesso será somente de leitura.</p></div>' +
