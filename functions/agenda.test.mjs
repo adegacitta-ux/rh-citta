@@ -94,6 +94,19 @@ test("reserva manual do RH gera evento confirmado com ID determinístico", () =>
   assert.equal(event.extendedProperties.private.rhCittaSource, "rh_manual");
   assert.match(event.description, /Cadastrada manualmente pelo RH Città/);
 });
+test("reserva manual sem horário é válida e vira evento de dia inteiro", () => {
+  const withoutTime = { ...manual, time: "" };
+  assert.equal(isRhManualReservation(withoutTime), true);
+  const event = buildManualEvent("rh-sem-horario", withoutTime);
+  assert.equal(event.summary, "Reserva João Silva - 12 pessoas");
+  assert.deepEqual(event.start, { date: "2026-12-20" });
+  assert.deepEqual(event.end, { date: "2026-12-21" });
+  assert.equal("dateTime" in event.start, false);
+});
+test("reserva manual rejeita horário inválido quando informado", () => {
+  assert.equal(isRhManualReservation({ ...manual, time: "25:00" }), false);
+});
+
 test("reservas manuais do RH entram na lotação, mas reservas do site não duplicam", () => {
   const site = buildEvent("site1", data);
   const rh = buildManualEvent("rh1", manual);
