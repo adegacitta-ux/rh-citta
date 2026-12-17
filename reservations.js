@@ -28,6 +28,7 @@ let monthlySettings = [];
 let monthlyShifts = [];
 let monthlyEmployeeNames = {};
 let currentMonth = "";
+let reservationRowClickHandler = null;
 
 
 const STAFFING = [
@@ -724,9 +725,27 @@ async function cancelRhReservation(id) {
   await loadSavedData(); await loadMonthlyData();
   setStatus("Reserva cancelada no RH. A linha dela será removida do evento RESERVAS.",false);
 }
-async function retryRhReservationSync(id) {
-  await updateDoc(doc(db,"reservations",id),{calendarRetryAt:serverTimestamp(),calendarSyncStatus:"pending",updatedAt:serverTimestamp()});
-  setStatus("Nova tentativa de sincronização solicitada.",false);
+async function retryRhReservationSync(id, button) {
+  const originalText = button?.textContent || "Tentar sincronizar";
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Solicitando...";
+  }
+  try {
+    await updateDoc(doc(db,"reservations",id),{
+      calendarRetryAt:serverTimestamp(),
+      calendarSyncStatus:"pending",
+      updatedAt:serverTimestamp()
+    });
+    setStatus("Nova tentativa solicitada. A agenda será atualizada automaticamente.",false);
+  } finally {
+    // A Cloud Function trabalha em segundo plano; liberar o botão após gravar
+    // o pedido permite solicitar outra tentativa se a sincronização falhar.
+    if (button) {
+      button.disabled = false;
+      button.textContent = originalText;
+    }
+  }
 }
 
 async function deleteReservation(id) {
@@ -946,14 +965,19 @@ export async function renderReservationsPage(container) {
       if (editRh) await editRhReservation(editRh.dataset.editRhReservation);
       if (editTable) await editReservationTable(editTable.dataset.editTable);
       if (cancelRh) await cancelRhReservation(cancelRh.dataset.cancelRhReservation);
-      if (retryRh) await retryRhReservationSync(retryRh.dataset.retryRhSync);
+      if (retryRh) await retryRhReservationSync(retryRh.dataset.retryRhSync, retryRh);
     } catch (error) {
       console.error(error);
       setStatus("Não foi possível atualizar a reserva: " + error.message, true);
     }
   };
-  document.getElementById("reservationList").addEventListener("click", onRowClick);
-  document.getElementById("sitePendingPanel").addEventListener("click", onRowClick);
+  // Delegação no document: mantém os botões funcionais após re-renderizações.
+  // Remove o listener da renderização anterior para não acumular ações ao navegar.
+  if (reservationRowClickHandler) {
+    document.removeEventListener("click", reservationRowClickHandler);
+  }
+  reservationRowClickHandler = onRowClick;
+  document.addEventListener("click", reservationRowClickHandler);
   bindPublicPanel();
   try { await loadPublicConfig(); renderPublicPanel(); }
   catch (error) { console.error(error); setStatus("Não foi possível carregar a página de reservas: " + error.message, true); }
