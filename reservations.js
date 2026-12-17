@@ -153,7 +153,29 @@ async function calendarGet(path) {
   }
   return data;
 }
-async function calendarPatch(path, body) {\n  if (!reservationToken) throw new Error("Conecte a agenda de reservas antes de salvar.");\n  const response = await fetch("https://www.googleapis.com/calendar/v3" + path, {\n    method: "PATCH",\n    headers: { Authorization: "Bearer " + reservationToken, "Content-Type": "application/json" },\n    body: JSON.stringify(body)\n  });\n  const data = await response.json().catch(() => ({}));\n  if (!response.ok) {\n    if (response.status === 401) reservationToken = null;\n    throw new Error(data.error && data.error.message ? data.error.message : "Erro ao atualizar o Google Calendar (" + response.status + ").");\n  }\n  return data;\n}\nasync function updateGoogleReservationPeople(reservation, value) {\n  if (!reservation.googleEventId) return;\n  if (!reservationToken) await requestReservationToken();\n  const original = String(reservation.description || "");\n  const clean = original.replace(/^Total RH:\\s*\\d{1,3}\\s+pessoas\\s*\\r?\\n?/gim, "").trim();\n  const description = (clean ? clean + "\\n\\n" : "") + "Total RH: " + value + " pessoas";\n  await calendarPatch("/calendars/" + encodeURIComponent(reservation.googleCalendarId || RESERVATION_CALENDAR_ID) + "/events/" + encodeURIComponent(reservation.googleEventId), { description });\n}\nasync function listReservationsForDate(date) {
+async function calendarPatch(path, body) {
+  if (!reservationToken) throw new Error("Conecte a agenda de reservas antes de salvar.");
+  const response = await fetch("https://www.googleapis.com/calendar/v3" + path, {
+    method: "PATCH",
+    headers: { Authorization: "Bearer " + reservationToken, "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401) reservationToken = null;
+    throw new Error(data.error && data.error.message ? data.error.message : "Erro ao atualizar o Google Calendar (" + response.status + ").");
+  }
+  return data;
+}
+async function updateGoogleReservationPeople(reservation, value) {
+  if (!reservation.googleEventId) return;
+  if (!reservationToken) await requestReservationToken();
+  const original = String(reservation.description || "");
+  const clean = original.replace(/^Total RH:\s*\d{1,3}\s+pessoas\s*\r?\n?/gim, "").trim();
+  const description = (clean ? clean + "\n\n" : "") + "Total RH: " + value + " pessoas";
+  await calendarPatch("/calendars/" + encodeURIComponent(reservation.googleCalendarId || RESERVATION_CALENDAR_ID) + "/events/" + encodeURIComponent(reservation.googleEventId), { description });
+}
+async function listReservationsForDate(date) {
   const timeMin = encodeURIComponent(date + "T00:00:00-03:00");
   const timeMax = encodeURIComponent(nextDate(date) + "T00:00:00-03:00");
   let pageToken = "";
