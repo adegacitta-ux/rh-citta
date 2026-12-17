@@ -947,7 +947,7 @@ async function renderRemoveXpAdmin() {
                 </label>`;
               }).join("")}
             </div>
-            <div class="ck-missed-actions"><span id="ckMissedSelected">Nenhuma tarefa selecionada</span><button class="btn btn-dark" type="submit">− Aplicar penalidade de XP</button></div>
+            <div class="ck-missed-actions"><span id="ckMissedSelected">Nenhuma tarefa selecionada</span><button class="btn btn-dark" type="submit" disabled>− Aplicar penalidade de XP</button></div>
             <p class="ck-send-msg" role="status" hidden></p>
           </form>` : '<p class="muted">Nenhuma tarefa pendente elegível nos últimos 14 dias.</p>'}
         ${alreadyPenalized ? `<small class="ck-missed-already">${alreadyPenalized} tarefa(s) já tiveram a penalidade aplicada e não podem ser descontadas novamente.</small>` : ""}
@@ -1119,6 +1119,31 @@ async function onAdminSubmit(event) {
   event.preventDefault();
   const form = event.target;
   if (form.id === "ckTplForm") return saveTemplate(form);
+  if (form.id === "ckMissedTasks") {
+    const selectedIds = [...form.querySelectorAll('input[name="missedItem"]:checked')].map((el) => el.value);
+    const selected = selectedIds.map((id) => (adm.missedItems || []).find((it) => it.id === id)).filter(Boolean);
+    const msg = form.querySelector(".ck-send-msg");
+    if (!selected.length) { msg.textContent = "Selecione pelo menos uma tarefa."; msg.hidden = false; return; }
+    const total = selected.reduce((sum, it) => sum + (Number(it.xpPoints) || 0), 0);
+    const names = selected.map((it) => "• " + (it.title || "Tarefa") + " — " + (Number(it.xpPoints) || 0) + " XP").join("\n");
+    const confirmation = "Confirma retirar " + total + " XP de " + selected.length + " tarefa(s)?\n\n" + names + "\n\nA penalidade será registrada no histórico de cada colaborador e não poderá ser repetida para a mesma tarefa.";
+    if (!confirm(confirmation)) return;
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true; btn.textContent = "Aplicando…";
+    let applied = 0;
+    const failures = [];
+    for (const item of selected) {
+      try { await penalizeMissedChecklistItem(item); applied++; }
+      catch (e) {
+        console.error(e);
+        failures.push((item.title || "Tarefa") + ": " + (e?.code === "negative" ? "saldo insuficiente" : e?.code === "duplicate" ? "já penalizada" : failMessage(e)));
+      }
+    }
+    await renderRemoveXpAdmin();
+    const summary = applied + " tarefa(s) penalizada(s). O XP foi descontado conforme a pontuação de cada checklist.";
+    alert(summary + (failures.length ? "\n\nNão aplicadas:\n" + failures.join("\n") : ""));
+    return;
+  }
   if (form.id === "ckRemoveXp") {
     const employeeId = form.elements.employeeId.value;
     const custom = form.elements.custom.value.trim();
@@ -1185,6 +1210,15 @@ async function onAdminSubmit(event) {
 async function onAdminChange(event) {
   const t = event.target;
   if (t.form?.id === "ckSendXp" && t.name === "points") { t.form.elements.custom.value = ""; return; }
+  if (t.form?.id === "ckMissedTasks" && t.name === "missedItem") {
+    const selected = [...t.form.querySelectorAll('input[name="missedItem"]:checked')];
+    const total = selected.reduce((sum, el) => sum + (Number((adm.missedItems || []).find((it) => it.id === el.value)?.xpPoints) || 0), 0);
+    const label = document.getElementById("ckMissedSelected");
+    if (label) label.textContent = selected.length ? selected.length + " tarefa(s) · " + total + " XP a retirar" : "Nenhuma tarefa selecionada";
+    const btn = t.form.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = !selected.length; btn.textContent = selected.length ? "− Aplicar penalidade (" + selected.length + ")" : "− Aplicar penalidade de XP"; }
+    return;
+  }
   if (t.id === "ckDay") { adm.day = t.value || workDayKeyAt(new Date()); return renderToday(); }
   if (t.id === "ckRoleFilter") { adm.roleFilter = t.value; return renderToday(); }
   if (t.id === "ckMissingFilter") { adm.missingFilter = t.value; return renderMissing(); }
