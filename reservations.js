@@ -28,6 +28,7 @@ let monthlySettings = [];
 let monthlyShifts = [];
 let monthlyEmployeeNames = {};
 let currentMonth = "";
+let reservationRowClickHandler = null;
 
 
 const STAFFING = [
@@ -725,9 +726,9 @@ async function cancelRhReservation(id) {
   setStatus("Reserva cancelada no RH. A linha dela será removida do evento RESERVAS.",false);
 }
 async function retryRhReservationSync(id, button) {
+  const originalText = button?.textContent || "Tentar sincronizar";
   if (button) {
     button.disabled = true;
-    button.dataset.originalText = button.textContent;
     button.textContent = "Solicitando...";
   }
   try {
@@ -737,12 +738,13 @@ async function retryRhReservationSync(id, button) {
       updatedAt:serverTimestamp()
     });
     setStatus("Nova tentativa solicitada. A agenda será atualizada automaticamente.",false);
-  } catch (error) {
+  } finally {
+    // A Cloud Function trabalha em segundo plano; liberar o botão após gravar
+    // o pedido permite solicitar outra tentativa se a sincronização falhar.
     if (button) {
       button.disabled = false;
-      button.textContent = button.dataset.originalText || "Tentar sincronizar";
+      button.textContent = originalText;
     }
-    throw error;
   }
 }
 
@@ -969,9 +971,13 @@ export async function renderReservationsPage(container) {
       setStatus("Não foi possível atualizar a reserva: " + error.message, true);
     }
   };
-  // Delegação no document: mantém os botões funcionais mesmo quando a lista é
-  // re-renderizada ou movida entre painéis responsivos no mobile.
-  document.addEventListener("click", onRowClick);
+  // Delegação no document: mantém os botões funcionais após re-renderizações.
+  // Remove o listener da renderização anterior para não acumular ações ao navegar.
+  if (reservationRowClickHandler) {
+    document.removeEventListener("click", reservationRowClickHandler);
+  }
+  reservationRowClickHandler = onRowClick;
+  document.addEventListener("click", reservationRowClickHandler);
   bindPublicPanel();
   try { await loadPublicConfig(); renderPublicPanel(); }
   catch (error) { console.error(error); setStatus("Não foi possível carregar a página de reservas: " + error.message, true); }
