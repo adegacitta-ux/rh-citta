@@ -34,3 +34,8 @@ Verificar no Android (Chrome e PWA instalado), em larguras de 360, 390 e 430 px:
 6. Conferir também orientação paisagem e aparelhos com navegação por gestos ou três botões.
 
 A validação automatizada de layout não substitui o teste em aparelhos físicos. Não declarar teste físico como concluído sem executá-lo.
+
+
+## Ajuste para PWA Android com navegação de três botões
+
+O teste real no Galaxy A15 (PWA instalado, navegação Android por três botões) mostrou que o `safe-area-inset-bottom` pode não reservar a faixa do sistema. Por isso, o menu inferior passa a manter um recuo mínimo de 32 px do limite da viewport em aparelhos compactos, além da safe area quando disponível. O espaço reservado no conteúdo e a posição da folha “Mais” acompanham esse recuo. A versão do CSS e o cache do service worker devem ser incrementados juntos. Validar em PWA instalado com navegação de três botões e por gestos, incluindo aparelhos iOS.
