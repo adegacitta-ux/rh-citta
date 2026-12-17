@@ -592,7 +592,7 @@ export async function renderChecklistAdmin(content) {
   body.addEventListener("click", onAdminClick);
   body.addEventListener("submit", onAdminSubmit);
   body.addEventListener("change", onAdminChange);
-  body.addEventListener("input", (e) => { const t = e.target; if (t.name === "custom" && t.form?.id === "ckSendXp" && t.value) t.form.querySelectorAll("input[name=points]").forEach((r) => { r.checked = false; }); });
+  body.addEventListener("input", (e) => { const t = e.target; if (t.name === "custom" && ["ckSendXp", "ckRemoveXp"].includes(t.form?.id) && t.value) t.form.querySelectorAll("input[name=points]").forEach((r) => { r.checked = false; }); });
   try { adm.employees = (await getDocs(collection(db, "employees"))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) { console.warn(e); }
   await seedTemplatesOnce();
   refreshMissingCount();
@@ -929,7 +929,7 @@ async function renderRemoveXpAdmin() {
         <div class="ck-chips ck-chips-reason">
           ${["Não cumpriu combinado","Atraso sem justificativa","Abandono de tarefa","Conduta inadequada","Ajuste/correção"].map(r=>`<button type="button" class="ck-chip-btn" data-ck-reason="${esc(r)}">${esc(r)}</button>`).join("")}
         </div>
-        <label>Justificativa obrigatória<textarea name="reason" rows="3" maxlength="200" minlength="5" required placeholder="Descreva o que aconteceu e por que o XP está sendo retirado."></textarea></label>
+        <label>Justificativa obrigatória<textarea name="reason" rows="3" maxlength="180" minlength="5" required placeholder="Descreva o que aconteceu e por que o XP está sendo retirado."></textarea></label>
         <button class="btn btn-dark" type="submit">− Retirar XP</button>
         <p class="ck-send-msg" role="status" hidden></p>
       </form>
@@ -1071,7 +1071,7 @@ async function onAdminSubmit(event) {
     const btn = form.querySelector("button[type=submit]");
     btn.disabled = true; btn.textContent = "Retirando…";
     try {
-      await adjustXp(employeeId, -points, "Retirada de XP · " + reason);
+      await adjustXp(employeeId, -points, "Retirada de XP · " + reason.slice(0, 180));
       await renderRemoveXpAdmin();
       const m = document.querySelector("#ckRemoveXp .ck-send-msg");
       if (m) { m.textContent = `✓ ${points} XP retirados de ${empName(employeeId)}.`; m.hidden = false; }
