@@ -90,6 +90,10 @@ async function start() {
   dateInput.addEventListener("change", updateDateHint);
   $("peopleMinus").addEventListener("click", () => setPeople(-1));
   $("peoplePlus").addEventListener("click", () => setPeople(1));
+  $("rvAccessibility").addEventListener("change", () => {
+    $("rvAccessibilityDetailsWrap").hidden = $("rvAccessibility").value !== "yes";
+    if ($("rvAccessibility").value !== "yes") $("rvAccessibilityDetails").value = "";
+  });
 }
 
 form.addEventListener("submit", async event => {
@@ -98,7 +102,9 @@ form.addEventListener("submit", async event => {
   if ($("rvWebsite").value.trim()) return;
   const raw = {
     name: $("rvName").value, phone: $("rvPhone").value, date: $("rvDate").value, time: $("rvTime").value,
-    people: Number($("rvPeople").value), note: $("rvNote").value, privacy: $("rvPrivacy").checked
+    people: Number($("rvPeople").value), note: $("rvNote").value,
+    accessibilityNeeded: $("rvAccessibility").value === "yes",
+    accessibilityNotes: $("rvAccessibilityDetails").value, privacy: $("rvPrivacy").checked
   };
   let booked = 0;
   try { if (raw.date && !dateProblem(config, raw.date, today)) booked = await bookedOn(raw.date); } catch (error) { console.warn(error); }
@@ -122,7 +128,8 @@ form.addEventListener("submit", async event => {
       const reservationRef = doc(collection(db, "reservations"));
       tx.set(reservationRef, {
         source: "site", date: data.date, time: data.time, name: data.name, phone: data.phone,
-        people: data.people, note: data.note, status: "pending", privacyAccepted: true,
+        people: data.people, note: data.note, accessibilityNeeded: data.accessibilityNeeded,
+        accessibilityNotes: data.accessibilityNotes, status: "pending", privacyAccepted: true,
         createdAt: serverTimestamp(), updatedAt: serverTimestamp()
       });
       tx.set(countRef, { date: data.date, people: current + data.people, lastReservationId: reservationRef.id });
@@ -135,7 +142,8 @@ form.addEventListener("submit", async event => {
     // A reserva só vale depois que a equipe confirma pelo WhatsApp (pedido do Ronan, 14/12/2026).
     done.innerHTML = '<div class="rv-check">✓</div><h2>Pedido de reserva enviado!</h2><p>Obrigado, ' + escapeHtml(data.name.split(" ")[0]) + '. <b>Vamos confirmar sua reserva pelo WhatsApp</b> ' + escapeHtml(formatPhoneBR(data.phone)) + '. Ela só vale depois da nossa confirmação.</p>' +
       '<dl><dt>Data</dt><dd>' + escapeHtml(formatDateBR(data.date)) + '</dd><dt>Horário</dt><dd>' + escapeHtml(data.time) + '</dd>' +
-      '<dt>Pessoas</dt><dd>' + data.people + '</dd><dt>WhatsApp</dt><dd>' + escapeHtml(formatPhoneBR(data.phone)) + '</dd></dl>' +
+      '<dt>Pessoas</dt><dd>' + data.people + '</dd><dt>WhatsApp</dt><dd>' + escapeHtml(formatPhoneBR(data.phone)) + '</dd>' +
+      (data.accessibilityNeeded ? '<dt>Acessibilidade</dt><dd>Sim' + (data.accessibilityNotes ? ' — ' + escapeHtml(data.accessibilityNotes) : '') + '</dd>' : '') + '</dl>' +
       (hold ? '<p class="rv-hint">' + escapeHtml(hold) + '</p>' : '') +
       '<p class="rv-hint">Precisa mudar ou cancelar? É só responder no WhatsApp.</p>';
     done.scrollIntoView({ behavior: "smooth", block: "start" });

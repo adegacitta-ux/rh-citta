@@ -49,3 +49,7 @@ demora um pouco para liberar as APIs recém-ligadas).
 ## Publicar de novo depois de mudar `functions/`
 
 Mesmo comando do passo 2 (no Cloud Shell, dentro da pasta `rh-citta`, rode `git pull` antes).
+
+
+## Acessibilidade nas reservas
+A página pública e o cadastro manual do RH permitem informar se a equipe precisa preparar algum recurso de acessibilidade. Quando necessário, a observação curta (até 200 caracteres) é salva em `accessibilityNeeded` e `accessibilityNotes`, aparece destacada na lista de reservas e é incluída na descrição do evento do Google Calendar. O campo registra somente a adaptação operacional necessária (por exemplo, espaço para cadeira de rodas), sem solicitar diagnóstico ou informação médica.

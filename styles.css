@@ -1718,3 +1718,5 @@ button.gm-stage{cursor:pointer}
 
 .reservation-delete-button{border-color:#c98f8b;color:#8a3f3a}
 .reservation-delete-button:hover{background:#fbefed;border-color:#a85b55}
+
+.rv-accessibility-note{display:flex;flex-direction:column;gap:3px;margin-top:8px;padding:9px 11px;border:1px solid #b2945c;border-left:4px solid #713c36;border-radius:9px;background:#f7f6f2;color:#713c36;font-size:13px}.rv-accessibility-note small{color:#4d4d46;font-size:12px}

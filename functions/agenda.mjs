@@ -58,7 +58,8 @@ export function buildEvent(reservationId, data) {
   return {
     id: eventIdFor(reservationId),
     summary: eventSummary(data),
-    description: name + " - " + people + (people === 1 ? " pessoa" : " pessoas") + " (" + extras + ")\n\nFeita pelo site (RH Città).",
+    description: name + " - " + people + (people === 1 ? " pessoa" : " pessoas") + " (" + extras + ")\n\nFeita pelo site (RH Città)." +
+      (data.accessibilityNeeded ? "\n\n♿ ACESSIBILIDADE — preparar salão" + (data.accessibilityNotes ? ": " + String(data.accessibilityNotes).slice(0, 200) : "") : ""),
     start: { dateTime: data.date + "T" + data.time + ":00", timeZone: TIME_ZONE },
     end: { dateTime: addHours(data.date, data.time, EVENT_HOURS), timeZone: TIME_ZONE },
     extendedProperties: { private: { rhCittaReservationId: String(reservationId), rhCittaSource: "site" } },
@@ -87,7 +88,8 @@ export function buildManualEvent(reservationId, data) {
     id: eventIdFor(reservationId),
     summary: eventSummary({ ...data, status: "confirmed" }),
     description: name + " - " + people + (people === 1 ? " pessoa" : " pessoas") + (extras ? " (" + extras + ")" : "")
-      + "\n\nCadastrada manualmente pelo RH Città.",
+      + "\n\nCadastrada manualmente pelo RH Città." +
+      (data.accessibilityNeeded ? "\n\n♿ ACESSIBILIDADE — preparar salão" + (data.accessibilityNotes ? ": " + String(data.accessibilityNotes).slice(0, 200) : "") : ""),
     start: { dateTime: data.date + "T" + data.time + ":00", timeZone: TIME_ZONE },
     end: { dateTime: addHours(data.date, data.time, EVENT_HOURS), timeZone: TIME_ZONE },
     extendedProperties: { private: { rhCittaReservationId: String(reservationId), rhCittaSource: "rh_manual" } },
@@ -99,7 +101,7 @@ export function reservationCalendarEvent(reservationId, data) {
 }
 export function reservationChanged(before, after) {
   if (!before || !after || !isCalendarManagedReservation(after)) return false;
-  return ["date","time","name","phone","people","note","status"].some(key => before[key] !== after[key]);
+  return ["date","time","name","phone","people","note","status","accessibilityNeeded","accessibilityNotes"].some(key => before[key] !== after[key]);
 }
 
 // A reserva do site acabou de ser cancelada no RH?

@@ -21,6 +21,8 @@ test("evento: título, horário de 2h e marca da reserva", () => {
   assert.equal(ev.start.timeZone, "America/Sao_Paulo");
   assert.equal(ev.extendedProperties.private.rhCittaReservationId, "r1");
   assert.ok(ev.description.includes("(19) 98888-7777"));
+  const accessible = buildEvent("r2", { ...data, accessibilityNeeded: true, accessibilityNotes: "Cadeira de rodas" });
+  assert.match(accessible.description, /ACESSIBILIDADE.*Cadeira de rodas/);
 });
 
 test("a tela Reservas lê nome e quantidade da descrição", () => {
@@ -93,6 +95,8 @@ test("reserva manual do RH gera evento confirmado com ID determinístico", () =>
   assert.equal(event.start.dateTime, "2026-12-20T19:30:00");
   assert.equal(event.extendedProperties.private.rhCittaSource, "rh_manual");
   assert.match(event.description, /Cadastrada manualmente pelo RH Città/);
+  const accessible = buildManualEvent("rh2", { ...manual, accessibilityNeeded: true, accessibilityNotes: "Espaço livre" });
+  assert.match(accessible.description, /ACESSIBILIDADE.*Espaço livre/);
 });
 test("reservas manuais do RH entram na lotação, mas reservas do site não duplicam", () => {
   const site = buildEvent("site1", data);
@@ -106,6 +110,7 @@ test("reservas manuais do RH entram na lotação, mas reservas do site não dupl
 test("alteração de reserva manual aciona sincronização", () => {
   assert.equal(reservationChanged(manual, { ...manual, people: 14 }), true);
   assert.equal(reservationChanged(manual, { ...manual, calendarSyncStatus:"synced" }), false);
+  assert.equal(reservationChanged(manual, { ...manual, accessibilityNeeded:true }), true);
 });
 
 test("data manual rejeita datas inexistentes", () => {
