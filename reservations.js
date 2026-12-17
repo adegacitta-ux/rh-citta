@@ -506,7 +506,7 @@ function renderReservationData() {
 function reminderButton(reservation) {
   return '<a class="btn btn-outline btn-small rv-remind" href="' + escapeHtml(reminderLink(reservation, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">⏰ Lembrar</a>';
 }
-function siteReservationRow(item, cancelled, badge, showDate, isToday, peopleControl, tableControl) {
+function siteReservationRow(item, cancelled, badge, showDate, isToday, peopleControl = "", tableControl = "") {
   const phone = formatPhoneBR(item.phone);
   const pending = !cancelled && item.status !== "confirmed";
   const state = cancelled ? '' : pending ? '<span class="rv-site-state pending">A confirmar</span>' : '<span class="rv-site-state ok">✓ Confirmada</span>';
@@ -540,7 +540,7 @@ function renderPendingSite() {
   host.hidden = !pendingSite.length;
   host.innerHTML = '<div class="eyebrow">PEDIDOS DO SITE</div><h2>📩 ' + pendingSite.length + ' a confirmar pelo WhatsApp</h2>' +
     '<p class="muted">Mande a confirmação no WhatsApp e depois toque em “Marcar confirmada”.</p>' +
-    pendingSite.map(item => siteReservationRow(item, false, '<span class="reservation-people">' + item.people + ' pessoas</span>', true)).join("");
+    pendingSite.map(item => { const tableControl = '<div class="reservation-table-control"><span>🪑 Mesa: <b>' + (item.tableNumber ? escapeHtml(item.tableNumber) : "A definir") + '</b></span><button class="btn btn-outline btn-small" type="button" data-edit-table="' + escapeHtml(item.id) + '">Definir mesa</button></div>'; return siteReservationRow(item, false, '<span class="reservation-people">' + item.people + ' pessoas</span>', true, false, "", tableControl); }).join("");
 }
 async function confirmSiteReservation(id) {
   await updateDoc(doc(db, "reservations", id), { status: "confirmed", confirmedAt: serverTimestamp(), updatedAt: serverTimestamp() });
