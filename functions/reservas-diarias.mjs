@@ -17,7 +17,7 @@ export function updateReservationDescription(description, storedLines, id, data,
     delete lines[id];
   } else {
     const line = reservationDescriptionLine(data);
-    next.push(line);
+    if (!next.includes(line)) next.push(line);
     lines[id] = line;
   }
   return {
