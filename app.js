@@ -492,7 +492,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         ${employeeTabsOpen.some(t=>t.more)?`<button type="button" data-emp-more aria-haspopup="menu" aria-expanded="false" aria-controls="employeeMoreSheet">${employeeTabIcon('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>')}<span>Mais</span></button>`:""}
       </nav>
     </main>`;
-  document.getElementById("logoutBtn").addEventListener("click",()=>confirmLogout(employeeId));
+  document.getElementById("logoutBtn").addEventListener("click",()=>{if(employeeReservationsUnsubscribe){employeeReservationsUnsubscribe();employeeReservationsUnsubscribe=null;}confirmLogout(employeeId);});
   bindEmployeeDailyReservations();
   // Telas bloqueadas nem ficam na página (nada é carregado para elas).
   EMPLOYEE_TABS.filter(t=>!employeeTabsOpen.includes(t)).forEach(t=>document.querySelector(`[data-emp-view="${t.id}"]`)?.remove());
