@@ -583,6 +583,7 @@ export async function renderChecklistAdmin(content) {
       <button type="button" data-view="compras">🛒 Compras <i id="ckMissingCount" hidden></i></button>
       <button type="button" data-ck-tab="tarefas">Tarefas</button>
       <button type="button" data-ck-tab="xp">XP e níveis</button>
+      <button type="button" data-ck-tab="retirar">Retirar XP</button>
       <button type="button" data-ck-tab="historico">Histórico</button>
     </nav>
     <div id="ckAdminBody"><p class="muted">Carregando…</p></div>`;
@@ -591,7 +592,7 @@ export async function renderChecklistAdmin(content) {
   body.addEventListener("click", onAdminClick);
   body.addEventListener("submit", onAdminSubmit);
   body.addEventListener("change", onAdminChange);
-  body.addEventListener("input", (e) => { const t = e.target; if (t.name === "custom" && t.form?.id === "ckSendXp" && t.value) t.form.querySelectorAll("input[name=points]").forEach((r) => { r.checked = false; }); });
+  body.addEventListener("input", (e) => { const t = e.target; if (t.name === "custom" && ["ckSendXp", "ckRemoveXp"].includes(t.form?.id) && t.value) t.form.querySelectorAll("input[name=points]").forEach((r) => { r.checked = false; }); });
   try { adm.employees = (await getDocs(collection(db, "employees"))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) { console.warn(e); }
   await seedTemplatesOnce();
   refreshMissingCount();
@@ -630,7 +631,7 @@ function showAdminTab(tab) {
   const body = document.getElementById("ckAdminBody");
   if (!body) return;
   body.innerHTML = '<p class="muted">Carregando…</p>';
-  ({ hoje: renderToday, faltantes: renderMissing, tarefas: renderTemplates, xp: renderXpAdmin, historico: renderHistory }[tab] || renderToday)();
+  ({ hoje: renderToday, faltantes: renderMissing, tarefas: renderTemplates, xp: renderXpAdmin, retirar: renderRemoveXpAdmin, historico: renderHistory }[tab] || renderToday)();
 }
 
 // --- Hoje: por data, turno, pessoa e função ---
@@ -906,6 +907,63 @@ async function renderXpAdmin() {
     </div>`;
   } catch (e) { console.error(e); body.innerHTML = missingRulesMessage(e); }
 }
+// Retirada de XP: exclusiva do RH, com motivo obrigatório e evento imutável no histórico.
+async function renderRemoveXpAdmin() {
+  const body = document.getElementById("ckAdminBody");
+  try {
+    const today = workDayKeyAt(new Date());
+    const days = lastDays(today, 15).filter((day) => day < today);
+    const [profiles, itemsSnap, eventsSnap] = await Promise.all([
+      getDocs(collection(db, PROFILES)),
+      getDocs(query(collection(db, ITEMS), where("workDay", "in", days))),
+      getDocs(query(collection(db, EVENTS), where("eventType", "==", "task_adjustment"))),
+    ]);
+    const totals = new Map(profiles.docs.map((d) => [d.id, Number(d.data().totalXp) || 0]));
+    const people = activeEmployees().map((p) => ({ ...p, xp: totals.get(p.id) || 0 }));
+    const names = new Map(adm.employees.map((p) => [p.id, p.fullName || "Sem nome"]));
+    const penalized = new Set(eventsSnap.docs.map((d) => d.data()).filter((e) => String(e.sourceId || "").startsWith("checklist-penalty-")).map((e) => String(e.sourceId).slice("checklist-penalty-".length)));
+    const pending = itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .filter((it) => it.type === "shift" && it.status === "pending" && Number(it.xpPoints) > 0 && it.workDay < today && !penalized.has(it.id))
+      .sort((a,b) => b.workDay.localeCompare(a.workDay) || String(names.get(a.employeeId)||"").localeCompare(String(names.get(b.employeeId)||""),"pt-BR"));
+    body.innerHTML = `<div class="panel ck-admin-panel">
+      <div class="eyebrow">SÓ PARA O RH</div><h2>Retirar XP</h2>
+      <p class="muted">Você pode aplicar penalidades por tarefas não realizadas ou fazer uma retirada manual. XP não tem valor em dinheiro e não altera pagamentos, presença ou bônus.</p>
+      <div class="ck-remove-warning" role="note"><b>⚠️ Atenção</b><span>Toda retirada fica registrada no histórico com responsável, data, quantidade e justificativa. Não é possível apagar o registro. O sistema impede penalizar a mesma tarefa duas vezes e não permite saldo negativo.</span></div>
+      <section class="ck-remove-section">
+        <div class="eyebrow">POR CHECKLIST</div><h3>Tarefas previstas e não realizadas</h3>
+        <p class="muted">Tarefas pendentes de dias anteriores, dos últimos 14 dias. Selecione uma ou várias. O desconto usa os XP definidos em cada tarefa.</p>
+        ${pending.length ? `<form id="ckChecklistPenalty" class="ck-check-penalty">
+          <div class="ck-penalty-list">${pending.map(it=>`<label class="ck-penalty-item"><input type="checkbox" name="itemIds" value="${esc(it.id)}"><span><b>${esc(names.get(it.employeeId)||"Colaborador")}</b><small>${esc(dayLabel(it.workDay))} · ${esc(it.title||"Tarefa")}</small></span><strong>−${Number(it.xpPoints)} XP</strong></label>`).join("")}</div>
+          <label>Justificativa da penalidade<textarea name="reason" rows="2" maxlength="160" minlength="5" required placeholder="Ex.: tarefa não realizada no turno."></textarea></label>
+          <button class="btn btn-dark" type="submit">Aplicar penalidade às tarefas selecionadas</button>
+          <p class="ck-send-msg" role="status" hidden></p>
+        </form>` : '<p class="muted">Nenhuma tarefa pendente elegível nos últimos 14 dias. Tarefas já penalizadas não aparecem novamente.</p>'}
+      </section>
+      <section class="ck-remove-section">
+        <div class="eyebrow">RETIRADA MANUAL</div><h3>Desconto avulso de XP</h3>
+        <p class="muted">Para correções ou situações que não estejam ligadas a uma tarefa do checklist.</p>
+        <form class="emp-card ck-send-xp ck-remove-xp" id="ckRemoveXp">
+          <label>Colaborador<select name="employeeId" required><option value="">Selecione o colaborador…</option>${people.map((p) => `<option value="${esc(p.id)}">${esc(p.fullName || "Sem nome")} · ${p.xp} XP</option>`).join("")}</select></label>
+          <label>Quantidade de XP a retirar</label>
+          <div class="ck-chips" role="radiogroup" aria-label="Quantidade de XP a retirar">
+            ${[5,10,20].map((n,i)=>`<label class="ck-chip"><input type="radio" name="points" value="${n}"${i===1?" checked":""}><span>-${n} XP</span></label>`).join("")}
+            <label class="ck-chip-custom">ou<input name="custom" type="number" inputmode="numeric" min="1" max="${XP_ADJUST_MAX}" step="1" placeholder="outro" aria-label="Outro valor de XP">XP</label>
+          </div>
+          <label>Motivo do ajuste</label>
+          <div class="ck-chips ck-chips-reason">
+            ${["Não cumpriu combinado","Atraso sem justificativa","Abandono de tarefa","Conduta inadequada","Ajuste/correção"].map(r=>`<button type="button" class="ck-chip-btn" data-ck-reason="${esc(r)}">${esc(r)}</button>`).join("")}
+          </div>
+          <label>Justificativa obrigatória<textarea name="reason" rows="3" maxlength="180" minlength="5" required placeholder="Descreva o que aconteceu e por que o XP está sendo retirado."></textarea></label>
+          <button class="btn btn-dark" type="submit">− Retirar XP</button>
+          <p class="ck-send-msg" role="status" hidden></p>
+        </form>
+      </section>
+      <h3>Saldo atual da equipe</h3>
+      ${people.map(p=>`<div class="ck-line"><span>${esc(p.fullName||"Sem nome")}</span><b>${p.xp} XP</b></div>`).join("") || '<p class="muted">Nenhum colaborador ativo.</p>'}
+    </div>`;
+  } catch (e) { console.error(e); body.innerHTML = missingRulesMessage(e); }
+}
+
 // "Enviar XP": reconhecimento rápido quando alguém ajuda além do combinado.
 function recognitionForm(people) {
   if (!people.length) return "";
@@ -943,8 +1001,8 @@ async function loadXpDetail(box) {
   } catch (e) { console.error(e); out.innerHTML = missingRulesMessage(e); }
 }
 // Correção com justificativa: evento novo + saldo somado na mesma transação (regras conferem).
-async function adjustXp(employeeId, points, reason) {
-  const ev = adjustmentEvent({ employeeId, points, reason, actorUid: auth.currentUser?.uid, nonce: Date.now().toString(36) });
+async function adjustXp(employeeId, points, reason, nonce = Date.now().toString(36)) {
+  const ev = adjustmentEvent({ employeeId, points, reason, actorUid: auth.currentUser?.uid, nonce });
   if (!ev) throw Object.assign(new Error("inválido"), { code: "invalid" });
   await runTransaction(db, async (tx) => {
     const profRef = doc(db, PROFILES, employeeId);
@@ -1022,6 +1080,87 @@ async function onAdminSubmit(event) {
   event.preventDefault();
   const form = event.target;
   if (form.id === "ckTplForm") return saveTemplate(form);
+  if (form.id === "ckMissedTasks") {
+    const selectedIds = [...form.querySelectorAll('input[name="missedItem"]:checked')].map((el) => el.value);
+    const selected = selectedIds.map((id) => (adm.missedItems || []).find((it) => it.id === id)).filter(Boolean);
+    const msg = form.querySelector(".ck-send-msg");
+    if (!selected.length) { msg.textContent = "Selecione pelo menos uma tarefa."; msg.hidden = false; return; }
+    const total = selected.reduce((sum, it) => sum + (Number(it.xpPoints) || 0), 0);
+    const names = selected.map((it) => "• " + (it.title || "Tarefa") + " — " + (Number(it.xpPoints) || 0) + " XP").join("\n");
+    const confirmation = "Confirma retirar " + total + " XP de " + selected.length + " tarefa(s)?\n\n" + names + "\n\nA penalidade será registrada no histórico de cada colaborador e não poderá ser repetida para a mesma tarefa.";
+    if (!confirm(confirmation)) return;
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true; btn.textContent = "Aplicando…";
+    let applied = 0;
+    const failures = [];
+    for (const item of selected) {
+      try { await penalizeMissedChecklistItem(item); applied++; }
+      catch (e) {
+        console.error(e);
+        failures.push((item.title || "Tarefa") + ": " + (e?.code === "negative" ? "saldo insuficiente" : e?.code === "duplicate" ? "já penalizada" : failMessage(e)));
+      }
+    }
+    await renderRemoveXpAdmin();
+    const summary = applied + " tarefa(s) penalizada(s). O XP foi descontado conforme a pontuação de cada checklist.";
+    alert(summary + (failures.length ? "\n\nNão aplicadas:\n" + failures.join("\n") : ""));
+    return;
+  }
+  if (form.id === "ckChecklistPenalty") {
+    const ids = [...form.querySelectorAll('input[name="itemIds"]:checked')].map((i) => i.value);
+    const reason = form.elements.reason.value.trim();
+    const msg = form.querySelector(".ck-send-msg");
+    if (!ids.length) { msg.textContent = "Selecione pelo menos uma tarefa."; msg.hidden = false; msg.classList.add("is-error"); return; }
+    if (reason.length < 5) { form.elements.reason.focus(); return; }
+    const summary = ids.map(id => {
+      const el = [...form.querySelectorAll('input[name="itemIds"]')].find(x => x.value === id)?.closest(".ck-penalty-item");
+      return (el?.querySelector("b")?.textContent || "") + " — " + (el?.querySelector("small")?.textContent || "");
+    }).join("\n");
+    if (!confirm(`Confirma aplicar penalidade em ${ids.length} tarefa(s)?\n\n${summary}\n\nMotivo: ${reason}\n\nCada tarefa será penalizada uma única vez.`)) return;
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true; btn.textContent = "Aplicando…";
+    let ok = 0, failed = 0;
+    for (const id of ids) {
+      try {
+        const snap = await getDoc(doc(db, ITEMS, id));
+        const it = snap.exists() ? snap.data() : null;
+        if (!it || it.status !== "pending" || it.workDay >= workDayKeyAt(new Date()) || Number(it.xpPoints) <= 0) { failed++; continue; }
+        const taskReason = `Checklist não realizado: ${String(it.title || "Tarefa").slice(0,70)} · ${reason}`.slice(0,200);
+        await adjustXp(it.employeeId, -Number(it.xpPoints), taskReason, "checklist-penalty-" + id);
+        ok++;
+      } catch (e) { console.warn("Falha ao penalizar tarefa", id, e); failed++; }
+    }
+    alert(`Concluído: ${ok} penalidade(s) aplicada(s)${failed ? `; ${failed} não aplicada(s) (saldo insuficiente, tarefa alterada ou já penalizada)` : ""}.`);
+    await renderRemoveXpAdmin();
+    return;
+  }
+  if (form.id === "ckRemoveXp") {
+    const employeeId = form.elements.employeeId.value;
+    const custom = form.elements.custom.value.trim();
+    const points = custom ? Math.round(Number(custom)) : Number(form.elements.points.value);
+    const reason = form.elements.reason.value.trim();
+    const msg = form.querySelector(".ck-send-msg");
+    if (!employeeId) { form.elements.employeeId.focus(); return; }
+    if (!Number.isInteger(points) || points < 1 || points > XP_ADJUST_MAX) {
+      msg.textContent = `Digite uma quantidade entre 1 e ${XP_ADJUST_MAX} XP.`; msg.hidden = false; msg.classList.add("is-error"); form.elements.custom.focus(); return;
+    }
+    if (reason.length < 5) { msg.textContent = "A justificativa é obrigatória (mínimo de 5 caracteres)."; msg.hidden = false; form.elements.reason.focus(); return; }
+    const confirmation = `Confirma retirar ${points} XP de ${empName(employeeId)}?\\n\\nMotivo: ${reason}\\n\\nO registro ficará no histórico e não poderá ser apagado.`;
+    if (!confirm(confirmation)) return;
+    const btn = form.querySelector("button[type=submit]");
+    btn.disabled = true; btn.textContent = "Retirando…";
+    try {
+      await adjustXp(employeeId, -points, "Retirada de XP · " + reason.slice(0, 180));
+      await renderRemoveXpAdmin();
+      const m = document.querySelector("#ckRemoveXp .ck-send-msg");
+      if (m) { m.textContent = `✓ ${points} XP retirados de ${empName(employeeId)}.`; m.hidden = false; }
+    } catch (e) {
+      console.error(e);
+      btn.disabled = false; btn.textContent = "− Retirar XP";
+      msg.textContent = e?.code === "negative" ? "O saldo não pode ficar negativo. Reduza a quantidade." : failMessage(e);
+      msg.hidden = false; msg.classList.add("is-error");
+    }
+    return;
+  }
   if (form.id === "ckSendXp") {
     const employeeId = form.elements.employeeId.value;
     const custom = form.elements.custom.value.trim();
@@ -1060,6 +1199,15 @@ async function onAdminSubmit(event) {
 async function onAdminChange(event) {
   const t = event.target;
   if (t.form?.id === "ckSendXp" && t.name === "points") { t.form.elements.custom.value = ""; return; }
+  if (t.form?.id === "ckMissedTasks" && t.name === "missedItem") {
+    const selected = [...t.form.querySelectorAll('input[name="missedItem"]:checked')];
+    const total = selected.reduce((sum, el) => sum + (Number((adm.missedItems || []).find((it) => it.id === el.value)?.xpPoints) || 0), 0);
+    const label = document.getElementById("ckMissedSelected");
+    if (label) label.textContent = selected.length ? selected.length + " tarefa(s) · " + total + " XP a retirar" : "Nenhuma tarefa selecionada";
+    const btn = t.form.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = !selected.length; btn.textContent = selected.length ? "− Aplicar penalidade (" + selected.length + ")" : "− Aplicar penalidade de XP"; }
+    return;
+  }
   if (t.id === "ckDay") { adm.day = t.value || workDayKeyAt(new Date()); return renderToday(); }
   if (t.id === "ckRoleFilter") { adm.roleFilter = t.value; return renderToday(); }
   if (t.id === "ckMissingFilter") { adm.missingFilter = t.value; return renderMissing(); }

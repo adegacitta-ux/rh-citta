@@ -1390,7 +1390,7 @@ button.gm-stage{cursor:pointer}
 .ck-send-xp h3{margin:0}
 .ck-send-xp .muted{margin:0}
 .ck-send-xp label{display:grid;gap:4px;font-size:14px;font-weight:600}
-.ck-send-xp select,.ck-send-xp input[name=reason]{width:100%;min-height:44px;font-size:16px;box-sizing:border-box}
+.ck-send-xp select,.ck-send-xp input[name=reason],.ck-send-xp textarea{width:100%;min-height:44px;font-size:16px;box-sizing:border-box}
 .ck-chips{display:flex;flex-wrap:wrap;gap:8px}
 .ck-chip{display:inline-flex !important;cursor:pointer}
 .ck-chip input{position:absolute;opacity:0;pointer-events:none}
@@ -1405,6 +1405,29 @@ button.gm-stage{cursor:pointer}
 .ck-chip-custom{display:inline-flex !important;align-items:center;gap:6px;font-weight:600;color:#713c36}
 .ck-chip-custom input{width:74px;min-height:40px;padding:6px 10px;border-radius:999px;border:1.5px solid #d4a94f;font-size:16px;font-weight:700;text-align:center;color:#713c36;box-sizing:border-box}
 .ck-chip-custom input:focus{outline:2px solid #713c36;outline-offset:1px}
+
+
+
+/* Retirada de XP vinculada ao checklist */
+.ck-remove-section{margin:20px 0;padding:16px;border:1px solid #e8dfd3;border-radius:14px;background:#fff}
+.ck-remove-section h3{margin:4px 0 8px}
+.ck-check-penalty{display:grid;gap:12px;margin-top:12px}
+.ck-penalty-list{display:grid;gap:8px;max-height:440px;overflow:auto}
+.ck-penalty-item{display:flex!important;align-items:center;gap:10px;padding:11px;border:1px solid #e4ddd2;border-radius:10px;background:#fff;cursor:pointer}
+.ck-penalty-item input{width:20px;height:20px;flex:0 0 auto;accent-color:#713c36}
+.ck-penalty-item span{display:grid;gap:3px;min-width:0;flex:1}
+.ck-penalty-item small{font-size:12px;color:#777;line-height:1.35}
+.ck-penalty-item strong{white-space:nowrap;color:#8a2b24}
+.ck-check-penalty textarea{width:100%;min-height:68px;padding:10px;border:1px solid #d9cfc0;border-radius:9px;font:inherit;box-sizing:border-box}
+
+/* Retirada de XP — RH */
+.ck-remove-warning{display:flex;gap:10px;align-items:flex-start;margin:14px 0;padding:13px 15px;border-radius:12px;background:#fff3df;color:#69451f;border:1px solid #f0d7a9}
+.ck-remove-warning b{flex:0 0 auto}.ck-remove-warning span{font-size:13px;line-height:1.5}
+.ck-remove-xp{border-color:#e5c9c5;background:#fffaf8}
+.ck-remove-xp textarea{width:100%;min-height:90px;padding:11px;border:1px solid #d9cfc0;border-radius:9px;font:inherit;font-size:16px;box-sizing:border-box;resize:vertical}
+.ck-remove-xp textarea:focus{outline:2px solid #713c36;outline-offset:1px}
+.ck-remove-xp .ck-chip span{border-color:#c58a84}
+.ck-remove-xp .ck-chip input:checked+span{background:#713c36;border-color:#713c36}
 
 /* Lista de compras da equipe (colaborador: Mais › Lista de compras; RH: menu Lista de compras) */
 .shop-admin-form{padding:14px;background:#faf9f6;border:1px solid #eee9df;border-radius:14px;margin-bottom:18px}
@@ -1738,3 +1761,24 @@ button.gm-stage{cursor:pointer}
 .reservation-table-control{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;padding:9px 11px;border:1px solid #ece8e2;border-radius:10px;background:#f7f6f2;color:#555;font-size:13px}
 .reservation-table-control b{color:#713c36}
 @media(max-width:420px){.employee-reservation-row{align-items:flex-start}.reservation-table-control{align-items:flex-start;flex-wrap:wrap}}
+
+/* Seleção de checklists pendentes para penalidade de XP */
+.ck-missed-section{margin:18px 0 22px;padding:14px;border:1px solid #e8d9d2;border-radius:14px;background:#fffdfb}
+.ck-missed-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:12px}
+.ck-missed-heading h3{margin:3px 0 0}
+.ck-missed-heading>small,.ck-missed-already{color:#777;font-size:12px}
+.ck-missed-list{display:grid;gap:8px}
+.ck-missed-item{display:flex!important;align-items:center;gap:10px;padding:11px 10px;border:1px solid #e9e3dc;border-radius:11px;background:#fff;cursor:pointer}
+.ck-missed-item>input{width:20px;height:20px;min-width:20px;accent-color:#713c36}
+.ck-missed-copy{display:grid;gap:4px;min-width:0;flex:1}
+.ck-missed-copy b{font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.ck-missed-copy small{font-size:12px;color:#777}
+.ck-missed-item>strong{flex:0 0 auto;color:#8a2b24;font-size:13px}
+.ck-missed-item:has(input:checked){border-color:#713c36;background:#fbf2f0}
+.ck-missed-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:13px}
+.ck-missed-actions>span{font-size:13px;color:#6d625d;font-weight:600}
+.ck-missed-actions button:disabled{opacity:.45;cursor:not-allowed}
+.ck-missed-already{display:block;margin-top:12px}
+.ck-manual-remove{margin:18px 0}
+.ck-manual-remove>summary{cursor:pointer;color:#713c36;font-weight:700;padding:10px 0}
+@media(max-width:480px){.ck-missed-section{padding:11px}.ck-missed-heading{align-items:flex-start;flex-direction:column}.ck-missed-actions{align-items:stretch;flex-direction:column}.ck-missed-actions button{width:100%;min-height:48px}.ck-missed-item{align-items:flex-start}.ck-missed-item>input{margin-top:2px}}
