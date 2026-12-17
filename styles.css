@@ -1406,6 +1406,16 @@ button.gm-stage{cursor:pointer}
 .ck-chip-custom input{width:74px;min-height:40px;padding:6px 10px;border-radius:999px;border:1.5px solid #d4a94f;font-size:16px;font-weight:700;text-align:center;color:#713c36;box-sizing:border-box}
 .ck-chip-custom input:focus{outline:2px solid #713c36;outline-offset:1px}
 
+
+/* Retirada de XP — RH */
+.ck-remove-warning{display:flex;gap:10px;align-items:flex-start;margin:14px 0;padding:13px 15px;border-radius:12px;background:#fff3df;color:#69451f;border:1px solid #f0d7a9}
+.ck-remove-warning b{flex:0 0 auto}.ck-remove-warning span{font-size:13px;line-height:1.5}
+.ck-remove-xp{border-color:#e5c9c5;background:#fffaf8}
+.ck-remove-xp textarea{width:100%;min-height:90px;padding:11px;border:1px solid #d9cfc0;border-radius:9px;font:inherit;font-size:16px;box-sizing:border-box;resize:vertical}
+.ck-remove-xp textarea:focus{outline:2px solid #713c36;outline-offset:1px}
+.ck-remove-xp .ck-chip span{border-color:#c58a84}
+.ck-remove-xp .ck-chip input:checked+span{background:#713c36;border-color:#713c36}
+
 /* Lista de compras da equipe (colaborador: Mais › Lista de compras; RH: menu Lista de compras) */
 .shop-admin-form{padding:14px;background:#faf9f6;border:1px solid #eee9df;border-radius:14px;margin-bottom:18px}
 .shop-admin-form .shop-label{margin-bottom:8px}
