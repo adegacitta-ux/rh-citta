@@ -583,6 +583,7 @@ export async function renderChecklistAdmin(content) {
       <button type="button" data-view="compras">🛒 Compras <i id="ckMissingCount" hidden></i></button>
       <button type="button" data-ck-tab="tarefas">Tarefas</button>
       <button type="button" data-ck-tab="xp">XP e níveis</button>
+      <button type="button" data-ck-tab="retirar">Retirar XP</button>
       <button type="button" data-ck-tab="historico">Histórico</button>
     </nav>
     <div id="ckAdminBody"><p class="muted">Carregando…</p></div>`;
@@ -630,7 +631,7 @@ function showAdminTab(tab) {
   const body = document.getElementById("ckAdminBody");
   if (!body) return;
   body.innerHTML = '<p class="muted">Carregando…</p>';
-  ({ hoje: renderToday, faltantes: renderMissing, tarefas: renderTemplates, xp: renderXpAdmin, historico: renderHistory }[tab] || renderToday)();
+  ({ hoje: renderToday, faltantes: renderMissing, tarefas: renderTemplates, xp: renderXpAdmin, retirar: renderRemoveXpAdmin, historico: renderHistory }[tab] || renderToday)();
 }
 
 // --- Hoje: por data, turno, pessoa e função ---
@@ -906,6 +907,38 @@ async function renderXpAdmin() {
     </div>`;
   } catch (e) { console.error(e); body.innerHTML = missingRulesMessage(e); }
 }
+// Retirada de XP: exclusiva do RH, com motivo obrigatório e evento imutável no histórico.
+async function renderRemoveXpAdmin() {
+  const body = document.getElementById("ckAdminBody");
+  try {
+    const [profiles, events] = await Promise.all([getDocs(collection(db, PROFILES)), getDocs(collection(db, EVENTS))]);
+    const totals = new Map(profiles.docs.map((d) => [d.id, Number(d.data().totalXp) || 0]));
+    const people = activeEmployees().map((p) => ({ ...p, xp: totals.get(p.id) || 0 }));
+    body.innerHTML = `<div class="panel ck-admin-panel">
+      <div class="eyebrow">SÓ PARA O RH</div><h2>Retirar XP</h2>
+      <p class="muted">Use para corrigir lançamentos ou registrar descumprimento de um combinado. A retirada não altera pagamentos, presença ou bônus.</p>
+      <div class="ck-remove-warning" role="note"><b>⚠️ Atenção</b><span>A retirada ficará registrada no histórico do colaborador, com responsável, data, quantidade e justificativa. O registro não pode ser apagado. Se houver erro, faça um novo ajuste administrativo.</span></div>
+      <form class="emp-card ck-send-xp ck-remove-xp" id="ckRemoveXp">
+        <label>Colaborador<select name="employeeId" required><option value="">Selecione o colaborador…</option>${people.map((p) => `<option value="${esc(p.id)}">${esc(p.fullName || "Sem nome")} · ${p.xp} XP</option>`).join("")}</select></label>
+        <label>Quantidade de XP a retirar</label>
+        <div class="ck-chips" role="radiogroup" aria-label="Quantidade de XP a retirar">
+          ${[5,10,20].map((n,i)=>`<label class="ck-chip"><input type="radio" name="points" value="${n}"${i===1?" checked":""}><span>-${n} XP</span></label>`).join("")}
+          <label class="ck-chip-custom">ou<input name="custom" type="number" inputmode="numeric" min="1" max="${XP_ADJUST_MAX}" step="1" placeholder="outro" aria-label="Outro valor de XP">XP</label>
+        </div>
+        <label>Motivo do ajuste</label>
+        <div class="ck-chips ck-chips-reason">
+          ${["Não cumpriu combinado","Atraso sem justificativa","Abandono de tarefa","Conduta inadequada","Ajuste/correção"].map(r=>`<button type="button" class="ck-chip-btn" data-ck-reason="${esc(r)}">${esc(r)}</button>`).join("")}
+        </div>
+        <label>Justificativa obrigatória<textarea name="reason" rows="3" maxlength="200" minlength="5" required placeholder="Descreva o que aconteceu e por que o XP está sendo retirado."></textarea></label>
+        <button class="btn btn-dark" type="submit">− Retirar XP</button>
+        <p class="ck-send-msg" role="status" hidden></p>
+      </form>
+      <h3>Saldo atual da equipe</h3>
+      ${people.map(p=>`<div class="ck-line"><span>${esc(p.fullName||"Sem nome")}</span><b>${p.xp} XP</b></div>`).join("") || '<p class="muted">Nenhum colaborador ativo.</p>'}
+    </div>`;
+  } catch (e) { console.error(e); body.innerHTML = missingRulesMessage(e); }
+}
+
 // "Enviar XP": reconhecimento rápido quando alguém ajuda além do combinado.
 function recognitionForm(people) {
   if (!people.length) return "";
@@ -1022,6 +1055,34 @@ async function onAdminSubmit(event) {
   event.preventDefault();
   const form = event.target;
   if (form.id === "ckTplForm") return saveTemplate(form);
+  if (form.id === "ckRemoveXp") {
+    const employeeId = form.elements.employeeId.value;
+    const custom = form.elements.custom.value.trim();
+    const points = custom ? Math.round(Number(custom)) : Number(form.elements.points.value);
+    const reason = form.elements.reason.value.trim();
+    const msg = form.querySelector(".ck-send-msg");
+    if (!employeeId) { form.elements.employeeId.focus(); return; }
+    if (!Number.isInteger(points) || points < 1 || points > XP_ADJUST_MAX) {
+      msg.textContent = `Digite uma quantidade entre 1 e ${XP_ADJUST_MAX} XP.`; msg.hidden = false; msg.classList.add("is-error"); form.elements.custom.focus(); return;
+    }
+    if (reason.length < 5) { msg.textContent = "A justificativa é obrigatória (mínimo de 5 caracteres)."; msg.hidden = false; form.elements.reason.focus(); return; }
+    const confirmation = `Confirma retirar ${points} XP de ${empName(employeeId)}?\\n\\nMotivo: ${reason}\\n\\nO registro ficará no histórico e não poderá ser apagado.`;
+    if (!confirm(confirmation)) return;
+    const btn = form.querySelector("button[type=submit]");
+    btn.disabled = true; btn.textContent = "Retirando…";
+    try {
+      await adjustXp(employeeId, -points, "Retirada de XP · " + reason);
+      await renderRemoveXpAdmin();
+      const m = document.querySelector("#ckRemoveXp .ck-send-msg");
+      if (m) { m.textContent = `✓ ${points} XP retirados de ${empName(employeeId)}.`; m.hidden = false; }
+    } catch (e) {
+      console.error(e);
+      btn.disabled = false; btn.textContent = "− Retirar XP";
+      msg.textContent = e?.code === "negative" ? "O saldo não pode ficar negativo. Reduza a quantidade." : failMessage(e);
+      msg.hidden = false; msg.classList.add("is-error");
+    }
+    return;
+  }
   if (form.id === "ckSendXp") {
     const employeeId = form.elements.employeeId.value;
     const custom = form.elements.custom.value.trim();
