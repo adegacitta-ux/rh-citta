@@ -724,9 +724,27 @@ async function cancelRhReservation(id) {
   await loadSavedData(); await loadMonthlyData();
   setStatus("Reserva cancelada no RH. A linha dela será removida do evento RESERVAS.",false);
 }
-async function retryRhReservationSync(id) {
-  await updateDoc(doc(db,"reservations",id),{calendarRetryAt:serverTimestamp(),calendarSyncStatus:"pending",updatedAt:serverTimestamp()});
-  setStatus("Nova tentativa de sincronização solicitada.",false);
+async function retryRhReservationSync(id, button) {
+  if (button) {
+    button.disabled = true;
+    button.dataset.originalText = button.textContent;
+    button.textContent = "Solicitando...";
+  }
+  try {
+    await updateDoc(doc(db,"reservations",id),{
+      calendarRetryAt:serverTimestamp(),
+      calendarSyncStatus:"pending",
+      calendarError:deleteField(),
+      updatedAt:serverTimestamp()
+    });
+    setStatus("Nova tentativa solicitada. A agenda será atualizada automaticamente.",false);
+  } catch (error) {
+    if (button) {
+      button.disabled = false;
+      button.textContent = button.dataset.originalText || "Tentar sincronizar";
+    }
+    throw error;
+  }
 }
 
 async function deleteReservation(id) {
@@ -946,14 +964,15 @@ export async function renderReservationsPage(container) {
       if (editRh) await editRhReservation(editRh.dataset.editRhReservation);
       if (editTable) await editReservationTable(editTable.dataset.editTable);
       if (cancelRh) await cancelRhReservation(cancelRh.dataset.cancelRhReservation);
-      if (retryRh) await retryRhReservationSync(retryRh.dataset.retryRhSync);
+      if (retryRh) await retryRhReservationSync(retryRh.dataset.retryRhSync, retryRh);
     } catch (error) {
       console.error(error);
       setStatus("Não foi possível atualizar a reserva: " + error.message, true);
     }
   };
-  document.getElementById("reservationList").addEventListener("click", onRowClick);
-  document.getElementById("sitePendingPanel").addEventListener("click", onRowClick);
+  // Delegação no document: mantém os botões funcionais mesmo quando a lista é
+  // re-renderizada ou movida entre painéis responsivos no mobile.
+  document.addEventListener("click", onRowClick);
   bindPublicPanel();
   try { await loadPublicConfig(); renderPublicPanel(); }
   catch (error) { console.error(error); setStatus("Não foi possível carregar a página de reservas: " + error.message, true); }
