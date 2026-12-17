@@ -1390,7 +1390,7 @@ button.gm-stage{cursor:pointer}
 .ck-send-xp h3{margin:0}
 .ck-send-xp .muted{margin:0}
 .ck-send-xp label{display:grid;gap:4px;font-size:14px;font-weight:600}
-.ck-send-xp select,.ck-send-xp input[name=reason]{width:100%;min-height:44px;font-size:16px;box-sizing:border-box}
+.ck-send-xp select,.ck-send-xp input[name=reason],.ck-send-xp textarea{width:100%;min-height:44px;font-size:16px;box-sizing:border-box}
 .ck-chips{display:flex;flex-wrap:wrap;gap:8px}
 .ck-chip{display:inline-flex !important;cursor:pointer}
 .ck-chip input{position:absolute;opacity:0;pointer-events:none}
