@@ -1710,7 +1710,7 @@ button.gm-stage{cursor:pointer}
 /* Edição individual da quantidade de pessoas na reserva */
 .reservation-row-controls{display:flex;align-items:center;gap:8px;margin-top:8px}
 .reservation-edit-people{width:36px;min-width:36px;height:36px;padding:0;font-size:18px;line-height:1}
-.reservation-people-editor{display:flex;align-items:end;gap:8px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#e8e6df);border-radius:10px;background:#fff}
+.reservation-people-editor{display:flex;align-items:end;gap:8px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#e8e6df);border-radius:10px;background:#fff}\n.reservation-people-editor[hidden]{display:none}
 .reservation-people-editor label{display:grid;gap:5px;font-size:12px;font-weight:600;color:var(--muted,#737c8b)}
 .reservation-people-editor input{width:110px;min-height:42px;padding:8px 10px;border:1px solid var(--line,#deddd5);border-radius:8px;font:inherit;font-size:16px}
 @media(max-width:560px){.reservation-people-editor{width:100%}.reservation-people-editor label{flex:1}.reservation-people-editor input{width:100%}}
