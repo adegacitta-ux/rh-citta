@@ -1029,6 +1029,13 @@ service cloud.firestore {
           + calendarPeople(request.resource.data.date) <= reservationConfig().maxPeoplePerNight;
     }
 
+    // Reservas do dia: projeção mínima (nome, quantidade e mesa), sem telefone ou observações.
+    match /staff_reservations/{date} {
+      allow get: if isActiveEmployee();
+      allow list: if false;
+      allow write: if false;
+    }
+
     // Academia Città: cursos e aulas. Só o RH cria e edita (pela tela Checklists › Academia).
     // A equipe lê só cursos publicados e aulas ativas. Ninguém apaga (o RH arquiva/desativa),
     // porque o XP já dado e o progresso apontam para o id da aula.
