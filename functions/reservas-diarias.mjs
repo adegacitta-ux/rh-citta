@@ -1,0 +1,27 @@
+export function reservationDescriptionLine(data) {
+  const name = String(data.name || "Cliente").trim();
+  const people = Number(data.people) || 0;
+  const extras = [data.time || "", data.phone ? "WhatsApp " + data.phone : "", data.note || ""].filter(Boolean);
+  const accessibility = data.accessibilityNeeded
+    ? "♿ ACESSIBILIDADE" + (data.accessibilityNotes ? ": " + String(data.accessibilityNotes).slice(0, 200) : "")
+    : "";
+  if (accessibility) extras.push(accessibility);
+  return name + " - " + people + (people === 1 ? " pessoa" : " pessoas") + (extras.length ? " (" + extras.join(" · ") + ")" : "");
+}
+
+export function updateReservationDescription(description, storedLines, id, data, remove = false) {
+  const lines = storedLines && typeof storedLines === "object" ? { ...storedLines } : {};
+  const previousLine = lines[id];
+  const next = String(description || "").split(/\r?\n/).filter(line => !previousLine || line !== previousLine);
+  if (remove) {
+    delete lines[id];
+  } else {
+    const line = reservationDescriptionLine(data);
+    next.push(line);
+    lines[id] = line;
+  }
+  return {
+    description: next.join("\n").replace(/^\n+|\n+$/g, ""),
+    lines
+  };
+}
