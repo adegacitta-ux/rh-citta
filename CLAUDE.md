@@ -24,8 +24,15 @@ Não alterar sem solicitação explícita:
 
 XP é uma pontuação de desenvolvimento e reconhecimento. Não é dinheiro e não pode alterar remuneração, diárias, taxa de serviço, bônus, presença ou elegibilidade.
 
+## Reservas e integração com Google Agenda
+Antes de trabalhar em reservas, formulário público de reservas, painel de gestão de reservas ou integração com Google Agenda, consultar obrigatoriamente docs/RESERVAS-AGENDA.md.
+- Preservar as regras e decisões documentadas nesse arquivo.
+- Verificar os fluxos público e administrativo e a sincronização com eventos existentes no Google Agenda antes de alterar a implementação.
+- Atualizar a documentação e os testes quando uma mudança alterar o comportamento documentado.
+- Não criar eventos duplicados nem mudar regras de horário ou confirmação sem solicitação explícita.
+
 ## Checklist e gamificação
-A visão aprovada está em `docs/GAMIFICACAO-CHECKLIST-ACADEMIA.md`.
+A visão aprovada está em docs/GAMIFICACAO-CHECKLIST-ACADEMIA.md.
 Consultar esse documento antes de trabalhar em checklist, XP, mascote, treinamentos ou conquistas.
 
 ## Segurança e privacidade
@@ -48,8 +55,8 @@ Consultar esse documento antes de trabalhar em checklist, XP, mascote, treinamen
 
 ## Identidade visual
 Seguir o sistema visual já adotado no RH Città:
-- fundo `#f7f6f2`;
-- bordô `#713c36`;
+- fundo #f7f6f2;
+- bordô #713c36;
 - dourado discreto em detalhes;
 - Playfair Display para títulos;
 - DM Sans para textos;
