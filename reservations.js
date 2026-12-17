@@ -92,7 +92,7 @@ function isReservationEvent(event) {
 }
 function parsePeople(event) {
   const description = String(event.description || "");
-  const explicitTotal = description.match(/^Total RH:\\s*(\\d{1,3})\\s+pessoas\\s*$/im);
+  const explicitTotal = description.match(/^Total RH:[ ]*([0-9]{1,3})[ ]+pessoas[ ]*$/im);
   if (explicitTotal) return Number(explicitTotal[1]);
   const summary = String(event.summary || "");
   const pattern = /(\d{1,3})\s*(?:pessoas?|pax|adultos?|clientes?)/gi;
