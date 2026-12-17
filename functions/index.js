@@ -19,6 +19,7 @@ import { CALENDAR_ID, eventIdFor, eventSummary, isCalendarManagedReservation, re
   calendarCountsByDate, countChanges, plusDays, TIME_ZONE } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
+import { updateReservationDescription } from "./reservas-diarias.mjs";
 
 // Região = mesma do banco Firestore (o script de publicação descobre e grava em .env).
 const REGION = defineString("RESERVAS_REGIAO", { default: "southamerica-east1" });
@@ -45,13 +46,6 @@ async function findDailyReservationsEvent(date) {
   return (res.data.items || []).find(item => item.status !== "cancelled" && /^reservas$/i.test(String(item.summary || "").trim())) || null;
 }
 
-function reservationLine(data) {
-  const name = String(data.name || "Cliente").trim();
-  const people = Number(data.people) || 0;
-  const extras = [data.time || "", data.phone ? "WhatsApp " + data.phone : "", data.note || ""].filter(Boolean);
-  return name + " - " + people + (people === 1 ? " pessoa" : " pessoas") + (extras.length ? " (" + extras.join(" · ") + ")" : "");
-}
-
 function privateReservationLines(calendarEvent) {
   const raw = calendarEvent.extendedProperties?.private?.rhCittaReservationLines;
   try { return raw ? JSON.parse(raw) : {}; } catch { return {}; }
@@ -61,23 +55,14 @@ async function changeDailyReservation(id, date, data, remove = false) {
   if (!date) throw new Error("Reserva sem data válida para sincronização.");
   const dailyEvent = await findDailyReservationsEvent(date);
   if (!dailyEvent) throw new Error("Não encontrei o evento RESERVAS de " + date + ". Nenhum evento novo foi criado.");
-  const lines = privateReservationLines(dailyEvent);
-  const descriptionLines = String(dailyEvent.description || "").split(/\r?\n/);
-  const previousLine = lines[id];
-  const nextDescription = descriptionLines.filter(line => !previousLine || line !== previousLine);
-  if (remove) {
-    delete lines[id];
-  } else {
-    const line = reservationLine(data);
-    nextDescription.push(line);
-    lines[id] = line;
-  }
+  const currentLines = privateReservationLines(dailyEvent);
+  const result = updateReservationDescription(dailyEvent.description || "", currentLines, id, data, remove);
   const patch = {
-    description: nextDescription.filter((line, index, all) => line || index < all.length - 1).join("\n"),
+    description: result.description,
     extendedProperties: {
       private: {
         ...(dailyEvent.extendedProperties?.private || {}),
-        rhCittaReservationLines: JSON.stringify(lines)
+        rhCittaReservationLines: JSON.stringify(result.lines)
       }
     }
   };
