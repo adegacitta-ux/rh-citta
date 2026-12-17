@@ -494,7 +494,7 @@ function renderReservationData() {
       ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>'
       : "";
     return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
-      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + peopleControl + manualActions +
+      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + peopleControl + manualActions + genericDelete +
       (isToday && !cancelled && !guests.length && item.source !== "rh_manual" ? '<div class="reservation-row-actions rv-site-actions">' + reminderButton({ name: "", people: hasPeople ? peopleNumber : 0, phone: phoneInText(item.name + " " + item.description) }) + '</div>' : '') + '</article>';
   }).join("");
 }
