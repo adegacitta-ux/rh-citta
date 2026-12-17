@@ -9,6 +9,12 @@ test("adiciona reserva à descrição sem apagar conteúdo existente", () => {
   assert.equal(result.description, "RESERVAS\nCarlos - 4 pessoas\nAna Carla - 3 pessoas (WhatsApp 19999999999 · Aniversário)");
 });
 
+test("não duplica uma linha idêntica que já está na descrição", () => {
+  const line = "Ana - 3 pessoas";
+  const result = updateReservationDescription("RESERVAS\n" + line, {}, "r1", { name: "Ana", people: 3 });
+  assert.equal(result.description, "RESERVAS\n" + line);
+});
+
 test("edita somente a linha da reserva e não duplica ao tentar sincronizar novamente", () => {
   const first = updateReservationDescription("Carlos - 4 pessoas", {}, "r1", { name: "Ana", people: 3 });
   const second = updateReservationDescription(first.description, first.lines, "r1", { name: "Ana Carla", people: 5 });
