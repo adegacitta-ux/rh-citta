@@ -53,3 +53,13 @@ Mesmo comando do passo 2 (no Cloud Shell, dentro da pasta `rh-citta`, rode `git 
 
 ## Acessibilidade nas reservas
 A página pública e o cadastro manual do RH permitem informar se a equipe precisa preparar algum recurso de acessibilidade. Quando necessário, a observação curta (até 200 caracteres) é salva em `accessibilityNeeded` e `accessibilityNotes`, aparece destacada na lista de reservas e é incluída na descrição do evento do Google Calendar. O campo registra somente a adaptação operacional necessária (por exemplo, espaço para cadeira de rodas), sem solicitar diagnóstico ou informação médica.
+
+
+## Reservas do dia para a equipe
+
+- Na tela **Reservas** da Gestão, cada reserva ativa tem o controle **Definir mesa**. A mesa é opcional e pode ser preenchida ou alterada depois.
+- O número/identificação da mesa é incluído na descrição do mesmo evento do Google Calendar; não cria um evento novo.
+- O RH mantém uma projeção diária mínima em `staff_reservations/{AAAA-MM-DD}` com somente nome, quantidade de pessoas e mesa. A Cloud Function `reservasEquipeAtualizadas` atualiza essa projeção quando uma reserva é criada, editada, cancelada ou excluída.
+- No painel do colaborador, o botão **Reservas do dia** abre a lista atualizada em tempo real. Colaboradores só leem a projeção do dia e não podem alterar mesas.
+- A projeção não contém telefone, observações, acessibilidade nem dados financeiros. As regras do Firestore permitem leitura apenas a colaboradores ativos; a gravação é feita pelo Admin SDK da Cloud Function.
+- Depois de publicar a versão, publique também `firestore.rules` e as funções pelo procedimento desta página. Sem a publicação da função e das regras, o botão não receberá os dados.
