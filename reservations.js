@@ -11,8 +11,8 @@ import {
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";
 const RESERVATION_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
-const RESERVATION_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly";
-const RESERVATION_CONSENT_KEY = "rhCittaReservationsCalendarReadonlyConsent";
+const RESERVATION_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+const RESERVATION_CONSENT_KEY = "rhCittaReservationsCalendarEditConsent";
 let reservationToken = null;
 let reservationTokenClient = null;
 let currentDate = "";
@@ -92,6 +92,8 @@ function isReservationEvent(event) {
 }
 function parsePeople(event) {
   const description = String(event.description || "");
+  const explicitTotal = description.match(/^Total RH:\\s*(\\d{1,3})\\s+pessoas\\s*$/im);
+  if (explicitTotal) return Number(explicitTotal[1]);
   const summary = String(event.summary || "");
   const pattern = /(\d{1,3})\s*(?:pessoas?|pax|adultos?|clientes?)/gi;
   function collect(text) {
@@ -151,7 +153,7 @@ async function calendarGet(path) {
   }
   return data;
 }
-async function listReservationsForDate(date) {
+async function calendarPatch(path, body) {\n  if (!reservationToken) throw new Error("Conecte a agenda de reservas antes de salvar.");\n  const response = await fetch("https://www.googleapis.com/calendar/v3" + path, {\n    method: "PATCH",\n    headers: { Authorization: "Bearer " + reservationToken, "Content-Type": "application/json" },\n    body: JSON.stringify(body)\n  });\n  const data = await response.json().catch(() => ({}));\n  if (!response.ok) {\n    if (response.status === 401) reservationToken = null;\n    throw new Error(data.error && data.error.message ? data.error.message : "Erro ao atualizar o Google Calendar (" + response.status + ").");\n  }\n  return data;\n}\nasync function updateGoogleReservationPeople(reservation, value) {\n  if (!reservation.googleEventId) return;\n  if (!reservationToken) await requestReservationToken();\n  const original = String(reservation.description || "");\n  const clean = original.replace(/^Total RH:\\s*\\d{1,3}\\s+pessoas\\s*\\r?\\n?/gim, "").trim();\n  const description = (clean ? clean + "\\n\\n" : "") + "Total RH: " + value + " pessoas";\n  await calendarPatch("/calendars/" + encodeURIComponent(reservation.googleCalendarId || RESERVATION_CALENDAR_ID) + "/events/" + encodeURIComponent(reservation.googleEventId), { description });\n}\nasync function listReservationsForDate(date) {
   const timeMin = encodeURIComponent(date + "T00:00:00-03:00");
   const timeMax = encodeURIComponent(nextDate(date) + "T00:00:00-03:00");
   let pageToken = "";
@@ -428,8 +430,7 @@ function renderReservationData() {
     // Quantidade editável em qualquer reserva ativa; valores importados ficam protegidos
     // contra sobrescrita na próxima leitura do Google Calendar.
     const peopleControl = !cancelled
-      ? '<div class="reservation-row-controls"><label>Quantidade de pessoas<input type="number" min="1" max="300" step="1" inputmode="numeric" data-people-input="' + escapeHtml(item.id) + '" value="' + (hasPeople ? escapeHtml(String(peopleNumber)) : '') + '" placeholder="Informar quantidade"></label>' +
-        '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-save-reservation="' + escapeHtml(item.id) + '">Salvar quantidade</button></div></div>'
+      ? '<div class="reservation-row-controls"><button class="btn btn-outline btn-small reservation-edit-people" type="button" data-edit-people="' + escapeHtml(item.id) + '" aria-label="Editar quantidade de pessoas de ' + escapeHtml(item.name || "reserva") + '" title="Editar quantidade">✎</button><div class="reservation-people-editor" data-people-editor="' + escapeHtml(item.id) + '" hidden><label>Quantidade de pessoas<input type="number" min="1" max="300" step="1" inputmode="numeric" data-people-input="' + escapeHtml(item.id) + '" value="' + (hasPeople ? escapeHtml(String(peopleNumber)) : '') + '" placeholder="Informar quantidade"></label><div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-save-reservation="' + escapeHtml(item.id) + '">Salvar</button></div></div></div>'
       : "";
     // Uma linha por grupo quando a descrição traz "Nome - N pessoas".
     if (item.source === "site") return siteReservationRow(item, cancelled, badge, false, isToday, peopleControl);
@@ -672,6 +673,8 @@ async function saveReservationCount(id) {
     return;
   }
   const reservationRef = doc(db, "reservations", id);
+  const current = currentReservations.find(item => item.id === id);
+  if (current && current.googleEventId) await updateGoogleReservationPeople(current, value);
   await runTransaction(db, async tx => {
     const reservationSnap = await tx.get(reservationRef);
     if (!reservationSnap.exists()) throw new Error("Esta reserva não existe mais. Atualize a lista.");
@@ -693,7 +696,7 @@ async function saveReservationCount(id) {
   });
   await loadSavedData();
   await loadMonthlyData();
-  setStatus("Quantidade de pessoas atualizada. Totais e previsão recalculados.", false);
+  setStatus("Quantidade atualizada. Totais e previsão recalculados" + (current && current.googleEventId ? ", e evento atualizado no Google Calendar." : "."), false);
 }
 async function saveWalkIns() {
   const input = document.getElementById("walkInEstimate");
@@ -741,7 +744,7 @@ export async function renderReservationsPage(container) {
     button.disabled = true;
     try {
       await requestReservationToken();
-      setStatus("Agenda conectada com permissão somente de leitura.", false);
+      setStatus("Agenda conectada. Você pode consultar e atualizar as quantidades das reservas.", false);
       await importReservations();
     } catch (error) {
       setStatus("Não foi possível conectar: " + error.message, true);
@@ -804,6 +807,7 @@ export async function renderReservationsPage(container) {
     catch (error) { console.error(error); setStatus("Não foi possível salvar a estimativa: " + error.message, true); }
   });
   const onRowClick = async event => {
+    const editPeople = event.target.closest("[data-edit-people]");
     const save = event.target.closest("[data-save-reservation]");
     const cancel = event.target.closest("[data-cancel-site-reservation]");
     const confirmBtn = event.target.closest("[data-confirm-site-reservation]");
@@ -811,6 +815,7 @@ export async function renderReservationsPage(container) {
     const cancelRh = event.target.closest("[data-cancel-rh-reservation]");
     const retryRh = event.target.closest("[data-retry-rh-sync]");
     try {
+      if (editPeople) { const editor = document.querySelector('[data-people-editor="' + CSS.escape(editPeople.dataset.editPeople) + '"]'); if (editor) { editor.hidden = !editor.hidden; if (!editor.hidden) editor.querySelector("input")?.focus(); } }
       if (save) await saveReservationCount(save.dataset.saveReservation);
       if (cancel) await cancelSiteReservation(cancel.dataset.cancelSiteReservation);
       if (confirmBtn) { confirmBtn.disabled = true; await confirmSiteReservation(confirmBtn.dataset.confirmSiteReservation); }
