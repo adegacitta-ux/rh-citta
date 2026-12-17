@@ -39,3 +39,8 @@ A validação automatizada de layout não substitui o teste em aparelhos físico
 ## Ajuste para PWA Android com navegação de três botões
 
 O teste real no Galaxy A15 (PWA instalado, navegação Android por três botões) mostrou que o `safe-area-inset-bottom` pode não reservar a faixa do sistema. Por isso, o menu inferior passa a manter um recuo mínimo de 32 px do limite da viewport em aparelhos compactos, além da safe area quando disponível. O espaço reservado no conteúdo e a posição da folha “Mais” acompanham esse recuo. A versão do CSS e o cache do service worker devem ser incrementados juntos. Validar em PWA instalado com navegação de três botões e por gestos, incluindo aparelhos iOS.
+
+
+## Segundo ajuste de altura no Galaxy A15
+
+Após o primeiro ajuste, o menu voltou a ficar visível, mas o teste físico mostrou que ainda estava muito próximo da barra de navegação Android. O recuo mínimo inferior foi aumentado de 32 px para 52 px. O espaço reservado no conteúdo e a posição da folha “Mais” foram ampliados em 20 px para acompanhar o menu. Atualizar em conjunto a versão do CSS e o cache do service worker (`20261217-nav4`). Validar novamente no PWA instalado do Galaxy A15, conferindo distância confortável da barra do sistema, botões clicáveis e conteúdo final acessível.
