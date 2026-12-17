@@ -48,6 +48,12 @@ test("validateReservation: aceita e limpa os dados", () => {
   assert.equal(r.ok, true, r.errors.join());
   assert.equal(r.data.name, "Maria Silva");
   assert.equal(r.data.phone, "19988887777");
+  const accessible = validateReservation(form({ accessibilityNeeded: true, accessibilityNotes: "Cadeira de rodas" }), cfg, TODAY, 0);
+  assert.equal(accessible.data.accessibilityNeeded, true);
+  assert.equal(accessible.data.accessibilityNotes, "Cadeira de rodas");
+  const notNeeded = validateReservation(form({ accessibilityNeeded: false, accessibilityNotes: "Ignorar" }), cfg, TODAY, 0);
+  assert.equal(notNeeded.data.accessibilityNeeded, false);
+  assert.equal(notNeeded.data.accessibilityNotes, "");
 });
 
 test("validateReservation: lotação e limites", () => {
