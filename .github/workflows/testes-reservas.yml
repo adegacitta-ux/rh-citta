@@ -3,6 +3,7 @@ name: Testes de reservas
 on:
   pull_request:
     paths:
+      - "functions/index.js"
       - "functions/agenda.mjs"
       - "functions/agenda.test.mjs"
       - "functions/reservas-diarias.mjs"
