@@ -30,9 +30,9 @@ initializeApp();
 const auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/calendar.events"] });
 const BASE = "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(CALENDAR_ID) + "/events";
 
-async function calendar(method, url, data) {
+async function calendar(method, url, data, headers = {}) {
   const client = await auth.getClient();
-  return client.request({ method, url, data, validateStatus: () => true });
+  return client.request({ method, url, data, headers, validateStatus: () => true });
 }
 
 // Localiza o único evento diário "RESERVAS". Nunca cria compromissos.
@@ -53,22 +53,28 @@ function privateReservationLines(calendarEvent) {
 
 async function changeDailyReservation(id, date, data, remove = false) {
   if (!date) throw new Error("Reserva sem data válida para sincronização.");
-  const dailyEvent = await findDailyReservationsEvent(date);
-  if (!dailyEvent) throw new Error("Não encontrei o evento RESERVAS de " + date + ". Nenhum evento novo foi criado.");
-  const currentLines = privateReservationLines(dailyEvent);
-  const result = updateReservationDescription(dailyEvent.description || "", currentLines, id, data, remove);
-  const patch = {
-    description: result.description,
-    extendedProperties: {
-      private: {
-        ...(dailyEvent.extendedProperties?.private || {}),
-        rhCittaReservationLines: JSON.stringify(result.lines)
+  // ETag evita que duas reservas salvas quase juntas sobrescrevam a linha uma da outra.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const dailyEvent = await findDailyReservationsEvent(date);
+    if (!dailyEvent) throw new Error("Não encontrei o evento RESERVAS de " + date + ". Nenhum evento novo foi criado.");
+    const currentLines = privateReservationLines(dailyEvent);
+    const result = updateReservationDescription(dailyEvent.description || "", currentLines, id, data, remove);
+    const patch = {
+      description: result.description,
+      extendedProperties: {
+        private: {
+          ...(dailyEvent.extendedProperties?.private || {}),
+          rhCittaReservationLines: JSON.stringify(result.lines)
+        }
       }
-    }
-  };
-  const updated = await calendar("PATCH", BASE + "/" + dailyEvent.id, patch);
-  if (updated.status >= 300) throw new Error("Não foi possível atualizar a descrição de RESERVAS (" + updated.status + ")");
-  return dailyEvent.id;
+    };
+    const headers = dailyEvent.etag ? { "If-Match": dailyEvent.etag } : {};
+    const updated = await calendar("PATCH", BASE + "/" + dailyEvent.id, patch, headers);
+    if (updated.status === 412) continue;
+    if (updated.status >= 300) throw new Error("Não foi possível atualizar a descrição de RESERVAS (" + updated.status + ")");
+    return dailyEvent.id;
+  }
+  throw new Error("O evento RESERVAS está recebendo alterações simultâneas. Tente sincronizar novamente.");
 }
 
 async function syncReservation(id, before, after) {
