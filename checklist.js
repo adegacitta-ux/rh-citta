@@ -1129,9 +1129,8 @@ async function onAdminSubmit(event) {
         ok++;
       } catch (e) { console.warn("Falha ao penalizar tarefa", id, e); failed++; }
     }
+    alert(`Concluído: ${ok} penalidade(s) aplicada(s)${failed ? `; ${failed} não aplicada(s) (saldo insuficiente, tarefa alterada ou já penalizada)` : ""}.`);
     await renderRemoveXpAdmin();
-    const result = document.querySelector("#ckChecklistPenalty .ck-send-msg");
-    if (result) { result.textContent = `Concluído: ${ok} penalidade(s) aplicada(s)${failed ? `; ${failed} não aplicada(s) (saldo insuficiente, tarefa alterada ou já penalizada)` : ""}.`; result.hidden = false; if (failed) result.classList.add("is-error"); }
     return;
   }
   if (form.id === "ckRemoveXp") {
