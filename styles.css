@@ -1720,3 +1720,21 @@ button.gm-stage{cursor:pointer}
 .reservation-delete-button:hover{background:#fbefed;border-color:#a85b55}
 
 .rv-accessibility-note{display:flex;flex-direction:column;gap:3px;margin-top:8px;padding:9px 11px;border:1px solid #b2945c;border-left:4px solid #713c36;border-radius:9px;background:#f7f6f2;color:#713c36;font-size:13px}.rv-accessibility-note small{color:#4d4d46;font-size:12px}
+
+
+/* Reservas do dia no painel do colaborador */
+.employee-reservations-card{padding:0;overflow:hidden}
+.employee-reservations-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:54px;padding:14px 16px;border:0;background:#fff;color:#713c36;font:700 15px "DM Sans",Arial,sans-serif;text-align:left;cursor:pointer}
+.employee-reservations-toggle:focus-visible{outline:3px solid #b2945c;outline-offset:-3px}
+.employee-reservations-content{padding:0 14px 14px}
+.employee-reservations-content[hidden]{display:none}
+.employee-reservations-list{display:grid;gap:8px}
+.employee-reservation-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid #ece8e2;border-radius:12px;background:#f7f6f2}
+.employee-reservation-row>div{display:grid;gap:4px;min-width:0}
+.employee-reservation-row b{overflow-wrap:anywhere;color:#262b35;font-size:14px}
+.employee-reservation-row small{color:#737c8b;font-size:12px}
+.employee-reservation-row strong{flex:0 0 auto;color:#713c36;font-size:13px;text-align:right}
+.employee-reservations-empty{margin:8px 2px 2px;font-size:13px}
+.reservation-table-control{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;padding:9px 11px;border:1px solid #ece8e2;border-radius:10px;background:#f7f6f2;color:#555;font-size:13px}
+.reservation-table-control b{color:#713c36}
+@media(max-width:420px){.employee-reservation-row{align-items:flex-start}.reservation-table-control{align-items:flex-start;flex-wrap:wrap}}
