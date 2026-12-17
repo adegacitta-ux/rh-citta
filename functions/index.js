@@ -34,73 +34,112 @@ async function calendar(method, url, data) {
   return client.request({ method, url, data, validateStatus: () => true });
 }
 
-export const reservaNaAgenda = onDocumentCreated("reservations/{reservationId}", async event => {
+// Localiza o único evento diário "RESERVAS". Nunca cria compromissos.
+async function findDailyReservationsEvent(date) {
+  const params = new URLSearchParams({
+    singleEvents: "true", maxResults: "2500", showDeleted: "false",
+    timeMin: date + "T00:00:00-03:00", timeMax: plusDays(date, 1) + "T00:00:00-03:00"
+  });
+  const res = await calendar("GET", BASE + "?" + params.toString());
+  if (res.status !== 200) throw new Error("Não foi possível consultar a agenda (" + res.status + ")");
+  return (res.data.items || []).find(item => item.status !== "cancelled" && /^reservas$/i.test(String(item.summary || "").trim())) || null;
+}
+
+function reservationLine(data) {
+  const name = String(data.name || "Cliente").trim();
+  const people = Number(data.people) || 0;
+  const extras = [data.time || "", data.phone ? "WhatsApp " + data.phone : "", data.note || ""].filter(Boolean);
+  return name + " - " + people + (people === 1 ? " pessoa" : " pessoas") + (extras.length ? " (" + extras.join(" · ") + ")" : "");
+}
+
+function privateReservationLines(calendarEvent) {
+  const raw = calendarEvent.extendedProperties?.private?.rhCittaReservationLines;
+  try { return raw ? JSON.parse(raw) : {}; } catch { return {}; }
+}
+
+async function changeDailyReservation(id, date, data, remove = false) {
+  if (!date) throw new Error("Reserva sem data válida para sincronização.");
+  const dailyEvent = await findDailyReservationsEvent(date);
+  if (!dailyEvent) throw new Error("Não encontrei o evento RESERVAS de " + date + ". Nenhum evento novo foi criado.");
+  const lines = privateReservationLines(dailyEvent);
+  const descriptionLines = String(dailyEvent.description || "").split(/\r?\n/);
+  const previousLine = lines[id];
+  const nextDescription = descriptionLines.filter(line => !previousLine || line !== previousLine);
+  if (remove) {
+    delete lines[id];
+  } else {
+    const line = reservationLine(data);
+    nextDescription.push(line);
+    lines[id] = line;
+  }
+  const patch = {
+    description: nextDescription.filter((line, index, all) => line || index < all.length - 1).join("\n"),
+    extendedProperties: {
+      private: {
+        ...(dailyEvent.extendedProperties?.private || {}),
+        rhCittaReservationLines: JSON.stringify(lines)
+      }
+    }
+  };
+  const updated = await calendar("PATCH", BASE + "/" + dailyEvent.id, patch);
+  if (updated.status >= 300) throw new Error("Não foi possível atualizar a descrição de RESERVAS (" + updated.status + ")");
+  return dailyEvent.id;
+}
+
+async function syncReservation(id, before, after) {
+  // Se a data mudou, remove a linha da data antiga antes de inserir na nova.
+  if (before?.date && before.date !== after.date) {
+    await changeDailyReservation(id, before.date, before, true);
+  }
+  if (after.status === "cancelled") {
+    await changeDailyReservation(id, after.date || before?.date, after, true);
+    return null;
+  }
+  return changeDailyReservation(id, after.date, after, false);
+}
+
+async function markReservationSynced(ref, eventId) {
+  await ref.update({
+    googleEventId: eventId, googleCalendarId: CALENDAR_ID,
+    calendarSyncedAt: FieldValue.serverTimestamp(), calendarSyncStatus: "synced",
+    calendarError: FieldValue.delete()
+  });
+}
+
+export const reservaNaAgenda = onDocumentCreated({ document: "reservations/{reservationId}", retry: true }, async event => {
   const data = event.data && event.data.data();
   const id = event.params.reservationId;
   if (!isCalendarManagedReservation(data)) return;
-  const res = await calendar("POST", BASE, reservationCalendarEvent(id, data));
-  // 409 = já criado numa tentativa anterior (mesmo id): está tudo certo.
-  if (res.status !== 200 && res.status !== 409) {
-    logger.error("Agenda recusou a reserva", { id, status: res.status, body: res.data });
-    await event.data.ref.update({ calendarError: "Agenda respondeu " + res.status, calendarSyncStatus: "error" }).catch(() => {});
-    if (res.status >= 500 || res.status === 429) throw new Error("Agenda indisponível (" + res.status + ")");
-    return;
+  try {
+    const dailyEventId = await syncReservation(id, null, data);
+    await markReservationSynced(event.data.ref, dailyEventId);
+    logger.info("Reserva adicionada à descrição de RESERVAS", { id, date: data.date, people: data.people });
+  } catch (error) {
+    logger.error("Não foi possível sincronizar reserva na descrição de RESERVAS", { id, message: error.message });
+    await event.data.ref.update({ calendarError: error.message, calendarSyncStatus: "error" }).catch(() => {});
+    throw error;
   }
-  await event.data.ref.update({
-    googleEventId: eventIdFor(id), googleCalendarId: CALENDAR_ID,
-    calendarSyncedAt: FieldValue.serverTimestamp(), calendarSyncStatus: "synced", calendarError: FieldValue.delete()
-  });
-  logger.info("Reserva na agenda", { id, date: data.date, time: data.time, people: data.people });
 });
 
-// Reserva do site mudou no RH: confirmada -> tira o "(a confirmar)" do título; cancelada -> apaga o evento.
-// (O nome ficou do primeiro uso; trocar o nome apagaria e recriaria a função.)
-export const reservaCanceladaNaAgenda = onDocumentUpdated("reservations/{reservationId}", async event => {
+// Atualiza somente a linha correspondente dentro do evento diário já existente.
+export const reservaCanceladaNaAgenda = onDocumentUpdated({ document: "reservations/{reservationId}", retry: true }, async event => {
   const before = event.data.before.data();
   const after = event.data.after.data();
   const id = event.params.reservationId;
   if (!isCalendarManagedReservation(after)) return;
 
-  const retryCancellation = after.source === "rh_manual" && after.status === "cancelled" && before.calendarRetryAt !== after.calendarRetryAt;
-  if (becameCancelled(before, after) || retryCancellation) {
-    const res = await calendar("DELETE", BASE + "/" + eventIdFor(id));
-    if (res.status >= 300 && res.status !== 404 && res.status !== 410) {
-      logger.error("Agenda não apagou a reserva cancelada", { id, status: res.status, body: res.data });
-      await event.data.after.ref.update({ calendarError: "Não foi possível cancelar na agenda (" + res.status + ")", calendarSyncStatus: "error" }).catch(() => {});
-      if (res.status >= 500 || res.status === 429) throw new Error("Agenda indisponível (" + res.status + ")");
-      return;
-    }
-    await event.data.after.ref.update({ calendarSyncStatus: "synced", calendarError: FieldValue.delete() });
-    logger.info("Reserva cancelada removida da agenda", { id, source: after.source });
-    return;
-  }
+  const retryRequested = before.calendarRetryAt !== after.calendarRetryAt;
+  const changed = reservationChanged(before, after);
+  if (!retryRequested && !changed) return;
 
-  const retryRequested = after.source === "rh_manual" && before.calendarRetryAt !== after.calendarRetryAt;
-  const manualChanged = after.source === "rh_manual" && reservationChanged(before, after);
-  if (after.source === "rh_manual" && (retryRequested || manualChanged)) {
-    const eventBody = reservationCalendarEvent(id, after);
-    const { id: ignoredEventId, ...patchBody } = eventBody;
-    let res = await calendar("PATCH", BASE + "/" + eventIdFor(id), patchBody);
-    if (res.status === 404) res = await calendar("POST", BASE, eventBody);
-    if (res.status >= 300 && res.status !== 409) {
-      logger.error("Agenda não sincronizou reserva manual", { id, status: res.status, body: res.data });
-      await event.data.after.ref.update({ calendarError: "Agenda respondeu " + res.status, calendarSyncStatus: "error" }).catch(() => {});
-      if (res.status >= 500 || res.status === 429) throw new Error("Agenda indisponível (" + res.status + ")");
-      return;
-    }
-    await event.data.after.ref.update({
-      googleEventId: eventIdFor(id), googleCalendarId: CALENDAR_ID,
-      calendarSyncedAt: FieldValue.serverTimestamp(), calendarSyncStatus: "synced",
-      calendarError: FieldValue.delete()
-    });
-    logger.info("Reserva manual sincronizada na agenda", { id });
-    return;
-  }
-
-  if (becameConfirmed(before, after)) {
-    const res = await calendar("PATCH", BASE + "/" + eventIdFor(id), { summary: eventSummary(after) });
-    if (res.status >= 300) logger.error("Agenda não marcou a reserva como confirmada", { id, status: res.status, body: res.data });
-    else logger.info("Reserva confirmada na agenda", { id });
+  try {
+    const dailyEventId = await syncReservation(id, before, after);
+    await markReservationSynced(event.data.after.ref, dailyEventId || after.googleEventId || before.googleEventId || null);
+    logger.info(after.status === "cancelled" ? "Reserva removida da descrição de RESERVAS" : "Reserva atualizada na descrição de RESERVAS", { id, date: after.date });
+  } catch (error) {
+    logger.error("Não foi possível atualizar a descrição de RESERVAS", { id, message: error.message });
+    await event.data.after.ref.update({ calendarError: error.message, calendarSyncStatus: "error" }).catch(() => {});
+    throw error;
   }
 });
 
