@@ -13,6 +13,15 @@ O RH Città é um sistema interno de gestão de colaboradores e freelancers do C
 - Não fazer merge nem publicar em produção sem autorização explícita.
 - Não enfraquecer regras de segurança para facilitar desenvolvimento.
 
+## Reservas e Google Calendar
+
+Antes de alterar reservas, acessibilidade ou integração com o Google Calendar, ler obrigatoriamente `docs/RESERVAS-AGENDA.md` e preservar as regras e limitações ali documentadas. Em especial:
+- Atualizar somente a linha da reserva na descrição do evento diário `RESERVAS`.
+- Nunca criar eventos individuais nem criar um evento diário ausente.
+- Ao editar ou cancelar, alterar/remover somente a linha da reserva correspondente.
+- Manter a sincronização automática e o botão de nova tentativa para erros.
+- Preservar os campos e cuidados de acessibilidade.
+
 ## Limites de negócio
 Não alterar sem solicitação explícita:
 - cálculos de diárias e pagamentos;
