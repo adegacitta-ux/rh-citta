@@ -53,7 +53,7 @@ export function eventSummary(data) {
 export function buildEvent(reservationId, data) {
   const name = String(data.name || "Cliente").replace(/[()]/g, "").trim().slice(0, 80);
   const people = Number(data.people);
-  const extras = [data.time, "WhatsApp " + formatPhone(data.phone), String(data.note || "").replace(/[()]/g, "").trim()]
+  const extras = [data.time, "WhatsApp " + formatPhone(data.phone), data.tableNumber ? "Mesa " + String(data.tableNumber).trim().slice(0, 20) : "", String(data.note || "").replace(/[()]/g, "").trim()]
     .filter(Boolean).join(" · ");
   return {
     id: eventIdFor(reservationId),
@@ -82,7 +82,7 @@ export function isCalendarManagedReservation(data) {
 export function buildManualEvent(reservationId, data) {
   const name = String(data.name || "Cliente").replace(/[()]/g, "").trim().slice(0, 80);
   const people = Number(data.people);
-  const extras = [data.time, data.phone ? "WhatsApp " + formatPhone(data.phone) : "", String(data.note || "").replace(/[()]/g, "").trim()]
+  const extras = [data.time, data.phone ? "WhatsApp " + formatPhone(data.phone) : "", data.tableNumber ? "Mesa " + String(data.tableNumber).trim().slice(0, 20) : "", String(data.note || "").replace(/[()]/g, "").trim()]
     .filter(Boolean).join(" · ");
   return {
     id: eventIdFor(reservationId),
@@ -101,7 +101,7 @@ export function reservationCalendarEvent(reservationId, data) {
 }
 export function reservationChanged(before, after) {
   if (!before || !after || !isCalendarManagedReservation(after)) return false;
-  return ["date","time","name","phone","people","note","status","accessibilityNeeded","accessibilityNotes"].some(key => before[key] !== after[key]);
+  return ["date","time","name","phone","people","note","status","accessibilityNeeded","accessibilityNotes","tableNumber"].some(key => before[key] !== after[key]);
 }
 
 // A reserva do site acabou de ser cancelada no RH?
