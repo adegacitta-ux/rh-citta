@@ -107,7 +107,8 @@ export const reservaCanceladaNaAgenda = onDocumentUpdated("reservations/{reserva
 
   const retryRequested = after.source === "rh_manual" && before.calendarRetryAt !== after.calendarRetryAt;
   const manualChanged = after.source === "rh_manual" && reservationChanged(before, after);
-  if (after.source === "rh_manual" && (retryRequested || manualChanged)) {
+  const siteTableChanged = after.source === "site" && before.tableNumber !== after.tableNumber;
+  if ((after.source === "rh_manual" && (retryRequested || manualChanged)) || siteTableChanged) {
     const eventBody = reservationCalendarEvent(id, after);
     const { id: ignoredEventId, ...patchBody } = eventBody;
     let res = await calendar("PATCH", BASE + "/" + eventIdFor(id), patchBody);
