@@ -15,7 +15,7 @@ import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { GoogleAuth } from "google-auth-library";
-import { CALENDAR_ID, eventIdFor, eventSummary, isCalendarManagedReservation, reservationCalendarEvent, reservationChanged, becameCancelled, becameConfirmed,
+import { CALENDAR_ID, isCalendarManagedReservation, reservationChanged,
   calendarCountsByDate, countChanges, plusDays, TIME_ZONE } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
