@@ -471,8 +471,9 @@ function renderReservationData() {
     const peopleControl = !cancelled
       ? '<div class="reservation-people-editor" data-people-editor="' + escapeHtml(item.id) + '" hidden><label>Quantidade de pessoas<input type="number" min="1" max="300" step="1" inputmode="numeric" data-people-input="' + escapeHtml(item.id) + '" value="' + (hasPeople ? escapeHtml(String(peopleNumber)) : '') + '" placeholder="Informar quantidade"></label><div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-save-reservation="' + escapeHtml(item.id) + '">Salvar</button></div></div>'
       : "";
+    const tableControl = !cancelled ? '<div class="reservation-table-control"><span>🪑 Mesa: <b>' + (item.tableNumber ? escapeHtml(item.tableNumber) : "A definir") + '</b></span><button class="btn btn-outline btn-small" type="button" data-edit-table="' + escapeHtml(item.id) + '">Definir mesa</button></div>' : "";
     // Uma linha por grupo quando a descrição traz "Nome - N pessoas".
-    if (item.source === "site") return siteReservationRow(item, cancelled, badge, false, isToday, peopleControl);
+    if (item.source === "site") return siteReservationRow(item, cancelled, badge, false, isToday, peopleControl, tableControl);
     const guests = parseReservationGuests(item.description);
     const details = (guests.length
       ? '<ul class="reservation-guests">' + guests.map(guest =>
@@ -495,7 +496,7 @@ function renderReservationData() {
       ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>'
       : "";
     return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
-      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + peopleControl + manualActions + genericDelete +
+      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + peopleControl + tableControl + manualActions + genericDelete +
       (isToday && !cancelled && !guests.length && item.source !== "rh_manual" ? '<div class="reservation-row-actions rv-site-actions">' + reminderButton({ name: "", people: hasPeople ? peopleNumber : 0, phone: phoneInText(item.name + " " + item.description) }) + '</div>' : '') + '</article>';
   }).join("");
 }
@@ -505,7 +506,7 @@ function renderReservationData() {
 function reminderButton(reservation) {
   return '<a class="btn btn-outline btn-small rv-remind" href="' + escapeHtml(reminderLink(reservation, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">⏰ Lembrar</a>';
 }
-function siteReservationRow(item, cancelled, badge, showDate, isToday, peopleControl) {
+function siteReservationRow(item, cancelled, badge, showDate, isToday, peopleControl, tableControl) {
   const phone = formatPhoneBR(item.phone);
   const pending = !cancelled && item.status !== "confirmed";
   const state = cancelled ? '' : pending ? '<span class="rv-site-state pending">A confirmar</span>' : '<span class="rv-site-state ok">✓ Confirmada</span>';
@@ -519,7 +520,7 @@ function siteReservationRow(item, cancelled, badge, showDate, isToday, peopleCon
     (item.note ? '<small>' + escapeHtml(item.note) + '</small>' : '') +
     (item.accessibilityNeeded ? '<div class="rv-accessibility-note">♿ <b>Acessibilidade — preparar salão</b>' + (item.accessibilityNotes ? '<small>' + escapeHtml(item.accessibilityNotes) + '</small>' : '') + '</div>' : '') +
     (item.googleEventId ? '<small class="rv-agenda-ok">📅 Na agenda</small>' : item.calendarError ? '<small class="rv-agenda-err">⚠ Não foi para a agenda</small>' : '') + '</div>' + badge + '</div>' +
-    peopleControl + actions + '</article>';
+    peopleControl + tableControl + actions + '</article>';
 }
 function findSiteReservation(id) {
   return currentReservations.find(r => r.id === id) || pendingSite.find(r => r.id === id);
@@ -673,12 +674,13 @@ async function createRhReservation() {
   const note = document.getElementById("rhReservationNote").value.trim();
   const accessibilityNeeded = document.getElementById("rhReservationAccessibility").checked;
   const accessibilityNotes = accessibilityNeeded ? document.getElementById("rhReservationAccessibilityNotes").value.trim().slice(0, 200) : "";
+  const tableNumber = document.getElementById("rhReservationTable").value.trim().slice(0, 20);
   if (!isValidManualDate(date)
       || name.length < 2 || !Number.isInteger(people) || people < 1 || people > 300) {
     setStatus("Preencha data, nome e uma quantidade de 1 a 300 pessoas.", true); return;
   }
   const ref = doc(collection(db, "reservations"));
-  await setDoc(ref, { source:"rh_manual", date, time, name, phone, people, note, description:note, accessibilityNeeded, accessibilityNotes, status:"confirmed",
+  await setDoc(ref, { source:"rh_manual", date, time, name, phone, people, note, description:note, accessibilityNeeded, accessibilityNotes, tableNumber, status:"confirmed",
     calendarSyncStatus:"pending", createdAt:serverTimestamp(), updatedAt:serverTimestamp(), createdBy:auth.currentUser.uid });
   document.getElementById("rhReservationForm").reset();
   document.getElementById("rhReservationDate").value = currentDate;
@@ -693,6 +695,7 @@ async function editRhReservation(id) {
   const phone=prompt("WhatsApp (opcional):",item.phone||""); if(phone===null)return;
   const note=prompt("Observações:",item.note||""); if(note===null)return;
   const people=Number(prompt("Quantidade de pessoas:",String(item.people||1)));
+  const tableNumber=prompt("Mesa (opcional):",item.tableNumber||""); if(tableNumber===null)return;
   const accessibilityAnswer=prompt("Precisa preparar acessibilidade? (sim/não):",item.accessibilityNeeded?"sim":"não"); if(accessibilityAnswer===null)return;
   const accessibilityNeeded=/^(sim|s|1|true)$/i.test(accessibilityAnswer.trim());
   const accessibilityNotes=accessibilityNeeded?prompt("Como preparar o salão? (opcional, até 200 caracteres):",item.accessibilityNotes||""): "";
@@ -700,10 +703,20 @@ async function editRhReservation(id) {
   if(name.trim().length<2 || !isValidManualDate(date) || !Number.isInteger(people) || people<1 || people>300) {
     setStatus("Dados inválidos. A reserva não foi alterada.",true); return;
   }
-  await updateDoc(doc(db,"reservations",id),{name:name.trim(),date,time,phone:phone.trim(),note:note.trim(),description:note.trim(),people,accessibilityNeeded,accessibilityNotes:String(accessibilityNotes).trim().slice(0,200),updatedAt:serverTimestamp(),calendarSyncStatus:"pending"});
+  await updateDoc(doc(db,"reservations",id),{name:name.trim(),date,time,phone:phone.trim(),note:note.trim(),description:note.trim(),people,accessibilityNeeded,accessibilityNotes:String(accessibilityNotes).trim().slice(0,200),tableNumber:String(tableNumber).trim().slice(0,20),updatedAt:serverTimestamp(),calendarSyncStatus:"pending"});
   await loadSavedData(); await loadMonthlyData();
   setStatus("Reserva atualizada no RH. A agenda Google será atualizada automaticamente.",false);
 }
+async function editReservationTable(id) {
+  const item=findSiteReservation(id)||currentReservations.find(reservation=>reservation.id===id);
+  if(!item)throw new Error("Reserva não encontrada. Atualize a lista.");
+  const tableNumber=prompt("Número ou identificação da mesa (deixe vazio para definir depois):",item.tableNumber||"");
+  if(tableNumber===null)return;
+  await updateDoc(doc(db,"reservations",id),{tableNumber:String(tableNumber).trim().slice(0,20),updatedAt:serverTimestamp()});
+  await loadSavedData();
+  setStatus("Mesa da reserva atualizada. A equipe verá a alteração automaticamente e o Google Agenda será atualizado.",false);
+}
+
 async function cancelRhReservation(id) {
   const item=currentReservations.find(r=>r.id===id); if(!item || item.source!=="rh_manual")return;
   if(!confirm("Cancelar a reserva de "+item.name+"? Somente a linha dela será removida do evento RESERVAS na agenda Google."))return;
@@ -820,7 +833,7 @@ async function saveWalkIns() {
 }
 export async function renderReservationsPage(container) {
   container.innerHTML = '<div class="welcome-row"><div><div class="eyebrow">PLANEJAMENTO OPERACIONAL</div><h1>Reservas</h1><p class="muted">Cadastre reservas no RH, sincronize com o Google Calendar e estime a equipe necessária.</p></div><span class="demo-tag">ACESSO ADMINISTRATIVO</span></div>' +
-    '<section class="panel reservation-manual-panel"><div class="panel-heading"><div><div class="eyebrow">CADASTRO PELO RH</div><h2>Nova reserva</h2><p class="muted">A reserva será salva no RH e enviada automaticamente à agenda Google.</p></div></div><form id="rhReservationForm" class="reservation-manual-form"><label>Data<input id="rhReservationDate" type="date" required></label><label>Nome<input id="rhReservationName" maxlength="80" required placeholder="Nome do cliente"></label><label>WhatsApp (opcional)<input id="rhReservationPhone" type="tel" maxlength="20" placeholder="(19) 99999-9999"></label><label>Quantidade de pessoas<input id="rhReservationPeople" type="number" min="1" max="300" required></label><label class="wide">Observações<input id="rhReservationNote" maxlength="300" placeholder="Aniversário, preferência de mesa..."></label><label class="wide"><span><input id="rhReservationAccessibility" type="checkbox"> ♿ Precisamos preparar acessibilidade para alguém do grupo</span></label><label class="wide">Como preparar o salão? (opcional)<input id="rhReservationAccessibilityNotes" maxlength="200" placeholder="Ex.: espaço para cadeira de rodas e circulação livre"></label><button class="btn btn-dark" type="submit">Salvar reserva e enviar à agenda</button></form></section>' +
+    '<section class="panel reservation-manual-panel"><div class="panel-heading"><div><div class="eyebrow">CADASTRO PELO RH</div><h2>Nova reserva</h2><p class="muted">A reserva será salva no RH e enviada automaticamente à agenda Google.</p></div></div><form id="rhReservationForm" class="reservation-manual-form"><label>Data<input id="rhReservationDate" type="date" required></label><label>Nome<input id="rhReservationName" maxlength="80" required placeholder="Nome do cliente"></label><label>WhatsApp (opcional)<input id="rhReservationPhone" type="tel" maxlength="20" placeholder="(19) 99999-9999"></label><label>Quantidade de pessoas<input id="rhReservationPeople" type="number" min="1" max="300" required></label><label>Mesa (opcional)<input id="rhReservationTable" maxlength="20" placeholder="Ex.: 4 ou varanda"></label><label class="wide">Observações<input id="rhReservationNote" maxlength="300" placeholder="Aniversário, preferência de mesa..."></label><label class="wide"><span><input id="rhReservationAccessibility" type="checkbox"> ♿ Precisamos preparar acessibilidade para alguém do grupo</span></label><label class="wide">Como preparar o salão? (opcional)<input id="rhReservationAccessibilityNotes" maxlength="200" placeholder="Ex.: espaço para cadeira de rodas e circulação livre"></label><button class="btn btn-dark" type="submit">Salvar reserva e enviar à agenda</button></form></section>' +
     '<section class="panel rv-site-pending-panel" id="sitePendingPanel" hidden></section>' +
     '<details class="panel rv-admin" id="publicReservationPanel"><summary>🌐 Página de reservas dos clientes</summary></details>' +
     '<div class="panel reservation-connect-panel"><div><div class="eyebrow">IMPORTAR RESERVAS DO GOOGLE CALENDAR</div><h2>Agenda de reservas</h2><p class="muted">Importe eventos digitados diretamente na agenda adegacitta@gmail.com. Reservas cadastradas pelo RH são enviadas e atualizadas automaticamente pela integração do Firebase.</p></div><div class="reservation-connect-actions"><label>Data de operação<input id="reservationDate" type="date"></label><button class="btn btn-outline" id="connectReservations" type="button">Conectar agenda</button><button class="btn btn-dark" id="syncReservations" type="button">Importar / atualizar reservas</button></div><p class="calendar-sync-status" id="reservationSyncStatus" role="status">Conecte sua agenda para importar as reservas. O acesso será somente de leitura.</p></div>' +
@@ -920,6 +933,7 @@ export async function renderReservationsPage(container) {
     const cancel = event.target.closest("[data-cancel-site-reservation]");
     const confirmBtn = event.target.closest("[data-confirm-site-reservation]");
     const editRh = event.target.closest("[data-edit-rh-reservation]");
+    const editTable = event.target.closest("[data-edit-table]");
     const cancelRh = event.target.closest("[data-cancel-rh-reservation]");
     const retryRh = event.target.closest("[data-retry-rh-sync]");
     try {
@@ -930,6 +944,7 @@ export async function renderReservationsPage(container) {
       if (cancel) await cancelSiteReservation(cancel.dataset.cancelSiteReservation);
       if (confirmBtn) { confirmBtn.disabled = true; await confirmSiteReservation(confirmBtn.dataset.confirmSiteReservation); }
       if (editRh) await editRhReservation(editRh.dataset.editRhReservation);
+      if (editTable) await editReservationTable(editTable.dataset.editTable);
       if (cancelRh) await cancelRhReservation(cancelRh.dataset.cancelRhReservation);
       if (retryRh) await retryRhReservationSync(retryRh.dataset.retryRhSync);
     } catch (error) {
