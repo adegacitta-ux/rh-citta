@@ -1,7 +1,7 @@
 export function reservationDescriptionLine(data) {
   const name = String(data.name || "Cliente").trim();
   const people = Number(data.people) || 0;
-  const extras = [data.time || "", data.phone ? "WhatsApp " + data.phone : "", data.note || ""].filter(Boolean);
+  const extras = [data.time || "", data.phone ? "WhatsApp " + data.phone : "", data.tableNumber ? "Mesa " + String(data.tableNumber).trim().slice(0, 20) : "", data.note || ""].filter(Boolean);
   const accessibility = data.accessibilityNeeded
     ? "♿ ACESSIBILIDADE" + (data.accessibilityNotes ? ": " + String(data.accessibilityNotes).slice(0, 200) : "")
     : "";
