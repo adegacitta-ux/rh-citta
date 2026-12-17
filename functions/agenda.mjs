@@ -45,7 +45,8 @@ export function isSiteReservation(data) {
 export function eventSummary(data) {
   const name = String(data.name || "Cliente").replace(/[()]/g, "").trim().slice(0, 80);
   const people = Number(data.people);
-  return "Reserva " + (data.status === "confirmed" ? "" : "(a confirmar) ") + data.time + " - " + name + " - " + people + (people === 1 ? " pessoa" : " pessoas");
+  const timeLabel = data.time ? data.time + " - " : "";
+  return "Reserva " + (data.status === "confirmed" ? "" : "(a confirmar) ") + timeLabel + name + " - " + people + (people === 1 ? " pessoa" : " pessoas");
 }
 
 // Formato igual ao das reservas digitadas na agenda ("Nome - N pessoas (obs)"),
@@ -71,7 +72,7 @@ export function buildEvent(reservationId, data) {
 export function isRhManualReservation(data) {
   return Boolean(data) && data.source === "rh_manual"
     && isValidCalendarDate(data.date)
-    && /^([01]\d|2[0-3]):[0-5]\d$/.test(String(data.time || ""))
+    && (!data.time || /^([01]\d|2[0-3]):[0-5]\d$/.test(String(data.time)))
     && typeof data.name === "string" && data.name.trim().length >= 2
     && Number.isInteger(Number(data.people)) && Number(data.people) > 0;
 }
@@ -83,13 +84,21 @@ export function buildManualEvent(reservationId, data) {
   const people = Number(data.people);
   const extras = [data.time, data.phone ? "WhatsApp " + formatPhone(data.phone) : "", String(data.note || "").replace(/[()]/g, "").trim()]
     .filter(Boolean).join(" · ");
+  const timing = data.time
+    ? {
+        start: { dateTime: data.date + "T" + data.time + ":00", timeZone: TIME_ZONE },
+        end: { dateTime: addHours(data.date, data.time, EVENT_HOURS), timeZone: TIME_ZONE }
+      }
+    : {
+        start: { date: data.date },
+        end: { date: plusDays(data.date, 1) }
+      };
   return {
     id: eventIdFor(reservationId),
     summary: eventSummary({ ...data, status: "confirmed" }),
     description: name + " - " + people + (people === 1 ? " pessoa" : " pessoas") + (extras ? " (" + extras + ")" : "")
       + "\n\nCadastrada manualmente pelo RH Città.",
-    start: { dateTime: data.date + "T" + data.time + ":00", timeZone: TIME_ZONE },
-    end: { dateTime: addHours(data.date, data.time, EVENT_HOURS), timeZone: TIME_ZONE },
+    ...timing,
     extendedProperties: { private: { rhCittaReservationId: String(reservationId), rhCittaSource: "rh_manual" } },
     reminders: { useDefault: true }
   };
