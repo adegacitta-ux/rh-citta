@@ -3,7 +3,7 @@
 .emp-app{
   min-height:100vh;
   min-height:100dvh;
-  padding-bottom:calc(112px + env(safe-area-inset-bottom, 0px));
+  padding-bottom:calc(132px + env(safe-area-inset-bottom, 0px));
 }
 .emp-tabbar{
   position:fixed;
@@ -11,7 +11,7 @@
   right:0;
   /* No Android em modo PWA, safe-area-inset-bottom pode ser zero mesmo com
      navegação de três botões do sistema ocupando a faixa inferior. */
-  bottom:max(32px, env(safe-area-inset-bottom, 0px));
+  bottom:max(52px, env(safe-area-inset-bottom, 0px));
   z-index:100;
   display:flex;
   align-items:stretch;
@@ -55,10 +55,10 @@
 }
 .emp-more-sheet{
   z-index:110;
-  bottom:calc(104px + env(safe-area-inset-bottom, 0px));
+  bottom:calc(124px + env(safe-area-inset-bottom, 0px));
 }
 @media(max-width:380px){
-  .emp-app{padding-bottom:calc(108px + env(safe-area-inset-bottom, 0px))}
+  .emp-app{padding-bottom:calc(128px + env(safe-area-inset-bottom, 0px))}
   .emp-tabbar{min-height:62px}
   .emp-tabbar button span{font-size:9.5px}
 }
