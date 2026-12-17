@@ -5,6 +5,8 @@ on:
     paths:
       - "functions/agenda.mjs"
       - "functions/agenda.test.mjs"
+      - "functions/reservas-diarias.mjs"
+      - "functions/reservas-diarias.test.mjs"
       - "reservas-parse.mjs"
       - ".github/workflows/testes-reservas.yml"
   push:
@@ -26,4 +28,4 @@ jobs:
         with:
           node-version: 22
       - name: Executar testes de reservas
-        run: node --test functions/agenda.test.mjs
+        run: node --test functions/agenda.test.mjs functions/reservas-diarias.test.mjs
