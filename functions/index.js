@@ -6,7 +6,7 @@
 // A agenda precisa estar compartilhada com a conta de serviço da função ("Fazer alterações nos eventos").
 // Passo a passo: docs/RESERVAS-AGENDA.md
 import { setGlobalOptions } from "firebase-functions/v2";
-import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/firestore";
+import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineString } from "firebase-functions/params";
@@ -33,6 +33,36 @@ async function calendar(method, url, data) {
   const client = await auth.getClient();
   return client.request({ method, url, data, validateStatus: () => true });
 }
+
+
+// Projeção mínima das reservas para a equipe: sem WhatsApp, observações ou dados administrativos.
+async function refreshStaffReservations(date) {
+  if (typeof date !== "string" || date.length !== 10 || date[4] !== "-" || date[7] !== "-") return;
+  const db = getFirestore();
+  const snap = await db.collection("reservations").where("date", "==", date).get();
+  const items = snap.docs.map(item => ({ id: item.id, ...item.data() }))
+    .filter(item => item.status !== "cancelled" && item.status !== "released")
+    .map(item => ({
+      id: item.id,
+      name: String(item.name || "Reserva").slice(0, 80),
+      people: Number.isInteger(Number(item.people)) && Number(item.people) > 0 ? Number(item.people) : null,
+      tableNumber: String(item.tableNumber || "").trim().slice(0, 20)
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const ref = db.doc("staff_reservations/" + date);
+  if (!items.length) {
+    await ref.delete().catch(error => { if (error.code !== 5) throw error; });
+    return;
+  }
+  await ref.set({ date, items, updatedAt: FieldValue.serverTimestamp() });
+}
+
+export const reservasEquipeAtualizadas = onDocumentWritten("reservations/{reservationId}", async event => {
+  const before = event.data?.before?.data();
+  const after = event.data?.after?.data();
+  const dates = [...new Set([before?.date, after?.date].filter(Boolean))];
+  await Promise.all(dates.map(refreshStaffReservations));
+});
 
 export const reservaNaAgenda = onDocumentCreated("reservations/{reservationId}", async event => {
   const data = event.data && event.data.data();
