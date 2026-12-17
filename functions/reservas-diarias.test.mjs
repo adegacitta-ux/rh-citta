@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { updateReservationDescription } from "./reservas-diarias.mjs";
+
+test("adiciona reserva à descrição sem apagar conteúdo existente", () => {
+  const result = updateReservationDescription("RESERVAS\nCarlos - 4 pessoas", {}, "r1", {
+    name: "Ana Carla", people: 3, phone: "19999999999", note: "Aniversário"
+  });
+  assert.equal(result.description, "RESERVAS\nCarlos - 4 pessoas\nAna Carla - 3 pessoas (WhatsApp 19999999999 · Aniversário)");
+});
+
+test("edita somente a linha da reserva e não duplica ao tentar sincronizar novamente", () => {
+  const first = updateReservationDescription("Carlos - 4 pessoas", {}, "r1", { name: "Ana", people: 3 });
+  const second = updateReservationDescription(first.description, first.lines, "r1", { name: "Ana Carla", people: 5 });
+  assert.equal(second.description, "Carlos - 4 pessoas\nAna Carla - 5 pessoas");
+  const retry = updateReservationDescription(second.description, second.lines, "r1", { name: "Ana Carla", people: 5 });
+  assert.equal(retry.description, "Carlos - 4 pessoas\nAna Carla - 5 pessoas");
+});
+
+test("remove somente a linha da reserva cancelada", () => {
+  const initial = updateReservationDescription("RESERVAS\nCarlos - 4 pessoas", {}, "r1", { name: "Ana", people: 3 });
+  const removed = updateReservationDescription(initial.description, initial.lines, "r1", {}, true);
+  assert.equal(removed.description, "RESERVAS\nCarlos - 4 pessoas");
+  assert.equal(removed.lines.r1, undefined);
+});
+
+test("inclui observação de acessibilidade na linha da reserva", () => {
+  const result = updateReservationDescription("", {}, "r2", {
+    name: "Joana", people: 2, accessibilityNeeded: true, accessibilityNotes: "Cadeira de rodas"
+  });
+  assert.match(result.description, /ACESSIBILIDADE: Cadeira de rodas/);
+});
