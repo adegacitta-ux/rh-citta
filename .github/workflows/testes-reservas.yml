@@ -3,7 +3,10 @@ name: Testes de reservas
 on:
   pull_request:
     paths:
+      - "functions/index.js"
       - "functions/agenda.mjs"
+      - "functions/reservas-diarias.mjs"
+      - "functions/reservas-diarias.test.mjs"
       - "functions/agenda.test.mjs"
       - "reservas-parse.mjs"
       - ".github/workflows/testes-reservas.yml"
@@ -26,4 +29,4 @@ jobs:
         with:
           node-version: 22
       - name: Executar testes de reservas
-        run: node --test functions/agenda.test.mjs
+        run: node --test functions/agenda.test.mjs functions/reservas-diarias.test.mjs
