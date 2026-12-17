@@ -10,7 +10,18 @@ suas permissões ou a lógica de navegação.
 - Respeitar `safe-area-inset-*` quando o navegador/aparelho informar a área segura.
 - Usar `100dvh` com fallback para `100vh` em navegadores que não suportam a unidade dinâmica.
 - Manter alvos de toque com pelo menos 48 px e permitir que rótulos curtos quebrem linha em telas estreitas.
-- O menu deve permanecer acima do conteúdo, sem ficar atrás da barra de navegação do sistema.
+- O menu deve permanecer acima do conteúdo e da marca-d'água do colaborador, sem ficar atrás da barra de navegação do sistema.
+- A folha “Mais” deve ficar acima do menu inferior.
+- Ao alterar o CSS do menu, atualizar também a query string do arquivo no `index.html`.
+- Ao precisar forçar a atualização dos arquivos instalados no PWA, incrementar `SW_VERSION` em `sw.js`.
+
+## Histórico da correção Android
+
+A imagem de teste em Android mostrou a área do colaborador sem o menu inferior. Na inspeção,
+foi identificado que a marca-d'água usa `z-index: 50`, acima do menu anterior (`z-index: 30`).
+O ajuste eleva o menu para `z-index: 100` e a folha “Mais” para `z-index: 110`, além de
+trocar a versão do CSS e incrementar a versão do cache do service worker para solicitar
+uma atualização do PWA.
 
 ## Validação manual
 

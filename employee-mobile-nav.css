@@ -10,7 +10,7 @@
   left:0;
   right:0;
   bottom:0;
-  z-index:30;
+  z-index:100;
   display:flex;
   align-items:stretch;
   justify-content:center;
@@ -52,6 +52,7 @@
   overflow-wrap:anywhere;
 }
 .emp-more-sheet{
+  z-index:110;
   bottom:calc(72px + env(safe-area-inset-bottom, 0px));
 }
 @media(max-width:380px){
