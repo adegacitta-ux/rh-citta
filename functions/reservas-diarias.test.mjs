@@ -14,9 +14,9 @@ test("adiciona reserva à descrição sem apagar conteúdo existente", () => {
 test("edita somente a linha da reserva e não duplica ao tentar sincronizar novamente", () => {
   const first = updateReservationDescription("Carlos - 4 pessoas", {}, "r1", { name: "Ana", people: 3 });
   const second = updateReservationDescription(first.description, first.lines, "r1", { name: "Ana Carla", people: 5 });
-  assert.equal(second.description, "Ana Carla - 5 pessoas");
+  assert.equal(second.description, "Carlos - 4 pessoas\nAna Carla - 5 pessoas");
   const retry = updateReservationDescription(second.description, second.lines, "r1", { name: "Ana Carla", people: 5 });
-  assert.equal(retry.description, "Ana Carla - 5 pessoas");
+  assert.equal(retry.description, "Carlos - 4 pessoas\nAna Carla - 5 pessoas");
 });
 
 test("remove somente a linha da reserva cancelada", () => {
