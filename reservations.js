@@ -444,15 +444,18 @@ function renderReservationData() {
     const cancelled = item.status === "cancelled" || item.status === "released";
     const peopleNumber = Number(item.people);
     const hasPeople = item.people != null && Number.isFinite(peopleNumber) && peopleNumber > 0;
-    const badge = cancelled
-      ? '<span class="reservation-state muted">' + (item.status === "cancelled" ? "Cancelada" : "Liberada") + '</span>'
-      : hasPeople
-        ? '<span class="reservation-people">' + reservationPeople(item) + ' pessoas</span>'
-        : '<span class="reservation-state warning">Sem quantidade</span>';
+    const badge = '<span class="reservation-count-actions">' +
+      (cancelled
+        ? '<span class="reservation-state muted">' + (item.status === "cancelled" ? "Cancelada" : "Liberada") + '</span>'
+        : hasPeople
+          ? '<span class="reservation-people">' + reservationPeople(item) + ' pessoas</span>'
+          : '<span class="reservation-state warning">Sem quantidade</span>') +
+      (!cancelled ? '<button class="btn btn-outline btn-small reservation-edit-people" type="button" data-edit-people="' + escapeHtml(item.id) + '" aria-label="Editar quantidade de pessoas de ' + escapeHtml(item.name || "reserva") + '" title="Editar quantidade">✎</button>' : '') +
+      '</span>';
     // Quantidade editável em qualquer reserva ativa; valores importados ficam protegidos
     // contra sobrescrita na próxima leitura do Google Calendar.
     const peopleControl = !cancelled
-      ? '<div class="reservation-row-controls"><button class="btn btn-outline btn-small reservation-edit-people" type="button" data-edit-people="' + escapeHtml(item.id) + '" aria-label="Editar quantidade de pessoas de ' + escapeHtml(item.name || "reserva") + '" title="Editar quantidade">✎</button><div class="reservation-people-editor" data-people-editor="' + escapeHtml(item.id) + '" hidden><label>Quantidade de pessoas<input type="number" min="1" max="300" step="1" inputmode="numeric" data-people-input="' + escapeHtml(item.id) + '" value="' + (hasPeople ? escapeHtml(String(peopleNumber)) : '') + '" placeholder="Informar quantidade"></label><div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-save-reservation="' + escapeHtml(item.id) + '">Salvar</button></div></div></div>'
+      ? '<div class="reservation-people-editor" data-people-editor="' + escapeHtml(item.id) + '" hidden><label>Quantidade de pessoas<input type="number" min="1" max="300" step="1" inputmode="numeric" data-people-input="' + escapeHtml(item.id) + '" value="' + (hasPeople ? escapeHtml(String(peopleNumber)) : '') + '" placeholder="Informar quantidade"></label><div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-save-reservation="' + escapeHtml(item.id) + '">Salvar</button></div></div>'
       : "";
     // Uma linha por grupo quando a descrição traz "Nome - N pessoas".
     if (item.source === "site") return siteReservationRow(item, cancelled, badge, false, isToday, peopleControl);
