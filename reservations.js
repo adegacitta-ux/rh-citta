@@ -734,7 +734,6 @@ async function retryRhReservationSync(id, button) {
     await updateDoc(doc(db,"reservations",id),{
       calendarRetryAt:serverTimestamp(),
       calendarSyncStatus:"pending",
-      calendarError:deleteField(),
       updatedAt:serverTimestamp()
     });
     setStatus("Nova tentativa solicitada. A agenda será atualizada automaticamente.",false);
