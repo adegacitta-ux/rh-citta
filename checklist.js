@@ -911,7 +911,7 @@ async function renderXpAdmin() {
 async function renderRemoveXpAdmin() {
   const body = document.getElementById("ckAdminBody");
   try {
-    const [profiles, events] = await Promise.all([getDocs(collection(db, PROFILES)), getDocs(collection(db, EVENTS))]);
+    const profiles = await getDocs(collection(db, PROFILES));
     const totals = new Map(profiles.docs.map((d) => [d.id, Number(d.data().totalXp) || 0]));
     const people = activeEmployees().map((p) => ({ ...p, xp: totals.get(p.id) || 0 }));
     body.innerHTML = `<div class="panel ck-admin-panel">
