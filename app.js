@@ -2,7 +2,7 @@ import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { playPlim, soundOn, setSoundOn, unlockSound } from "./som.mjs?v=20261214-som1";
 import { pushState, disablePush } from "./push.js?v=20261214-sair2";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
-import { renderReservationsPage } from "./reservations.js?v=20261217-resqty4";
+import { renderReservationsPage } from "./reservations.js?v=20261217-mesa1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
@@ -47,6 +47,7 @@ let payScreenRows=[];
 let payScreenEmployees=[];
 let serviceDayWorkers=[],serviceRecipients=[],serviceAddedRecipients=[],serviceDefaultPercent=null,serviceDefaultMethod="equal",serviceMethod="equal",serviceMethodTouched=false,serviceDayMinutes=new Map(),serviceNightExisting=null,serviceNightLocked=false,serviceOpenShifts=[],pendingExitFixId=null;
 let employeeClockReminderTimer=null;
+let employeeReservationsUnsubscribe=null;
 
 function escapeHtml(value=""){
   return String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
@@ -344,6 +345,25 @@ async function confirmLogout(employeeId=null){
   if(employeeId){try{if(pushState(employeeId)==="ligado") await disablePush(employeeId);}catch(e){console.warn("avisos",e);if(!confirm("Sem conexão: não deu para desligar os avisos deste celular, eles podem continuar chegando.\n\nSair mesmo assim?")) return;}}
   await signOut(auth);
 }
+function bindEmployeeDailyReservations(){
+ const button=document.getElementById("employeeReservationsToggle"),content=document.getElementById("employeeReservationsContent");
+ if(!button||!content)return;
+ button.addEventListener("click",()=>{
+  const opening=content.hidden;content.hidden=!opening;button.setAttribute("aria-expanded",opening?"true":"false");
+  if(!opening){if(employeeReservationsUnsubscribe){employeeReservationsUnsubscribe();employeeReservationsUnsubscribe=null;}return;}
+  if(employeeReservationsUnsubscribe){employeeReservationsUnsubscribe();employeeReservationsUnsubscribe=null;}
+  content.innerHTML='<p class="muted">Carregando reservas de hoje…</p>';
+  employeeReservationsUnsubscribe=onSnapshot(doc(db,"staff_reservations",todayKey()),snap=>{
+   const items=snap.exists()&&Array.isArray(snap.data().items)?snap.data().items:[];
+   content.innerHTML=items.length?'<div class="employee-reservations-list">'+items.map(item=>{
+    const people=Number(item.people),hasPeople=Number.isFinite(people)&&people>0;
+    const table=String(item.tableNumber||"").trim();
+    return '<article class="employee-reservation-row"><div><b>'+escapeHtml(item.name||"Reserva")+'</b><small>'+(hasPeople?people+(people===1?" pessoa":" pessoas"):"Quantidade não informada")+'</small></div><strong>'+(table?"Mesa "+escapeHtml(table):"Mesa a definir")+'</strong></article>';
+   }).join("")+'</div>':'<p class="muted employee-reservations-empty">Nenhuma reserva cadastrada para hoje.</p>';
+  },error=>{console.error("RH Città — reservas da equipe:",error);content.innerHTML='<p class="form-error">Não foi possível carregar as reservas agora.</p>';});
+ });
+}
+
 function renderEmployeeHome(user,profile,employeeId=user.uid){
   const goalsOpen=employeeGoalsEligible(profile);
   employeeTabsOpen=EMPLOYEE_TABS.filter(t=>goalsOpen||!t.afterSixMonths);
@@ -369,6 +389,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <section class="emp-view" data-emp-view="ponto" id="employeeClockPanel">
         <div class="shift-prompt-slot" data-shift-prompt="ponto" hidden></div>
         <div id="employeeWelcomeBanner"></div>
+        <div class="emp-card employee-reservations-card"><button class="employee-reservations-toggle" id="employeeReservationsToggle" type="button" aria-expanded="false"><span>📅 Reservas do dia</span><span aria-hidden="true">⌄</span></button><div id="employeeReservationsContent" class="employee-reservations-content" hidden><p class="muted">Carregando reservas…</p></div></div>
         <div class="emp-now" id="employeeNow"><strong>--:--</strong><small></small></div>
         <div id="employeeClockStatus"><p class="muted">Consultando seu ponto…</p></div>
         <p class="clock-exit-reminder" id="employeeClockReminder" role="alert" hidden></p>
@@ -471,7 +492,8 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         ${employeeTabsOpen.some(t=>t.more)?`<button type="button" data-emp-more aria-haspopup="menu" aria-expanded="false" aria-controls="employeeMoreSheet">${employeeTabIcon('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>')}<span>Mais</span></button>`:""}
       </nav>
     </main>`;
-  document.getElementById("logoutBtn").addEventListener("click",()=>confirmLogout(employeeId));
+  document.getElementById("logoutBtn").addEventListener("click",()=>{if(employeeReservationsUnsubscribe){employeeReservationsUnsubscribe();employeeReservationsUnsubscribe=null;}confirmLogout(employeeId);});
+  bindEmployeeDailyReservations();
   // Telas bloqueadas nem ficam na página (nada é carregado para elas).
   EMPLOYEE_TABS.filter(t=>!employeeTabsOpen.includes(t)).forEach(t=>document.querySelector(`[data-emp-view="${t.id}"]`)?.remove());
   document.querySelector(".emp-tabbar").addEventListener("click",event=>{if(event.target.closest("[data-emp-more]")){toggleEmployeeMore();return;}const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
