@@ -12,6 +12,7 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 - **Banco de talentos:** cadastro público e interno, etapas de seleção, pesquisa e promoção de candidatos aprovados para a equipe.
 - **Escala:** turnos dos freelancers ativos, indisponibilidades e sincronização com Google Calendar.
 - **Reservas:** consulta somente leitura da agenda `adegacitta@gmail.com`, controle de chegada/liberação às 20h, estimativa manual de clientes sem reserva e cálculo inicial de equipe por função.
+- **Reservas do dia (equipe):** botão no painel do colaborador com nome, quantidade de pessoas e mesa; a Gestão define a mesa e as alterações atualizam a lista e a descrição do mesmo evento do Google Calendar.
 
 ### Parâmetros iniciais do dimensionador
 - Garçons: 20 clientes por profissional (atenção acima de 25).
