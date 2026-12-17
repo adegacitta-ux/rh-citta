@@ -30,6 +30,11 @@ test("remove somente a linha da reserva cancelada", () => {
   assert.equal(removed.lines.r1, undefined);
 });
 
+test("inclui a mesa na linha da reserva para atualizar o evento diário existente", () => {
+  const result = updateReservationDescription("RESERVAS", {}, "r3", { name: "João", people: 4, tableNumber: "varanda" });
+  assert.equal(result.description, "RESERVAS\\nJoão - 4 pessoas (Mesa varanda)");
+});
+
 test("inclui observação de acessibilidade na linha da reserva", () => {
   const result = updateReservationDescription("", {}, "r2", {
     name: "Joana", people: 2, accessibilityNeeded: true, accessibilityNotes: "Cadeira de rodas"
