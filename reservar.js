@@ -59,8 +59,8 @@ async function updateDateHint() {
   if (problem) { hint.className = "rv-hint warn"; hint.textContent = problem; return; }
   try {
     const left = remainingSeats(config, await bookedOn(date));
-    if (!left) { hint.className = "rv-hint full"; hint.textContent = "Esta data já está lotada. Escolha outra."; }
-    else if (left <= 10) { hint.className = "rv-hint warn"; hint.textContent = "Últimos lugares para " + formatDateBR(date) + "."; }
+    if (!left) { hint.className = "rv-hint warn"; hint.textContent = "A capacidade prevista para esta data foi atingida. Você ainda pode enviar o pedido; a equipe verificará a disponibilidade e confirmará pelo WhatsApp."; }
+    else if (left <= 10) { hint.className = "rv-hint warn"; hint.textContent = "Poucos lugares previstos para esta data. O pedido depende de confirmação da equipe pelo WhatsApp."; }
   } catch (error) { console.warn("ocupação", error); }
 }
 
@@ -114,17 +114,11 @@ form.addEventListener("submit", async event => {
   const button = $("rvSubmit");
   button.disabled = true;
   button.textContent = "Enviando…";
-  let fromCalendar = 0;
-  try { fromCalendar = await calendarOn(data.date); } catch (error) { console.warn(error); }
   try {
     await runTransaction(db, async tx => {
       const countRef = doc(db, "reservation_counts", data.date);
       const countSnap = await tx.get(countRef);
       const current = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
-      if (current + fromCalendar + data.people > config.maxPeoplePerNight) {
-        bookedByDate[data.date] = current;
-        throw new Error("LOTADO");
-      }
       const reservationRef = doc(collection(db, "reservations"));
       tx.set(reservationRef, {
         source: "site", date: data.date, time: data.time, name: data.name, phone: data.phone,
@@ -140,7 +134,7 @@ form.addEventListener("submit", async event => {
     done.hidden = false;
     const hold = holdAnswer(config);
     // A reserva só vale depois que a equipe confirma pelo WhatsApp (pedido do Ronan, 14/12/2026).
-    done.innerHTML = '<div class="rv-check">✓</div><h2>Pedido de reserva enviado!</h2><p>Obrigado, ' + escapeHtml(data.name.split(" ")[0]) + '. <b>Vamos confirmar sua reserva pelo WhatsApp</b> ' + escapeHtml(formatPhoneBR(data.phone)) + '. Ela só vale depois da nossa confirmação.</p>' +
+    done.innerHTML = '<div class="rv-check">✓</div><h2>Pedido de reserva enviado!</h2><p>Obrigado, ' + escapeHtml(data.name.split(" ")[0]) + '. <b>Este pedido ainda não é uma reserva confirmada.</b> Vamos verificar a disponibilidade, a capacidade do salão e a organização das mesas e entraremos em contato pelo WhatsApp ' + escapeHtml(formatPhoneBR(data.phone)) + ' para confirmar ou combinar outra opção.</p>' +
       '<dl><dt>Data</dt><dd>' + escapeHtml(formatDateBR(data.date)) + '</dd><dt>Horário</dt><dd>' + escapeHtml(data.time) + '</dd>' +
       '<dt>Pessoas</dt><dd>' + data.people + '</dd><dt>WhatsApp</dt><dd>' + escapeHtml(formatPhoneBR(data.phone)) + '</dd>' +
       (data.accessibilityNeeded ? '<dt>Acessibilidade</dt><dd>Sim' + (data.accessibilityNotes ? ' — ' + escapeHtml(data.accessibilityNotes) : '') + '</dd>' : '') + '</dl>' +
@@ -149,15 +143,9 @@ form.addEventListener("submit", async event => {
     done.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     console.error("reserva", error);
-    if (error.message === "LOTADO") {
-      const left = remainingSeats(config, bookedByDate[data.date] + fromCalendar);
-      showError(left ? "Nesta data só temos lugar para mais " + left + (left === 1 ? " pessoa." : " pessoas.") : "Esta data acabou de lotar. Escolha outra.");
-      updateDateHint();
-    } else {
-      delete bookedByDate[data.date];
-      delete calendarByDate[data.date];
-      showError("Não foi possível reservar agora. Confira os dados e tente de novo em instantes.");
-    }
+    delete bookedByDate[data.date];
+    delete calendarByDate[data.date];
+    showError("Não foi possível enviar o pedido agora. Confira os dados e tente de novo em instantes.");
     button.disabled = false;
     button.textContent = "Pedir reserva";
   }

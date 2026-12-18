@@ -111,10 +111,7 @@ export function validateReservation(form, config, today, booked) {
   if (!config.times.includes(form.time)) errors.push("Escolha um horário.");
   if (!Number.isInteger(people) || people < 1) errors.push("Informe quantas pessoas.");
   else if (people > config.maxPeoplePerReservation) errors.push("Para mais de " + config.maxPeoplePerReservation + " pessoas, fale com a gente no WhatsApp.");
-  else if (!dp && people > remainingSeats(config, booked)) {
-    const left = remainingSeats(config, booked);
-    errors.push(left ? "Nesta data só temos lugar para mais " + left + (left === 1 ? " pessoa." : " pessoas.") : "Esta data já está lotada. Escolha outra.");
-  }
+
   if (form.privacy !== true) errors.push("Autorize o uso do nome e telefone para a reserva.");
   return {
     ok: errors.length === 0,
