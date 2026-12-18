@@ -511,14 +511,32 @@ function renderReservationData() {
 function reminderButton(reservation) {
   return '<a class="btn btn-outline btn-small rv-remind" href="' + escapeHtml(reminderLink(reservation, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">⏰ Lembrar</a>';
 }
+function suggestSiteTime(id) {
+  const item = findSiteReservation(id);
+  if (!item || !item.phone) {
+    setStatus("Este pedido não tem WhatsApp válido cadastrado.", true);
+    return;
+  }
+  const alternative = prompt("Qual data e horário você quer sugerir? Ex.: sábado às 20h");
+  if (!alternative || !alternative.trim()) return;
+  const first = String(item.name || "").trim().split(/\\s+/)[0] || "";
+  const message = [
+    "Olá" + (first ? ", " + first : "") + "! Aqui é do Città Boteco de Vinhos 🍷",
+    "Sobre seu pedido de reserva para " + formatDateBR(item.date) + " às " + item.time + ", infelizmente não conseguimos confirmar essa opção.",
+    "Podemos oferecer: " + alternative.trim() + ".",
+    "Essa alternativa também depende da sua confirmação. Pode nos responder por aqui?"
+  ].join("\\n");
+  window.open(whatsappLink(item.phone) + "?text=" + encodeURIComponent(message), "_blank", "noopener");
+}
 function siteReservationRow(item, cancelled, badge, showDate, isToday, peopleControl = "", tableControl = "") {
   const phone = formatPhoneBR(item.phone);
   const pending = !cancelled && item.status !== "confirmed";
   const state = cancelled ? '' : pending ? '<span class="rv-site-state pending">A confirmar</span>' : '<span class="rv-site-state ok">✓ Confirmada</span>';
   const actions = cancelled ? '' : '<div class="reservation-row-actions rv-site-actions">' +
     (pending ? '<a class="btn btn-dark btn-small rv-whats" href="' + escapeHtml(confirmationLink(item, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">💬 Confirmar no WhatsApp</a>' +
-      '<button class="btn btn-outline btn-small" type="button" data-confirm-site-reservation="' + escapeHtml(item.id) + '">✓ Marcar confirmada</button>' : (isToday ? reminderButton(item) : '')) +
-    '<button class="btn btn-outline btn-small" type="button" data-cancel-site-reservation="' + escapeHtml(item.id) + '">Cancelar reserva</button>' +
+      '<button class="btn btn-outline btn-small" type="button" data-confirm-site-reservation="' + escapeHtml(item.id) + '">✓ Marcar confirmada</button>' +
+      '<button class="btn btn-outline btn-small" type="button" data-suggest-site-time="' + escapeHtml(item.id) + '">↗ Sugerir outro horário</button>' : (isToday ? reminderButton(item) : '')) +
+    '<button class="btn btn-outline btn-small" type="button" data-cancel-site-reservation="' + escapeHtml(item.id) + '">Recusar / cancelar</button>' +
     '<button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>';
   return '<article class="reservation-row' + (pending ? ' rv-site-pending' : '') + '" data-reservation-row="' + escapeHtml(item.id) + '">' +
     '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b> ' + state + '<small>🌐 Site · ' + (showDate ? escapeHtml(formatDateBR(item.date)) + ' · ' : '') + escapeHtml(item.time || "") + (phone ? ' · <a href="' + escapeHtml(whatsappLink(item.phone)) + '" target="_blank" rel="noopener">' + escapeHtml(phone) + '</a>' : '') + '</small>' +
@@ -990,6 +1008,7 @@ export async function renderReservationsPage(container) {
     const save = event.target.closest("[data-save-reservation]");
     const cancel = event.target.closest("[data-cancel-site-reservation]");
     const confirmBtn = event.target.closest("[data-confirm-site-reservation]");
+    const suggestTimeBtn = event.target.closest("[data-suggest-site-time]");
     const editRh = event.target.closest("[data-edit-rh-reservation]");
     const editTable = event.target.closest("[data-edit-table]");
     const cancelRh = event.target.closest("[data-cancel-rh-reservation]");
@@ -1001,6 +1020,7 @@ export async function renderReservationsPage(container) {
       if (save) await saveReservationCount(save.dataset.saveReservation);
       if (cancel) await cancelSiteReservation(cancel.dataset.cancelSiteReservation);
       if (confirmBtn) { confirmBtn.disabled = true; await confirmSiteReservation(confirmBtn.dataset.confirmSiteReservation); }
+      if (suggestTimeBtn) suggestSiteTime(suggestTimeBtn.dataset.suggestSiteTime);
       if (editRh) await editRhReservation(editRh.dataset.editRhReservation);
       if (editTable) await editReservationTable(editTable.dataset.editTable);
       if (cancelRh) await cancelRhReservation(cancelRh.dataset.cancelRhReservation);
