@@ -1782,3 +1782,64 @@ button.gm-stage{cursor:pointer}
 .ck-manual-remove{margin:18px 0}
 .ck-manual-remove>summary{cursor:pointer;color:#713c36;font-weight:700;padding:10px 0}
 @media(max-width:480px){.ck-missed-section{padding:11px}.ck-missed-heading{align-items:flex-start;flex-direction:column}.ck-missed-actions{align-items:stretch;flex-direction:column}.ck-missed-actions button{width:100%;min-height:48px}.ck-missed-item{align-items:flex-start}.ck-missed-item>input{margin-top:2px}}
+
+
+/* Dimensionamento de freelancers: impedir que cards e resumos alarguem a tela no celular. */
+@media (max-width: 600px) {
+  .reservation-planning-panel,
+  #reservationStaffing,
+  .reservation-staff-summary,
+  .reservation-staff-grid,
+  .reservation-staff-card {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .reservation-staff-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .reservation-staff-card {
+    padding: 10px;
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+  .reservation-staff-card > div,
+  .reservation-staff-card small,
+  .reservation-staff-card em,
+  .reservation-staff-card .reservation-state {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .reservation-staff-card .reservation-state {
+    width: fit-content;
+  }
+  .reservation-staff-summary {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+  .reservation-provisional {
+    width: fit-content;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .reservation-walkin-control,
+  .reservation-scale-action {
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .reservation-walkin-control label {
+    min-width: 0;
+    width: 100%;
+  }
+  .reservation-scale-action .btn {
+    max-width: 100%;
+    white-space: normal;
+  }
+}
