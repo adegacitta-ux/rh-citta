@@ -481,10 +481,14 @@ function renderReservationData() {
     if (item.source === "site") return siteReservationRow(item, cancelled, badge, false, isToday, peopleControl, tableControl);
     const guests = parseReservationGuests(item.description);
     const details = (guests.length
-      ? '<ul class="reservation-guests">' + guests.map(guest =>
-          '<li><span><b>' + escapeHtml(guest.name || "Sem nome") + '</b>' + (guest.note ? '<small>' + escapeHtml(guest.note) + '</small>' : '') + '</span>' +
-          '<span class="rv-guest-end">' + (isToday && !cancelled && guest.name ? reminderButton({ name: guest.name, people: guest.people, phone: phoneInText(guest.name + " " + guest.note) }) : '') +
-          (guest.people ? '<button class="reservation-guest-people" type="button" data-edit-guest="' + escapeHtml(item.id) + '" data-guest-index="' + guests.indexOf(guest) + '" aria-label="Editar quantidade de ' + escapeHtml(guest.name || "grupo") + '" title="Toque para editar">' + guest.people + '</button>' : '') + '</span></li>').join("") + '</ul>'
+      ? '<ul class="reservation-guests">' + guests.map((guest, guestIndex) => {
+          const guestTable = String(item.guestTables?.[guestIndex]?.tableNumber || (guests.length === 1 ? item.tableNumber : "") || "").trim();
+          return '<li><span><b>' + escapeHtml(guest.name || "Sem nome") + '</b>' + (guest.note ? '<small>' + escapeHtml(guest.note) + '</small>' : '') +
+            '<small class="reservation-guest-table">🪑 Mesa: <b>' + (guestTable ? escapeHtml(guestTable) : 'A definir') + '</b></small>' +
+            '<button class="btn btn-outline btn-small" type="button" data-edit-guest-table="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '">Definir mesa</button></span>' +
+            '<span class="rv-guest-end">' + (isToday && !cancelled && guest.name ? reminderButton({ name: guest.name, people: guest.people, phone: phoneInText(guest.name + " " + guest.note) }) : '') +
+            (guest.people ? '<button class="reservation-guest-people" type="button" data-edit-guest="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '" aria-label="Editar quantidade de ' + escapeHtml(guest.name || "grupo") + '" title="Toque para editar">' + guest.people + '</button>' : '') + '</span></li>';
+        }).join("") + '</ul>'
       : '<small>' + escapeHtml((item.description || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180) || "Sem observações") + '</small>') +
       (item.accessibilityNeeded ? '<div class="rv-accessibility-note">♿ <b>Acessibilidade — preparar salão</b>' + (item.accessibilityNotes ? '<small>' + escapeHtml(item.accessibilityNotes) + '</small>' : '') + '</div>' : '');
     const syncState = item.source === "rh_manual"
@@ -501,7 +505,7 @@ function renderReservationData() {
       ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>'
       : "";
     return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
-      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + peopleControl + tableControl + manualActions + genericDelete +
+      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + peopleControl + (guests.length ? "" : tableControl) + manualActions + genericDelete +
       (isToday && !cancelled && !guests.length && item.source !== "rh_manual" ? '<div class="reservation-row-actions rv-site-actions">' + reminderButton({ name: "", people: hasPeople ? peopleNumber : 0, phone: phoneInText(item.name + " " + item.description) }) + '</div>' : '') + '</article>';
   }).join("");
 }
@@ -854,11 +858,32 @@ async function editReservationGuest(id, guestIndex) {
     if (!reservationToken) await requestReservationToken();
     await calendarPatch("/calendars/" + encodeURIComponent(item.googleCalendarId || RESERVATION_CALENDAR_ID) + "/events/" + encodeURIComponent(item.googleEventId), { description });
   }
+  const guestTables = guests.map((entry, index) => ({
+    name: entry.name, people: entry.people, note: entry.note,
+    tableNumber: String(item.guestTables?.[index]?.tableNumber || "").trim().slice(0, 20)
+  }));
   await updateDoc(doc(db, "reservations", id), {
-    description, people: total, peopleOverride: true, updatedAt: serverTimestamp()
+    description, people: total, peopleOverride: true, guestTables, updatedAt: serverTimestamp()
   });
   await Promise.all([loadSavedData(), loadMonthlyData()]);
   setStatus("Quantidade de " + (guest.name || "grupo") + " atualizada. Total da reserva: " + total + " pessoas.", false);
+}
+async function editReservationGuestTable(id, guestIndex) {
+  const item = currentReservations.find(reservation => reservation.id === id);
+  if (!item) throw new Error("Reserva não encontrada. Atualize a lista.");
+  const guests = parseReservationGuests(String(item.description || "").replace(/^Total RH:\\s*\\d{1,3}\\s+pessoas\\s*\\r?\\n?/gim, "").trim());
+  const guest = guests[guestIndex];
+  if (!guest) throw new Error("Não foi possível identificar este grupo.");
+  const current = String(item.guestTables?.[guestIndex]?.tableNumber || (guests.length === 1 ? item.tableNumber : "") || "");
+  const tableNumber = prompt("Mesa para " + (guest.name || "este grupo") + ":", current);
+  if (tableNumber === null) return;
+  const guestTables = guests.map((entry, index) => ({
+    name: entry.name, people: entry.people, note: entry.note,
+    tableNumber: String(index === guestIndex ? tableNumber : item.guestTables?.[index]?.tableNumber || "").trim().slice(0, 20)
+  }));
+  await updateDoc(doc(db, "reservations", id), { guestTables, updatedAt: serverTimestamp() });
+  await loadSavedData();
+  setStatus("Mesa do grupo " + (guest.name || "") + " atualizada. A equipe verá a alteração no aplicativo.", false);
 }
 async function saveReservationCount(id) {
   const input = document.querySelector('[data-people-input="' + CSS.escape(id) + '"]');
@@ -1003,6 +1028,7 @@ export async function renderReservationsPage(container) {
   });
   const onRowClick = async event => {
     const editGuest = event.target.closest("[data-edit-guest]");
+    const editGuestTable = event.target.closest("[data-edit-guest-table]");
     const editPeople = event.target.closest("[data-edit-people]");
     const deleteReservationBtn = event.target.closest("[data-delete-reservation]");
     const save = event.target.closest("[data-save-reservation]");
@@ -1016,6 +1042,7 @@ export async function renderReservationsPage(container) {
     try {
       if (deleteReservationBtn) await deleteReservation(deleteReservationBtn.dataset.deleteReservation);
       if (editGuest) await editReservationGuest(editGuest.dataset.editGuest, Number(editGuest.dataset.guestIndex));
+      if (editGuestTable) await editReservationGuestTable(editGuestTable.dataset.editGuestTable, Number(editGuestTable.dataset.guestIndex));
       if (editPeople) { const editor = document.querySelector('[data-people-editor="' + CSS.escape(editPeople.dataset.editPeople) + '"]'); if (editor) { editor.hidden = !editor.hidden; if (!editor.hidden) editor.querySelector("input")?.focus(); } }
       if (save) await saveReservationCount(save.dataset.saveReservation);
       if (cancel) await cancelSiteReservation(cancel.dataset.cancelSiteReservation);
