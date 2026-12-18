@@ -40,6 +40,13 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 - **Sugestões e reclamações:** canal anônimo da equipe (nome e e-mail não são gravados com a mensagem), com consulta restrita à administração.
 - **Painel inicial:** indicadores de equipe, captação, metas, indisponibilidades, aniversários e pendências, além do botão **Exportar dados (backup)**, que baixa um .json com todas as coleções (use de vez em quando, pois cada documento conta como uma leitura).
 
+### Avisos de novas reservas
+- A lista de pedidos do site é atualizada em tempo real no painel de Reservas.
+- O administrador pode ativar ou desativar os avisos push em cada aparelho no próprio painel.
+- Quando uma nova solicitação pública é criada, a Cloud Function `novaReservaNoCelular` envia um aviso aos aparelhos registrados dos administradores. O aviso não inclui telefone nem observações do cliente.
+- Para habilitar em produção, publique as Firestore Rules atualizadas e faça o deploy das Cloud Functions. A chave VAPID já é a mesma usada pelos avisos de XP.
+- O navegador precisa permitir notificações. No iPhone, o push exige iOS/iPadOS compatível e o RH Città instalado na Tela de Início; no Android, use Chrome/Edge com permissão concedida.
+
 ## App no celular (PWA)
 - O RH Città pode ser instalado na tela inicial (Android: Chrome › Instalar app; iPhone: Safari › Compartilhar › Adicionar à Tela de Início). Passo a passo em `docs/INSTALAR-APP.md`; detalhes técnicos em `docs/PLANO-PWA.md`.
 - `sw.js` guarda só arquivos públicos (nunca Firestore, login ou APIs do Google). Ao alterar o `sw.js`, troque `SW_VERSION`.
