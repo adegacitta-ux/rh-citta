@@ -11,7 +11,7 @@
  * Arquivos do app: rede primeiro (sempre a versão mais nova quando há internet) e cópia local
  * só quando a rede falha. Para soltar uma versão nova do service worker, troque SW_VERSION.
  */
-const SW_VERSION = "20261217-nav4";
+const SW_VERSION = "20261218-reservaspush1";
 const APP_CACHE = "rh-citta-app-" + SW_VERSION;
 const LIB_CACHE = "rh-citta-lib-v1";
 const CACHE_PREFIX = "rh-citta-";
@@ -178,8 +178,8 @@ if (typeof self !== "undefined" && typeof self.addEventListener === "function" &
     if (data.type === "GET_VERSION" && event.ports && event.ports[0]) event.ports[0].postMessage({ version: SW_VERSION });
   });
 
-  // Aviso de XP (push do Firebase Cloud Messaging, só dados). Sempre mostra o aviso: o iPhone
-  // corta os avisos de quem recebe push sem mostrar nada.
+  // Avisos push do RH Città (Firebase Cloud Messaging, payload de dados). Sempre mostra o aviso:
+  // no iPhone, o navegador precisa estar instalado na Tela de Início e com permissão concedida.
   self.addEventListener("push", event => {
     let d = {};
     try { const p = event.data ? event.data.json() : {}; d = (p && p.data) || p || {}; } catch (e) {}
