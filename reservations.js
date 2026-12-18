@@ -6,8 +6,10 @@ import {
   formatPhoneBR, whatsappLink, confirmationLink, holdAnswer, formatDateBR, reminderLink, phoneInText
 } from "./reservas-publico.mjs?v=20261214-lotacao1";
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, serverTimestamp, query, where, runTransaction
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, serverTimestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+
+import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261218-reservas1";
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";
 const RESERVATION_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
@@ -29,6 +31,7 @@ let monthlyShifts = [];
 let monthlyEmployeeNames = {};
 let currentMonth = "";
 let reservationRowClickHandler = null;
+let pendingSiteUnsubscribe = null;
 
 
 const STAFFING = [
@@ -528,20 +531,54 @@ function findSiteReservation(id) {
 }
 // Todos os pedidos do site ainda sem confirmação, de hoje em diante (qualquer data).
 async function loadPendingSite() {
-  const snap = await getDocs(query(collection(db, "reservations"), where("source", "==", "site"), where("status", "==", "pending")));
-  const today = todayInSaoPaulo();
-  pendingSite = snap.docs.map(item => ({ id: item.id, ...item.data() }))
-    .filter(item => item.date >= today)
-    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-  renderPendingSite();
+  const pendingQuery = query(collection(db, "reservations"), where("source", "==", "site"), where("status", "==", "pending"));
+  if (pendingSiteUnsubscribe) return;
+  pendingSiteUnsubscribe = onSnapshot(pendingQuery, snap => {
+    const today = todayInSaoPaulo();
+    const next = snap.docs.map(item => ({ id: item.id, ...item.data() }))
+      .filter(item => item.date >= today)
+      .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+    const previousIds = new Set(pendingSite.map(item => item.id));
+    const arrived = next.filter(item => !previousIds.has(item.id));
+    pendingSite = next;
+    renderPendingSite();
+    if (arrived.length) {
+      setStatus(arrived.length === 1 ? "Nova solicitação de reserva recebida pelo site." : arrived.length + " novas solicitações de reserva recebidas pelo site.", false);
+      try { if (typeof playPlim === "function") playPlim(); } catch (error) {}
+    }
+  }, error => {
+    console.error("RH Città — atualização em tempo real das reservas:", error);
+    setStatus("Não foi possível acompanhar novas reservas em tempo real. Atualize a página.", true);
+  });
 }
 function renderPendingSite() {
   const host = document.getElementById("sitePendingPanel");
   if (!host) return;
   host.hidden = !pendingSite.length;
   host.innerHTML = '<div class="eyebrow">PEDIDOS DO SITE</div><h2>📩 ' + pendingSite.length + ' a confirmar pelo WhatsApp</h2>' +
-    '<p class="muted">Mande a confirmação no WhatsApp e depois toque em “Marcar confirmada”.</p>' +
+    '<p class="muted">A lista atualiza automaticamente. Para receber avisos mesmo com o RH fechado, ative as notificações neste aparelho.</p>' +
+    '<div class="reservation-push-actions"><button class="btn btn-outline btn-small" type="button" id="reservationPushToggle">Ativar avisos neste celular</button><span id="reservationPushStatus" class="muted" role="status"></span></div>' +
     pendingSite.map(item => { const tableControl = '<div class="reservation-table-control"><span>🪑 Mesa: <b>' + (item.tableNumber ? escapeHtml(item.tableNumber) : "A definir") + '</b></span><button class="btn btn-outline btn-small" type="button" data-edit-table="' + escapeHtml(item.id) + '">Definir mesa</button></div>'; return siteReservationRow(item, false, '<span class="reservation-people">' + item.people + ' pessoas</span>', true, false, "", tableControl); }).join("");
+  const pushButton = document.getElementById("reservationPushToggle");
+  const pushStatus = document.getElementById("reservationPushStatus");
+  if (pushButton && auth.currentUser) {
+    pushButton.textContent = adminPushEnabled(auth.currentUser.uid) ? "Desativar avisos neste celular" : "Ativar avisos neste celular";
+    pushButton.addEventListener("click", async () => {
+      pushButton.disabled = true;
+      try {
+        if (adminPushEnabled(auth.currentUser.uid)) {
+          await disableAdminPush(auth.currentUser.uid);
+          pushStatus.textContent = "Avisos desativados neste aparelho.";
+        } else {
+          await enableAdminPush(auth.currentUser.uid);
+          pushStatus.textContent = "Avisos ativados! Você receberá novas reservas mesmo com o RH fechado.";
+        }
+        pushButton.textContent = adminPushEnabled(auth.currentUser.uid) ? "Desativar avisos neste celular" : "Ativar avisos neste celular";
+      } catch (error) {
+        pushStatus.textContent = error.message || "Não foi possível configurar os avisos.";
+      } finally { pushButton.disabled = false; }
+    }, { once: true });
+  }
 }
 async function confirmSiteReservation(id) {
   await updateDoc(doc(db, "reservations", id), { status: "confirmed", confirmedAt: serverTimestamp(), updatedAt: serverTimestamp() });
