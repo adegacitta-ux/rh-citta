@@ -992,8 +992,8 @@ service cloud.firestore {
         : 0;
     }
 
-    // Reservas: leitura e edição só do RH (regra geral no fim). O público só cria reserva do site,
-    // na mesma gravação que soma a ocupação do dia, e só se couber na lotação da noite.
+    // Reservas: leitura e edição só do RH (regra geral no fim). O público pode enviar pedidos
+    // mesmo quando a capacidade prevista foi atingida; o RH confirma disponibilidade pelo WhatsApp.
     match /reservations/{reservationId} {
       allow create: if request.resource.data.keys().hasAll([
           'source', 'date', 'time', 'name', 'phone', 'people', 'note', 'status',
@@ -1026,7 +1026,7 @@ service cloud.firestore {
         && reservationDateOk(request.resource.data.date, reservationConfig())
         && getAfter(/databases/$(database)/documents/reservation_counts/$(request.resource.data.date)).data.lastReservationId == reservationId
         && getAfter(/databases/$(database)/documents/reservation_counts/$(request.resource.data.date)).data.people
-          + calendarPeople(request.resource.data.date) <= reservationConfig().maxPeoplePerNight;
+          >= request.resource.data.people;
     }
 
     // Reservas do dia: projeção mínima (nome, quantidade e mesa), sem telefone ou observações.
