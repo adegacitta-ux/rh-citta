@@ -32,6 +32,7 @@ let monthlyEmployeeNames = {};
 let currentMonth = "";
 let reservationRowClickHandler = null;
 let pendingSiteUnsubscribe = null;
+let pendingSiteInitialized = false;
 
 
 const STAFFING = [
@@ -539,7 +540,8 @@ async function loadPendingSite() {
       .filter(item => item.date >= today)
       .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     const previousIds = new Set(pendingSite.map(item => item.id));
-    const arrived = next.filter(item => !previousIds.has(item.id));
+    const arrived = pendingSiteInitialized ? next.filter(item => !previousIds.has(item.id)) : [];
+    pendingSiteInitialized = true;
     pendingSite = next;
     renderPendingSite();
     if (arrived.length) {
@@ -554,7 +556,7 @@ async function loadPendingSite() {
 function renderPendingSite() {
   const host = document.getElementById("sitePendingPanel");
   if (!host) return;
-  host.hidden = !pendingSite.length;
+  host.hidden = false;
   host.innerHTML = '<div class="eyebrow">PEDIDOS DO SITE</div><h2>📩 ' + pendingSite.length + ' a confirmar pelo WhatsApp</h2>' +
     '<p class="muted">A lista atualiza automaticamente. Para receber avisos mesmo com o RH fechado, ative as notificações neste aparelho.</p>' +
     '<div class="reservation-push-actions"><button class="btn btn-outline btn-small" type="button" id="reservationPushToggle">Ativar avisos neste celular</button><span id="reservationPushStatus" class="muted" role="status"></span></div>' +
