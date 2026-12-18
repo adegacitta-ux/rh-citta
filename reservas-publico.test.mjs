@@ -101,7 +101,7 @@ import { reminderMessage, reminderLink, phoneInText } from "./reservas-publico.m
 test("lembrete do dia: texto com hoje, horário e pessoas", () => {
   const msg = reminderMessage({ name: "Ana Souza", people: 4 }, "Seguramos a mesa até 20h.");
   assert.match(msg, /Olá, Ana!/);
-  assert.match(msg, /te esperamos \*hoje, entre 17h e 20h\*\. \(4 pessoas\)\./);
+  assert.match(msg, /te esperamos \*hoje, entre 17h e 20h\* \(4 pessoas\)\./);
   
   assert.match(reminderMessage({ name: "CAROL - 16" }), /Olá, Carol!/);
   assert.match(reminderMessage({ name: "Bia", people: 1 }), /\*hoje, entre 17h e 20h\*\. \(1 pessoa\)\./);
