@@ -178,8 +178,8 @@ if (typeof self !== "undefined" && typeof self.addEventListener === "function" &
     if (data.type === "GET_VERSION" && event.ports && event.ports[0]) event.ports[0].postMessage({ version: SW_VERSION });
   });
 
-  // Aviso de XP (push do Firebase Cloud Messaging, só dados). Sempre mostra o aviso: o iPhone
-  // corta os avisos de quem recebe push sem mostrar nada.
+  // Avisos push do RH Città (Firebase Cloud Messaging, payload de dados). Sempre mostra o aviso:
+  // no iPhone, o navegador precisa estar instalado na Tela de Início e com permissão concedida.
   self.addEventListener("push", event => {
     let d = {};
     try { const p = event.data ? event.data.json() : {}; d = (p && p.data) || p || {}; } catch (e) {}
