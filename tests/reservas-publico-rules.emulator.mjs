@@ -72,7 +72,7 @@ await check("público NÃO lista ocupação", assertFails(getDocs(collection(ano
 await check("público reserva 4 pessoas", assertSucceeds(book(anon)));
 await check("ocupação do dia = 4", (async () => { const s = await getDoc(doc(anon, "reservation_counts", D)); if (s.data().people !== 4) throw new Error("people=" + s.data().people); })());
 await check("público reserva mais 6 (chega a 10 = lotação)", assertSucceeds(book(anon, { people: 6 })));
-await check("NÃO passa da lotação (1 a mais)", assertFails(book(anon, { people: 1 })));
+await check("público pode enviar pedido acima da lotação (aguarda confirmação)", assertSucceeds(book(anon, { people: 1 })));
 await seed();
 await check("NÃO reserva sem somar no contador", assertFails(setDoc(doc(collection(anon, "reservations")), body())));
 await check("NÃO soma menos que as pessoas da reserva", assertFails(book(anon, {}, () => ({ people: 1 }))));
@@ -111,7 +111,7 @@ await check("público NÃO lista lotação da agenda", assertFails(getDocs(colle
 await check("público NÃO grava lotação da agenda", assertFails(setDoc(doc(anon, "reservation_calendar_counts", D), { date: D, people: 0, reservations: 0 })));
 await check("colaborador NÃO grava lotação da agenda", assertFails(setDoc(doc(ana, "reservation_calendar_counts", D), { date: D, people: 0, reservations: 0 })));
 await check("agenda 7 + site 3 = 10 cabe", assertSucceeds(book(anon, { people: 3 })));
-await check("agenda 7 + site 3 + 1 NÃO cabe", assertFails(book(anon, { people: 1 })));
+await check("agenda lotada ainda recebe pedido sujeito à confirmação", assertSucceeds(book(anon, { people: 1 })));
 await check("outro dia sem agenda continua livre", assertSucceeds(book(anon, { date: LAST, people: 6 })));
 await check("RH zera a lotação da agenda", assertSucceeds(setDoc(doc(admin, "reservation_calendar_counts", D), { date: D, people: 0, reservations: 0 })));
 await check("depois de zerar cabe de novo", assertSucceeds(book(anon, { people: 1 })));
