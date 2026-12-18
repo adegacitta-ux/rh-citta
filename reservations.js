@@ -4,7 +4,7 @@ import { parsePeopleCount, adjustedSiteReservationCount } from "./reservas-edica
 import {
   normalizeConfig, parseTimesText, DEFAULT_FAQ, WEEKDAYS, PUBLIC_RESERVATION_URL, autoReplyText,
   formatPhoneBR, whatsappLink, confirmationLink, holdAnswer, formatDateBR, reminderLink, phoneInText, rejectionMessage
-} from "./reservas-publico.mjs?v=20261214-lotacao1";
+} from "./reservas-publico.mjs?v=20261218-sem-horario1";
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, serverTimestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
@@ -219,7 +219,7 @@ async function loadSavedData() {
   dayCount = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
   dayCalendarCount = calendarSnap && calendarSnap.exists() ? Number(calendarSnap.data().people) || 0 : 0;
   currentReservations = reservationSnap.docs.map(item => ({ id: item.id, ...item.data() }))
-    .filter(item => item.status !== "cancelled" || (item.source === "rh_manual" && item.calendarSyncStatus !== "synced"))
+    .filter(item => !["cancelled", "rejected"].includes(item.status) || (item.source === "rh_manual" && item.calendarSyncStatus !== "synced"))
     .sort((a, b) => (a.name || "").localeCompare(b.name || "", "pt-BR"));
   daySettings = settingsSnap.exists() ? settingsSnap.data() : { walkIns: 0 };
   if (!Number.isFinite(Number(daySettings.walkIns))) daySettings.walkIns = 0;
