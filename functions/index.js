@@ -195,6 +195,37 @@ export const lotacaoDaAgenda = onSchedule({ schedule: "every 15 minutes", timeZo
 // XP novo (tarefa aprovada, reconhecimento, horas, pontualidade) -> aviso no celular.
 // Só para quem tocou em "Ativar avisos" (tokens em push_tokens/{colaborador}). Aparelho que não
 // recebe mais é tirado da lista. Mensagem só com dados: o service worker do app (sw.js) mostra o aviso.
+// Notifica os administradores quando chega uma nova solicitação pelo site.
+export const novaReservaNoCelular = onDocumentCreated("reservations/{reservationId}", async event => {
+  const reservation = event.data?.data();
+  if (!reservation || reservation.source !== "site" || reservation.status !== "pending") return;
+  const snap = await getFirestore().collection("admin_push_tokens").get();
+  const parts = String(reservation.date || "").split("-");
+  const dateLabel = parts.length === 3 ? parts[2] + "/" + parts[1] + "/" + parts[0] : "Data a confirmar";
+  const data = {
+    title: "🍷 Nova reserva recebida",
+    body: String(reservation.name || "Cliente").slice(0, 60) + " · " + String(reservation.people || 0) + " pessoa(s) · " + dateLabel + (reservation.time ? " às " + reservation.time : ""),
+    tag: "rh-citta-nova-reserva",
+    url: "./"
+  };
+  let sent = 0, failed = 0, removed = 0;
+  for (const tokenDoc of snap.docs) {
+    const tokens = (tokenDoc.data().tokens || []).filter(token => typeof token === "string" && token);
+    if (!tokens.length) continue;
+    const result = await getMessaging().sendEachForMulticast({ tokens, data, webpush: { headers: { Urgency: "high", TTL: "86400" } } });
+    sent += result.successCount; failed += result.failureCount;
+    const dead = result.responses.reduce((list, response, index) => {
+      if (!response.success && DEAD_TOKEN_CODES.includes(response.error?.code)) list.push(tokens[index]);
+      return list;
+    }, []);
+    if (dead.length) {
+      await tokenDoc.ref.update({ tokens: FieldValue.arrayRemove(...dead) }).catch(() => {});
+      removed += dead.length;
+    }
+  }
+  logger.info("Aviso de nova reserva", { reservationId: event.params.reservationId, sent, failed, removed });
+});
+
 export const xpNoCelular = onDocumentCreated("gamificationEvents/{eventId}", async event => {
   const ev = event.data && event.data.data();
   if (!ev || !ev.employeeId) return;
