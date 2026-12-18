@@ -104,7 +104,7 @@ test("lembrete do dia: texto com hoje, horário e pessoas", () => {
   assert.match(msg, /te esperamos \*hoje, entre 17h e 20h\* \(4 pessoas\)\./);
   
   assert.match(reminderMessage({ name: "CAROL - 16" }), /Olá, Carol!/);
-  assert.match(reminderMessage({ name: "Bia", people: 1 }), /\*hoje, entre 17h e 20h\*\. \(1 pessoa\)\./);
+  assert.match(reminderMessage({ name: "Bia", people: 1 }), /\*hoje, entre 17h e 20h\* \(1 pessoa\)\./);
   assert.match(reminderMessage({ name: "" }), /^Olá! .*\n.*\*hoje, entre 17h e 20h\*\.$/m);
 });
 test("lembrete do dia: link com e sem telefone", () => {
