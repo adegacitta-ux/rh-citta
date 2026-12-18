@@ -114,8 +114,6 @@ form.addEventListener("submit", async event => {
   const button = $("rvSubmit");
   button.disabled = true;
   button.textContent = "Enviando…";
-  let fromCalendar = 0;
-  try { fromCalendar = await calendarOn(data.date); } catch (error) { console.warn(error); }
   try {
     await runTransaction(db, async tx => {
       const countRef = doc(db, "reservation_counts", data.date);
@@ -145,11 +143,9 @@ form.addEventListener("submit", async event => {
     done.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     console.error("reserva", error);
-    {
-      delete bookedByDate[data.date];
-      delete calendarByDate[data.date];
-      showError("Não foi possível enviar o pedido agora. Confira os dados e tente de novo em instantes.");
-    }
+    delete bookedByDate[data.date];
+    delete calendarByDate[data.date];
+    showError("Não foi possível enviar o pedido agora. Confira os dados e tente de novo em instantes.");
     button.disabled = false;
     button.textContent = "Pedir reserva";
   }
