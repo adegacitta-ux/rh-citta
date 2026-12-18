@@ -9,6 +9,13 @@ on:
       - "functions/reservas-diarias.test.mjs"
       - "functions/agenda.test.mjs"
       - "reservas-parse.mjs"
+      - "reservas-publico.mjs"
+      - "reservas-publico.test.mjs"
+      - "reservar.js"
+      - "reservar.html"
+      - "reservations.js"
+      - "firestore.rules"
+      - "tests/reservas-publico-rules.emulator.mjs"
       - ".github/workflows/testes-reservas.yml"
   push:
     branches:
@@ -17,9 +24,16 @@ on:
       - "functions/agenda.mjs"
       - "functions/agenda.test.mjs"
       - "reservas-parse.mjs"
+      - "reservas-publico.mjs"
+      - "reservas-publico.test.mjs"
+      - "reservar.js"
+      - "reservar.html"
+      - "reservations.js"
+      - "firestore.rules"
+      - "tests/reservas-publico-rules.emulator.mjs"
 
 jobs:
-  agenda:
+  reservas:
     runs-on: ubuntu-latest
     steps:
       - name: Baixar código
@@ -28,5 +42,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Executar testes de reservas
+      - name: Instalar dependências dos testes
+        run: |
+          npm init -y
+          npm install --no-save firebase @firebase/rules-unit-testing firebase-tools
+      - name: Testes unitários da página pública
+        run: node --test reservas-publico.test.mjs
+      - name: Testes de regras no emulador Firestore
+        run: npx firebase emulators:exec --only firestore --project demo-rh-reservas "node tests/reservas-publico-rules.emulator.mjs firestore.rules"
+      - name: Testes existentes de agenda
         run: node --test functions/agenda.test.mjs functions/reservas-diarias.test.mjs
