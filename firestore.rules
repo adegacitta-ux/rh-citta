@@ -1183,6 +1183,7 @@ service cloud.firestore {
         && collectionId != 'pay_adjustments'
         && collectionId != 'privacy_consents'
         && collectionId != 'push_tokens'
+        && collectionId != 'admin_push_tokens'
         && collectionId != 'academy_progress'
         && collectionId != 'academy_courses'
         && collectionId != 'academy_lessons'
