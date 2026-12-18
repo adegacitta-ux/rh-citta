@@ -108,7 +108,6 @@ export function validateReservation(form, config, today, booked) {
   if (phone.length < 10 || phone.length > 13) errors.push("Informe um WhatsApp com DDD.");
   const dp = dateProblem(config, form.date, today);
   if (dp) errors.push(dp);
-  if (!config.times.includes(form.time)) errors.push("Escolha um horário.");
   if (!Number.isInteger(people) || people < 1) errors.push("Informe quantas pessoas.");
   else if (people > config.maxPeoplePerReservation) errors.push("Para mais de " + config.maxPeoplePerReservation + " pessoas, fale com a gente no WhatsApp.");
 
@@ -116,7 +115,7 @@ export function validateReservation(form, config, today, booked) {
   return {
     ok: errors.length === 0,
     errors,
-    data: { name, phone, date: form.date, time: form.time, people, note, accessibilityNeeded, accessibilityNotes }
+    data: { name, phone, date: form.date, people, note, accessibilityNeeded, accessibilityNotes }
   };
 }
 
@@ -161,7 +160,7 @@ export function confirmationMessage(reservation, holdText = "") {
   const people = Number(reservation.people) || 0;
   return [
     "Olá" + (first ? ", " + first : "") + "! Aqui é do Città Boteco de Vinhos 🍷",
-    "Sua reserva está *confirmada*: " + formatDateBR(reservation.date) + " às " + reservation.time + ", " + people + (people === 1 ? " pessoa." : " pessoas."),
+    "Sua reserva está *confirmada* para " + formatDateBR(reservation.date) + ", com chegada entre *17h e 20h*, para " + people + (people === 1 ? " pessoa." : " pessoas."),
     holdText ? holdText : "",
     "Se precisar mudar ou cancelar, é só responder aqui. Até lá!"
   ].filter(Boolean).join("\n");
@@ -184,7 +183,7 @@ export function reminderMessage(reservation, holdText = "") {
   if (!/\p{L}/u.test(first)) first = "";
   else if (first === first.toUpperCase()) first = first.charAt(0) + first.slice(1).toLowerCase();
   const people = Number(reservation.people) || 0;
-  const when = reservation.time ? "hoje às " + reservation.time : "hoje à noite";
+  const when = "hoje, entre 17h e 20h";
   return [
     "Olá" + (first ? ", " + first : "") + "! Aqui é do Città Boteco de Vinhos 🍷",
     "Passando para lembrar da sua reserva: te esperamos *" + when + "*" + (people ? " (" + people + (people === 1 ? " pessoa)." : " pessoas).") : "."),
@@ -199,6 +198,16 @@ export function phoneInText(text) {
   if (!match) return "";
   const d = onlyDigits(match[0]).replace(/^55(?=\d{10,11}$)/, "");
   return d.length === 10 || d.length === 11 ? d : "";
+}
+
+export function rejectionMessage(reservation) {
+  const first = String(reservation.name || "").trim().split(/\s+/)[0] || "";
+  return [
+    "Olá" + (first ? ", " + first : "") + "! Aqui é do Città Boteco de Vinhos 🍷",
+    "Agradecemos pelo seu pedido de reserva para " + formatDateBR(reservation.date) + ".",
+    "Infelizmente, não conseguiremos receber vocês nessa data.",
+    "Esperamos ter a oportunidade de receber vocês em outra ocasião!"
+  ].join("\n");
 }
 
 export function reminderLink(reservation, holdText = "") {
