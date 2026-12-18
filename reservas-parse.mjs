@@ -29,3 +29,29 @@ export function parseReservationGuests(text) {
   if (rest) entries.push({ name: rest, people: null, note: "" });
   return entries;
 }
+
+
+/**
+ * Projeta reservas para a tela do colaborador.
+ * Eventos do Google Agenda podem conter vários grupos na descrição; cada grupo
+ * precisa virar uma linha independente, com sua própria mesa.
+ */
+export function reservationStaffItems(reservation) {
+  const guests = parseReservationGuests(reservation.description || "");
+  if (guests.length) {
+    return guests.filter(guest => guest.name || guest.people).map((guest, index) => ({
+      id: String(reservation.id) + ":grupo:" + index,
+      reservationId: String(reservation.id),
+      name: String(guest.name || reservation.name || "Reserva").slice(0, 80),
+      people: Number.isInteger(guest.people) && guest.people > 0 ? guest.people : null,
+      tableNumber: String(reservation.guestTables?.[index]?.tableNumber || (guests.length === 1 ? reservation.tableNumber : "") || "").trim().slice(0, 20)
+    }));
+  }
+  return [{
+    id: String(reservation.id),
+    reservationId: String(reservation.id),
+    name: String(reservation.name || "Reserva").slice(0, 80),
+    people: Number.isInteger(Number(reservation.people)) && Number(reservation.people) > 0 ? Number(reservation.people) : null,
+    tableNumber: String(reservation.tableNumber || "").trim().slice(0, 20)
+  }];
+}
