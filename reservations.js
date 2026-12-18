@@ -628,7 +628,20 @@ async function rejectSiteReservation(id) {
   const updated = await updateSiteReservationStatus(id, "rejected", "Recusar pedido");
   if (updated) openSiteWhatsApp(item, rejectionMessage(item));
 }
-async function cancelConfirmedSiteReservation(id) { await updateSiteReservationStatus(id, "cancelled", "Cancelar reserva confirmada"); }
+async function cancelConfirmedSiteReservation(id) {
+  const item = findSiteReservation(id);
+  if (!item) return;
+  const updated = await updateSiteReservationStatus(id, "cancelled", "Cancelar reserva confirmada");
+  if (!updated) return;
+  const first = String(item.name || "").trim().split(/\\s+/)[0] || "";
+  const message = [
+    "Olá" + (first ? ", " + first : "") + "! Aqui é do Città Boteco de Vinhos 🍷",
+    "Precisamos cancelar sua reserva para " + formatDateBR(item.date) + ".",
+    "Pedimos desculpas pelo transtorno. Se desejar, podemos conversar pelo WhatsApp para verificar outra data.",
+    "Agradecemos pela compreensão."
+  ].join("\\n");
+  openSiteWhatsApp(item, message);
+}
 
 async function loadPublicConfig() {
   const snap = await getDoc(doc(db, "reservation_public", "config"));
