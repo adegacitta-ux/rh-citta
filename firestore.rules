@@ -1144,6 +1144,18 @@ service cloud.firestore {
 
     // Avisos de XP no celular: cada pessoa guarda só os tokens dos próprios aparelhos (até 5).
     // Quem lê é a Cloud Function (Admin SDK). O RH não lê nem escreve (fica fora do catch-all).
+    match /admin_push_tokens/{uid} {
+      allow get: if isAdmin() && request.auth.uid == uid;
+      allow list: if false;
+      allow create, update: if isAdmin() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid','tokens','updatedAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.tokens is list
+        && request.resource.data.tokens.size() <= 5
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin() && request.auth.uid == uid;
+    }
+
     match /push_tokens/{employeeId} {
       allow get: if isActiveEmployee() && employeeId == employeeIdForAuth();
       allow create, update: if isActiveEmployee() && employeeId == employeeIdForAuth()
