@@ -56,9 +56,9 @@ test("validateReservation: aceita e limpa os dados", () => {
   assert.equal(notNeeded.data.accessibilityNotes, "");
 });
 
-test("validateReservation: lotação e limites", () => {
-  assert.match(validateReservation(form(), cfg, TODAY, 18).errors[0], /mais 2 pessoas/);
-  assert.match(validateReservation(form(), cfg, TODAY, 20).errors[0], /lotada/);
+test("validateReservation: aceita pedido mesmo acima da capacidade, mas mantém limite por pedido", () => {
+  assert.equal(validateReservation(form(), cfg, TODAY, 18).ok, true);
+  assert.equal(validateReservation(form(), cfg, TODAY, 20).ok, true);
   assert.match(validateReservation(form({ people: 9 }), cfg, TODAY, 0).errors[0], /mais de 8/);
   assert.match(validateReservation(form({ phone: "1234" }), cfg, TODAY, 0).errors[0], /DDD/);
   assert.match(validateReservation(form({ time: "23:00" }), cfg, TODAY, 0).errors[0], /horário/);
