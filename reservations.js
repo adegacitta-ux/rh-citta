@@ -519,13 +519,13 @@ function suggestSiteTime(id) {
   }
   const alternative = prompt("Qual data e horário você quer sugerir? Ex.: sábado às 20h");
   if (!alternative || !alternative.trim()) return;
-  const first = String(item.name || "").trim().split(/\\s+/)[0] || "";
+  const first = String(item.name || "").trim().split(/\s+/)[0] || "";
   const message = [
     "Olá" + (first ? ", " + first : "") + "! Aqui é do Città Boteco de Vinhos 🍷",
     "Sobre seu pedido de reserva para " + formatDateBR(item.date) + " às " + item.time + ", infelizmente não conseguimos confirmar essa opção.",
     "Podemos oferecer: " + alternative.trim() + ".",
     "Essa alternativa também depende da sua confirmação. Pode nos responder por aqui?"
-  ].join("\\n");
+  ].join("\n");
   window.open(whatsappLink(item.phone) + "?text=" + encodeURIComponent(message), "_blank", "noopener");
 }
 function siteReservationRow(item, cancelled, badge, showDate, isToday, peopleControl = "", tableControl = "") {
