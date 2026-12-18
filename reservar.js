@@ -80,7 +80,7 @@ async function start() {
   today = saoPauloToday();
   renderFaq();
   $("loadingNote").hidden = true;
-  if (!config.open || config.maxPeoplePerNight < 1 || !config.times.length) { $("closedNote").hidden = false; return; }
+  if (!config.open || config.maxPeoplePerNight < 1) { $("closedNote").hidden = false; return; }
   form.hidden = false;
   const dateInput = $("rvDate");
   dateInput.min = today;
