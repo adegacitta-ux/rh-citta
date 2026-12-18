@@ -77,10 +77,8 @@
       <form id="reservationForm" hidden novalidate>
         <label>Seu nome<input id="rvName" maxlength="80" autocomplete="name" required></label>
         <label>WhatsApp com DDD<input id="rvPhone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="(19) 99999-9999" required></label>
-        <div class="rv-row">
-          <label>Data<input id="rvDate" type="date" required></label>
-          <label>Horário<select id="rvTime" required></select></label>
-        </div>
+        <label>Data<input id="rvDate" type="date" required></label>
+        <p class="rv-hint">Você pode chegar entre <b>17h e 20h</b>. Não trabalhamos com horário marcado.</p>
         <span class="rv-hint" id="dateHint" aria-live="polite"></span>
         <label>Quantas pessoas
           <span class="rv-people"><button type="button" id="peopleMinus" aria-label="Menos uma pessoa">−</button><input id="rvPeople" type="number" inputmode="numeric" min="1" value="2" required><button type="button" id="peoplePlus" aria-label="Mais uma pessoa">+</button></span>
