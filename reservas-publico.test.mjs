@@ -8,7 +8,7 @@ import {
 const cfg = normalizeConfig({ open: true, maxPeoplePerNight: 20, maxPeoplePerReservation: 8, times: ["20:00", "19:00", "xx"], closedWeekdays: [1], daysAhead: 30,
   faq: [{ q: "Horário?", a: "18h à 0h" }, { q: "Ganha algo?", a: "" }] });
 const TODAY = "2026-12-13"; // domingo
-const form = (extra = {}) => ({ name: " Maria  Silva ", phone: "(19) 98888-7777", date: "2026-12-19", time: "20:00", people: 4, note: "", privacy: true, ...extra });
+const form = (extra = {}) => ({ name: " Maria  Silva ", phone: "(19) 98888-7777", date: "2026-12-19", people: 4, note: "", privacy: true, ...extra });
 
 test("config: padrões começam fechados e com as 3 dúvidas do Ronan", () => {
   const c = normalizeConfig(null);
@@ -61,7 +61,6 @@ test("validateReservation: aceita pedido mesmo acima da capacidade, mas mantém 
   assert.equal(validateReservation(form(), cfg, TODAY, 20).ok, true);
   assert.match(validateReservation(form({ people: 9 }), cfg, TODAY, 0).errors[0], /mais de 8/);
   assert.match(validateReservation(form({ phone: "1234" }), cfg, TODAY, 0).errors[0], /DDD/);
-  assert.match(validateReservation(form({ time: "23:00" }), cfg, TODAY, 0).errors[0], /horário/);
   assert.match(validateReservation(form({ privacy: false }), cfg, TODAY, 0).errors[0], /Autorize/);
   assert.match(validateReservation(form(), { ...cfg, open: false }, TODAY, 0).errors[0], /fechadas/);
   assert.equal(remainingSeats(cfg, 25), 0);
@@ -88,11 +87,11 @@ test("texto da resposta automática traz reserva, delivery e endereço", () => {
 
 import { confirmationMessage, confirmationLink, holdAnswer } from "./reservas-publico.mjs";
 test("mensagem de confirmação pelo WhatsApp", () => {
-  const r = { name: "Maria Silva", phone: "19988887777", date: "2026-12-19", time: "20:00", people: 4 };
+  const r = { name: "Maria Silva", phone: "19988887777", date: "2026-12-19", people: 4 };
   const msg = confirmationMessage(r, "Seguramos a mesa até 20h.");
   assert.match(msg, /^Olá, Maria!/);
-  assert.match(msg, /confirmada\*: Sáb, 19\/12\/2026 às 20:00, 4 pessoas\./);
-  assert.match(msg, /Seguramos a mesa até 20h\./);
+  assert.match(msg, /confirmada\* para Sáb, 19\/12\/2026, com chegada entre \*17h e 20h\*, para 4 pessoas\./);
+  
   assert.ok(confirmationLink(r).startsWith("https://wa.me/5519988887777?text=Ol%C3%A1"));
   assert.equal(holdAnswer({ faq: [{ q: "Até que horas a mesa fica reservada?", a: "Até 20h" }] }), "Até 20h");
   assert.equal(holdAnswer({ faq: [{ q: "Até que horas a mesa fica reservada?", a: "" }] }), "");
@@ -100,18 +99,18 @@ test("mensagem de confirmação pelo WhatsApp", () => {
 
 import { reminderMessage, reminderLink, phoneInText } from "./reservas-publico.mjs";
 test("lembrete do dia: texto com hoje, horário e pessoas", () => {
-  const msg = reminderMessage({ name: "Ana Souza", time: "20:00", people: 4 }, "Seguramos a mesa até 20h.");
+  const msg = reminderMessage({ name: "Ana Souza", people: 4 }, "Seguramos a mesa até 20h.");
   assert.match(msg, /Olá, Ana!/);
-  assert.match(msg, /te esperamos \*hoje às 20:00\* \(4 pessoas\)\./);
-  assert.match(msg, /Seguramos a mesa até 20h\./);
+  assert.match(msg, /te esperamos \*hoje, entre 17h e 20h\*\. \(4 pessoas\)\./);
+  
   assert.match(reminderMessage({ name: "CAROL - 16" }), /Olá, Carol!/);
   assert.match(reminderMessage({ name: "Bia", people: 1 }), /\*hoje à noite\* \(1 pessoa\)\./);
   assert.match(reminderMessage({ name: "" }), /^Olá! .*\n.*\*hoje à noite\*\.$/m);
 });
 test("lembrete do dia: link com e sem telefone", () => {
-  const withPhone = reminderLink({ name: "Ana", phone: "(19) 99847-9340", time: "19:00", people: 2 });
+  const withPhone = reminderLink({ name: "Ana", phone: "(19) 99847-9340", people: 2 });
   assert.ok(withPhone.startsWith("https://wa.me/5519998479340?text="));
-  assert.match(decodeURIComponent(withPhone), /hoje às 19:00/);
+  assert.match(decodeURIComponent(withPhone), /entre 17h e 20h/);
   assert.ok(reminderLink({ name: "Carol", people: 16 }).startsWith("https://wa.me/?text="));
 });
 test("telefone escrito na agenda", () => {
