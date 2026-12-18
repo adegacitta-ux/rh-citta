@@ -2681,7 +2681,7 @@ function renderShiftMonthNotify(people,{start,end,role,confirmed=false}){
 async function submitUnavailable(event,user,employeeId=user.uid){
  event.preventDefault();const form=event.currentTarget,err=document.getElementById("unavailableError"),date=form.unavailableDate.value,reason=form.unavailableReason.value.trim();
  if(!date){err.textContent="Informe a data.";return;}
- try{const id=employeeId+"_"+date;await setDoc(doc(db,"availability",id),{uid:employeeId,date,reason,status:"reported",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});sendAbsenceNotice(employeeId,"off_added",date,id,reason);form.reset();err.textContent="Folga avisada ao RH.";await loadEmployeeAgenda(user,employeeId);}
+ try{const id=employeeId+"_"+date;await setDoc(doc(db,"availability",id),{uid:employeeId,date,reason,status:"reported",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});sendAbsenceNotice(employeeId,"off_added",date,id,reason);form.reset();availabilitySelectedDate="";err.textContent="Folga avisada ao RH.";await loadEmployeeAgenda(user,employeeId);}
  catch(error){console.error(error);err.textContent="Não foi possível registrar. Tente novamente.";}
 }
 async function removeAvailability(id,user=null){
