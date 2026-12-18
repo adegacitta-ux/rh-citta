@@ -609,7 +609,7 @@ function suggestSiteAlternative(id) {
 }
 async function updateSiteReservationStatus(id, status, label) {
   const item = findSiteReservation(id);
-  if (!item || !confirm(label + " de " + (item.name || "cliente") + "? Os lugares serão liberados na previsão do site.")) return;
+  if (!item || !confirm(label + " de " + (item.name || "cliente") + "? Os lugares serão liberados na previsão do site.")) return false;
   await runTransaction(db, async tx => {
     const ref = doc(db, "reservations", id), countRef = doc(db, "reservation_counts", item.date);
     const [snap, countSnap] = await Promise.all([tx.get(ref), tx.get(countRef)]);
@@ -620,12 +620,13 @@ async function updateSiteReservationStatus(id, status, label) {
   });
   await Promise.all([loadSavedData(), loadPendingSite()]);
   setStatus(status === "rejected" ? "Pedido recusado. Os lugares foram liberados." : "Reserva cancelada. Os lugares foram liberados.", false);
+  return true;
 }
 async function rejectSiteReservation(id) {
   const item = findSiteReservation(id);
   if (!item) return;
-  openSiteWhatsApp(item, rejectionMessage(item));
-  await updateSiteReservationStatus(id, "rejected", "Recusar pedido");
+  const updated = await updateSiteReservationStatus(id, "rejected", "Recusar pedido");
+  if (updated) openSiteWhatsApp(item, rejectionMessage(item));
 }
 async function cancelConfirmedSiteReservation(id) { await updateSiteReservationStatus(id, "cancelled", "Cancelar reserva confirmada"); }
 
