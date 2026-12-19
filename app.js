@@ -423,7 +423,6 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
 
       <section class="emp-view" data-emp-view="agenda" id="employeeAgendaPanel" hidden>
         <h2 class="emp-title">Agenda</h2>
-        <div class="shift-prompt-slot" data-shift-prompt="agenda" hidden></div>
         <div class="emp-card employee-agenda-unified">
           <h3>Calendário da equipe</h3>
           <div id="myCalendar"></div>
@@ -431,7 +430,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
           <div class="employee-agenda-section">
             <h3>Não posso trabalhar</h3>
             <p class="muted">Toque em uma data futura no calendário acima para avisar o RH.</p>
-            <form id="unavailableForm" class="emp-form">
+            <form id="unavailableForm" class="emp-form" hidden>
               <input id="unavailableDate" type="hidden" required>
               <input id="unavailableReason" maxlength="120" placeholder="Motivo (opcional)" aria-label="Motivo (opcional)">
               <button class="btn btn-dark emp-btn" id="unavailableSubmit" type="submit" disabled>Selecione uma data</button>
@@ -2785,7 +2784,2928 @@ async function confirmAllShifts(user,employeeId){
 }
 // Calendário do mês em "Minhas escalas": dias escalados coloridos pela resposta; tocar no dia leva à escala na lista.
 const shiftCalendarState={shifts:[],today:"",month:""};
+function buildShiftCalendar(shifts,month,today){
+ const todayMonth=(today||todayKey()).slice(0,7);
+ const requested=/^\\d{4}-\\d{2}$/.test(month||"")?month:todayMonth;
+ const min=todayMonth,max=addMonths(todayMonth,5);
+ const monthKey=requested<min?min:requested>max?max:requested;
+ return {monthKey};
+}
 function availabilityDateKey(year,month,day){
+ return String(year).padStart(4,"0")+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+}
+function renderShiftCalendar(){
+ const target=document.getElementById("myCalendar");if(!target)return;
+ const {shifts,today}=shiftCalendarState,todayMonth=today.slice(0,7);
+ const cal=buildShiftCalendar(shifts,shiftCalendarState.month,today);
+ const labels={pending:"aguardando resposta",confirmed:"confirmado",declined:"não vai",past:"já passou"};
+ const first=cal.monthKey+"-01",parts=cal.monthKey.split("-").map(Number),offset=new Date(parts[0],parts[1]-1,1,12).getDay(),days=new Date(parts[0],parts[1],0,12).getDate();
+ const shiftByDate=new Map(shifts.filter(s=>s.status!=="cancelled").map(s=>[s.date,s]));
+ const cells=[];
+ for(let n=0;n<offset;n++)cells.push('<span class="cal-day is-empty"></span>');
+ for(let day=1;day<=days;day++){
+  const date=availabilityDateKey(parts[0],parts[1],day),shift=shiftByDate.get(date),status=shift?shiftResponseView(shift.responseStatus,shift.autoConfirmed===true):null;
+  const off=availabilityCalendarDates.has(date),selected=date===availabilitySelectedDate,past=date<today;
+  const classes='cal-day'+(status?' has-shift is-'+(shift.responseStatus==="declined"?"declined":shift.responseStatus==="confirmed"||shift.autoConfirmed?"confirmed":"pending"):'')+(off?' is-unavailable':'')+(selected?' is-selected':'')+(date===today?' is-today':'')+(past?' is-past':'');
+  cells.push('<button type="button" class="'+classes+'" data-cal-date="'+date+'" aria-pressed="'+(selected?'true':'false')+'" aria-label="'+day+(status?', escala '+(labels[shift.responseStatus]||'confirmada'):'')+(off?', indisponibilidade avisada':'')+'">'+day+(off?'<i class="cal-off-dot" aria-hidden="true"></i>':'')+'</button>');
+ }
+ const monthLabel=new Date(parts[0],parts[1]-1,1,12).toLocaleDateString("pt-BR",{month:"long",year:"numeric"});
+ const pending=shifts.filter(s=>s.date>=today&&s.date.startsWith(cal.monthKey)&&s.status!=="cancelled"&&(!s.responseStatus||s.responseStatus==="pending")).length;
+ target.innerHTML='<div class="emp-cal"><div class="emp-cal-head"><button type="button" class="cal-nav" data-cal-move="-1" '+(cal.monthKey<=todayMonth?'disabled':'')+' aria-label="Mês anterior">‹</button><b>'+monthLabel+'</b><button type="button" class="cal-nav" data-cal-move="1" '+(cal.monthKey>=addMonths(todayMonth,5)?'disabled':'')+' aria-label="Próximo mês">›</button></div><div class="emp-cal-grid">'+WEEKDAY_SHORT.map(w=>'<span class="cal-wd">'+w.slice(0,1)+'</span>').join("")+cells.join("")+'</div><div class="emp-cal-legend"><span class="is-confirmed">Escala confirmada</span><span class="is-pending">Aguardando resposta</span><span class="is-declined">Não vou</span><span class="is-unavailable">Não posso trabalhar</span></div><p class="emp-cal-count">Toque em qualquer dia futuro para avisar indisponibilidade.'+(pending?' '+pending+' convocação(ões) aguardando resposta.':'')+'</p></div>';
+ const dateInput=document.getElementById("unavailableDate"),submit=document.getElementById("unavailableSubmit"),form=document.getElementById("unavailableForm");
+ if(dateInput)dateInput.value=availabilitySelectedDate;
+ if(form)form.hidden=!availabilitySelectedDate;
+ if(submit){submit.disabled=!availabilitySelectedDate;submit.textContent="Avisar RH";}
+}
+function bindShiftCalendar(){
+ const target=document.getElementById("myCalendar");if(!target||target.dataset.bound)return;target.dataset.bound="1";
+ target.addEventListener("click",event=>{
+  const move=event.target.closest("[data-cal-move]");
+  if(move){shiftCalendarState.month=addMonths(shiftCalendarState.month,Number(move.dataset.calMove));renderShiftCalendar();return;}
+  const day=event.target.closest("[data-cal-date]");
+  if(day){
+   const date=day.dataset.calDate;
+   if(date>=todayKey()){availabilitySelectedDate=date;renderShiftCalendar();const error=document.getElementById("unavailableError");if(error)error.textContent="";}
+   const row=document.querySelector('#myShifts [data-shift-date="'+CSS.escape(date)+'"]');
+   if(row){row.scrollIntoView({behavior:"smooth",block:"center"});row.classList.add("is-flash");setTimeout(()=>row.classList.remove("is-flash"),1200);}
+  }
+ });
+}
+let availabilitySelectedDate="";
+let availabilityCalendarDates=new Set();
+async function loadEmployeeAgenda(user,employeeId=user.uid){
+ const shiftsTarget=document.getElementById("myShifts"),unavailableTarget=document.getElementById("myUnavailable");if(!shiftsTarget||!unavailableTarget)return;
+ const today=todayKey();
+ let allShifts=[],requests=[];
+ let shiftsError=null,availabilityError=null;
+ try{
+  const shifts=await getDocs(query(collection(db,"shifts"),where("uid","==",employeeId)));
+  allShifts=shifts.docs.map(d=>({id:d.id,...d.data()}));
+ }catch(error){shiftsError=error;console.error("RH Città - falha ao carregar escalas:",error);}
+ try{
+  const unavailable=await getDocs(query(collection(db,"availability"),where("uid","==",employeeId)));
+  requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
+ }catch(error){availabilityError=error;console.error("RH Città - falha ao carregar indisponibilidades:",error);}
+ employeeShiftStatus.clear();allShifts.forEach(s=>employeeShiftStatus.set(s.id,{date:s.date,responseStatus:s.responseStatus}));
+ const future=allShifts.filter(s=>(s.date||"")>=today&&s.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
+ shiftCalendarState.shifts=allShifts;shiftCalendarState.today=today;
+ if(!shiftCalendarState.month)shiftCalendarState.month=today.slice(0,7);
+ shiftsTarget.innerHTML=shiftsError?'<p class="form-error">Não foi possível carregar as escalas. Tente atualizar a Agenda.</p>':future.length?future.map(s=>{
+  const view=shiftResponseView(s.responseStatus,s.autoConfirmed===true);
+  const buttons=`<div class="shift-response-actions">${view.actions.map(a=>`<button type="button" class="btn ${a.primary?"btn-dark":"btn-outline"}" data-respond-shift="${escapeHtml(s.id)}" data-response="${a.response}">${a.label}</button>`).join("")}</div>`;
+  return `<article class="agenda-row employee-shift-row${view.answered?" is-answered":""}" data-shift-date="${escapeHtml(s.date)}"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${view.cls}">${view.label}</span></div>${view.answered?`<details class="shift-change"><summary>${view.changeLabel}</summary>${buttons}</details>`:buttons}</article>`;
+ }).join(""):'<p class="muted">Nenhuma escala marcada.</p>';
+ const badge=document.getElementById("employeeAgendaBadge");
+ if(badge){const pending=future.filter(s=>!s.responseStatus||s.responseStatus==="pending").length;badge.hidden=!!shiftsError||!pending;badge.textContent=pending?String(pending):"";}
+ renderShiftPrompt(shiftsError?[]:pendingShiftPrompt(future,today));
+ availabilityCalendarDates=new Set(requests.map(u=>u.date));
+ renderShiftCalendar();
+ unavailableTarget.innerHTML=availabilityError?'<p class="form-error">Não foi possível carregar suas indisponibilidades. As escalas continuam disponíveis.</p>':requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${clockShortDateLabel(new Date(u.date+"T12:00:00"))}</b><small>${escapeHtml(u.reason||"Folga avisada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted emp-list-empty">Nenhuma folga avisada.</p>';
+}
+
+
+const recruitmentStages=[
+ {id:"new",label:"Novo contato",color:"blue"},
+ {id:"review",label:"Em avaliação",color:"amber"},
+ {id:"interview",label:"Entrevista agendada",color:"purple"},
+ {id:"approved",label:"Aprovado",color:"green"},
+ {id:"rejected",label:"Não selecionado",color:"gray"},
+ {id:"hired",label:"Contratado",color:"green"}
+];
+let recruitmentCache=[];
+function recruitmentTemplate(){
+ return `<div class="welcome-row"><div><div class="eyebrow">BANCO DE TALENTOS</div><h1>Banco de talentos</h1><p class="muted">Organize contatos, avaliações e oportunidades para futuras contratações.</p></div><span class="demo-tag">CAPTAÇÃO</span></div>
+ <div class="recruitment-toolbar"><input id="candidateSearch" type="search" placeholder="Pesquisar por nome, telefone ou função..." aria-label="Pesquisar candidatos"><select id="candidateStageFilter" aria-label="Filtrar por etapa"><option value="">Todas as etapas</option>${recruitmentStages.map(s=>`<option value="${s.id}">${s.label}</option>`).join("")}</select><button class="btn btn-outline" id="copyCandidateLinkBtn" type="button">Copiar link</button><button class="btn btn-outline" id="shareCandidateLinkBtn" type="button">Enviar pelo WhatsApp</button><button class="btn btn-dark" id="newCandidateBtn" type="button">+ Novo candidato</button></div>
+ <div class="recruitment-summary" id="recruitmentSummary"></div>
+ <div class="panel candidate-form-panel" id="candidateFormPanel" hidden><div class="panel-heading"><div><div class="eyebrow">NOVO REGISTRO</div><h2>Cadastrar candidato</h2></div><button class="text-button" id="closeCandidateForm" type="button">Fechar</button></div>
+ <form id="candidateForm" class="goal-form"><div class="goal-fields"><label>Nome completo<input id="candidateName" maxlength="100" required></label><label>Celular / WhatsApp<input id="candidatePhone" type="tel" maxlength="25" required></label><label>Função pretendida<input id="candidateRole" maxlength="80" placeholder="Ex.: salão, cozinha, bar" required></label><label>E-mail Google (para acesso futuro)<input id="candidateEmail" type="email" maxlength="120"></label><label>Experiência profissional<input id="candidateExperience" maxlength="300" placeholder="Resumo da experiência"></label><label>Data do primeiro contato<input id="candidateContactDate" type="date" required></label><label>Etapa inicial<select id="candidateStage"><option value="new">Novo contato</option><option value="review">Em avaliação</option><option value="interview">Entrevista agendada</option></select></label></div><label class="candidate-notes-label">Observações<textarea id="candidateNotes" rows="3" maxlength="1000" placeholder="Anotações e histórico do contato"></textarea></label><p class="form-error" id="candidateError" role="alert"></p><button class="btn btn-dark" id="saveCandidateBtn" type="submit">Salvar candidato</button></form></div>
+ <div class="candidate-grid" id="candidateGrid"><div class="panel"><p class="muted">Carregando banco de talentos...</p></div></div>`;
+}
+function renderRecruitmentCards(){
+ const term=(document.getElementById("candidateSearch")?.value||"").trim().toLocaleLowerCase("pt-BR");
+ const stage=document.getElementById("candidateStageFilter")?.value||"";
+ const filtered=recruitmentCache.filter(c=>(!stage||c.stage===stage)&&[c.name,c.phone,...(Array.isArray(c.roles)?c.roles:[c.role||""])].some(v=>(v||"").toLocaleLowerCase("pt-BR").includes(term)));
+ const summary=document.getElementById("recruitmentSummary");
+ if(summary)summary.innerHTML=recruitmentStages.map(s=>`<div class="recruitment-count"><strong>${recruitmentCache.filter(c=>c.stage===s.id).length}</strong><span>${s.label}</span></div>`).join("");
+ const grid=document.getElementById("candidateGrid");if(!grid)return;
+ grid.innerHTML=filtered.length?filtered.map(c=>{
+  const s=recruitmentStages.find(x=>x.id===c.stage)||recruitmentStages[0];
+  return `<article class="candidate-card"><div class="candidate-card-top"><span class="candidate-stage stage-${s.color}">${s.label}</span><small>${dateLabel(c.contactDate)}</small></div><div class="candidate-source">${c.source==="public_link"?"Cadastro pelo link público":"Cadastro interno"}</div><h2>${escapeHtml(c.name)}</h2><p class="candidate-role">${escapeHtml(Array.isArray(c.roles)&&c.roles.length?c.roles.join(" • "):c.role||"")}</p><div class="candidate-meta"><span>☎ ${escapeHtml(c.phone)}</span>${c.hasExperience?`<span>Já trabalhou em bar/restaurante: ${c.hasExperience==="sim"?"Sim":"Não"}</span>`:""}${c.ownTransport?`<span>Transporte próprio: ${c.ownTransport==="sim"?"Sim":"Não"}</span>`:""}${c.experience?`<span>Experiência: ${escapeHtml(c.experience)}</span>`:""}${c.availability?`<span>Disponibilidade: ${escapeHtml(c.availability)}</span>`:""}${c.referralName?`<span>Indicado por: ${escapeHtml(c.referralName)}</span>`:""}</div>${c.notes?`<p class="candidate-notes">${escapeHtml(c.notes)}</p>`:""}<div class="candidate-card-bottom"><label>Atualizar etapa<select class="candidate-stage-select" data-candidate-id="${escapeHtml(c.id)}">${recruitmentStages.map(x=>`<option value="${x.id}" ${x.id===c.stage?"selected":""}>${x.label}</option>`).join("")}</select></label>${c.email?`<small>${escapeHtml(c.email)}</small>`:""}${c.stage==="approved"?`<button class="btn btn-dark candidate-promote" data-candidate-id="${escapeHtml(c.id)}" type="button">Promover para equipe</button>`:""}<button class="text-button candidate-delete" data-candidate-id="${escapeHtml(c.id)}" type="button">Excluir</button></div></article>`;
+ }).join(""):'<div class="panel candidate-empty"><b>Nenhum candidato encontrado</b><p class="muted">Ajuste os filtros ou cadastre um novo contato.</p></div>';
+}
+async function loadRecruitment(){
+ const grid=document.getElementById("candidateGrid");if(!grid)return;
+ grid.innerHTML='<div class="panel"><p class="muted">Carregando banco de talentos...</p></div>';
+ try{
+  const snap=await getDocs(collection(db,"recruitment_candidates"));
+  recruitmentCache=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.contactDate||"").localeCompare(a.contactDate||""));
+  renderRecruitmentCards();
+ }catch(error){console.error("Erro ao carregar candidatos:",error);grid.innerHTML='<div class="panel"><p class="form-error">Não foi possível carregar os candidatos. Confira as regras do Firestore.</p></div>';}
+}
+async function saveCandidate(event){
+ event.preventDefault();const form=event.currentTarget,button=document.getElementById("saveCandidateBtn"),error=document.getElementById("candidateError");
+ const candidate={name:document.getElementById("candidateName").value.trim(),phone:document.getElementById("candidatePhone").value.trim(),email:document.getElementById("candidateEmail").value.trim().toLowerCase(),role:document.getElementById("candidateRole").value.trim(),experience:document.getElementById("candidateExperience").value.trim(),contactDate:document.getElementById("candidateContactDate").value,stage:document.getElementById("candidateStage").value,notes:document.getElementById("candidateNotes").value.trim(),source:"internal"};
+ if(!candidate.name||!candidate.phone||!candidate.role||!candidate.contactDate){error.textContent="Preencha nome, telefone, função e data do contato.";return;}
+ button.disabled=true;button.textContent="Salvando...";
+ try{const ref=doc(collection(db,"recruitment_candidates"));await setDoc(ref,{...candidate,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();document.getElementById("candidateFormPanel").hidden=true;await loadRecruitment();}
+ catch(err){console.error(err);error.textContent="Não foi possível salvar. Confira as regras do Firestore e tente novamente.";}
+ finally{button.disabled=false;button.textContent="Salvar candidato";}
+}
+async function promoteCandidate(id,button){const candidate=recruitmentCache.find(c=>c.id===id);if(!candidate||candidate.stage!=="approved")return;let email=String(candidate.email||"").trim().toLowerCase();if(!email)email=String(prompt("Informe o e-mail Google verificado que será usado pelo freelancer para acessar o RH:")||"").trim().toLowerCase();if(!email.includes("@")||email.includes(" ")||email.lastIndexOf(".")<=email.indexOf("@")+1){alert("Informe um e-mail válido antes de promover.");return;}if(!confirm(`Criar cadastro ativo para ${candidate.name}? O candidato será mantido no histórico como contratado.`))return;button.disabled=true;try{const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(!matches.empty)throw new Error("Já existe um cadastro com este e-mail. Confira a equipe antes de continuar.");const ref=doc(collection(db,"employees"));const today=todayKey();await setDoc(ref,{uid:ref.id,fullName:candidate.name,phone:candidate.phone||"",email,status:"active",birthDate:"",birthday:"",admissionDate:today,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(today)),goalsManualOverride:false,pixKey:"",roles:rolesFromCandidate(Array.isArray(candidate.roles)&&candidate.roles.length?candidate.roles:candidate.role),source:"recruitment",recruitmentCandidateId:id,linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});await updateDoc(doc(db,"recruitment_candidates",id),{stage:"hired",hiredEmployeeId:ref.id,hiredAt:serverTimestamp(),updatedAt:serverTimestamp()});await Promise.all([loadRecruitment()]);alert("Cadastro criado. O freelancer poderá entrar com a conta Google verificada correspondente ao e-mail informado.");}catch(error){console.error(error);alert(error.message||"Não foi possível promover o candidato.");}finally{button.disabled=false;}}
+async function updateCandidateStage(id,stage){
+ if(!recruitmentStages.some(s=>s.id===stage))return;
+ try{await updateDoc(doc(db,"recruitment_candidates",id),{stage,updatedAt:serverTimestamp()});const item=recruitmentCache.find(c=>c.id===id);if(item)item.stage=stage;renderRecruitmentCards();}
+ catch(error){console.error(error);alert("Não foi possível atualizar a etapa do candidato.");await loadRecruitment();}
+}
+async function deleteCandidate(id){
+ const item=recruitmentCache.find(c=>c.id===id);if(!item||!confirm(`Excluir o cadastro de ${item.name}?`))return;
+ try{await deleteDoc(doc(db,"recruitment_candidates",id));await loadRecruitment();}
+ catch(error){console.error(error);alert("Não foi possível excluir o candidato.");}
+}
+function bindRecruitment(){
+ document.getElementById("copyCandidateLinkBtn").addEventListener("click",async()=>{const url=new URL("cadastro/",window.location.href).href;try{await navigator.clipboard.writeText(url);const button=document.getElementById("copyCandidateLinkBtn");button.textContent="Link copiado!";setTimeout(()=>button.textContent="Copiar link público",2200);}catch(error){prompt("Copie o link de cadastro:",url);}});
+ document.getElementById("shareCandidateLinkBtn").addEventListener("click",()=>{const url=new URL("cadastro/",window.location.href).href;const message=`Olá! O Città Boteco de Vinhos está recebendo cadastros para o nosso Banco de Talentos. Se tiver interesse em fazer parte da equipe, preencha seus dados neste link: ${url}`;window.open(`https://wa.me/?text=${encodeURIComponent(message)}`,"_blank","noopener");});
+ document.getElementById("newCandidateBtn").addEventListener("click",()=>{document.getElementById("candidateFormPanel").hidden=false;document.getElementById("candidateName").focus();});
+ document.getElementById("closeCandidateForm").addEventListener("click",()=>document.getElementById("candidateFormPanel").hidden=true);
+ document.getElementById("candidateForm").addEventListener("submit",saveCandidate);
+ document.getElementById("candidateSearch").addEventListener("input",renderRecruitmentCards);
+ document.getElementById("candidateStageFilter").addEventListener("change",renderRecruitmentCards);
+ document.getElementById("candidateGrid").addEventListener("change",event=>{if(event.target.matches(".candidate-stage-select"))updateCandidateStage(event.target.dataset.candidateId,event.target.value);});
+ document.getElementById("candidateGrid").addEventListener("click",event=>{const promote=event.target.closest(".candidate-promote");if(promote)promoteCandidate(promote.dataset.candidateId,promote);const btn=event.target.closest(".candidate-delete");if(btn)deleteCandidate(btn.dataset.candidateId);});
+ loadRecruitment();
+}
+
+
+let serviceTeam=[];
+function timeClockAdminTemplate(){
+ return '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO DO DIA</div><h2>Ponto do dia</h2></div><button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button></div><label class="clock-day-filter">Dia<input id="clockDayFilter" type="date"></label><p class="muted" id="clockDayStats">Carregando marcações...</p><div id="clockAdminNotice" class="clock-admin-notice" role="status" aria-live="assertive" hidden></div><div id="timeClockAdminList"><p class="muted">Carregando marcações...</p></div></div>';
+}
+function clockEntryDayKey(value){
+ const date=value&&typeof value.toDate==="function"?value.toDate():value instanceof Date?value:null;
+ if(!date)return "";
+ const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
+ const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+ return values.year+"-"+values.month+"-"+values.day;
+}
+function clockDayPaymentId(day,employeeId){return day+"_"+employeeId;}
+function renderTimeClockAdmin(){
+ const target=document.getElementById("timeClockAdminList"),dateInput=document.getElementById("clockDayFilter");
+ if(!target)return;
+ const day=dateInput?.value||workDayKeyAt(),byEmployee=new Map();
+ timeClockAdminRows.filter(entry=>clockEntryDayKey(entry.entryAt)===day).forEach(entry=>{
+  const employeeId=entry.employeeId||entry.uid||entry.id;
+  if(!byEmployee.has(employeeId))byEmployee.set(employeeId,{employeeId,name:entry.employeeName||"Freelancer",entries:[]});
+  byEmployee.get(employeeId).entries.push(entry);
+ });
+ const groups=[...byEmployee.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
+ const entryCount=groups.reduce((sum,group)=>sum+group.entries.length,0),openCount=groups.reduce((sum,group)=>sum+group.entries.filter(entry=>!entry.exitAt).length,0);
+ const stats=document.getElementById("clockDayStats");
+ if(stats)stats.textContent=groups.length+" colaborador(es) no dia • "+entryCount+" marcação(ões) • "+openCount+" em andamento";
+ target.innerHTML=groups.length?groups.map(group=>{
+  group.entries.sort((a,b)=>(a.entryAt?.toMillis?.()||0)-(b.entryAt?.toMillis?.()||0));
+  const completedMinutes=group.entries.reduce((sum,entry)=>sum+(entry.exitAt?clockDurationMinutes(entry.entryAt,entry.exitAt)||0:0),0),openEntries=group.entries.filter(entry=>!entry.exitAt).length;
+  const totalHours='<small class="clock-day-total">Horas encerradas: '+clockFormatMinutes(completedMinutes)+(openEntries?' • '+openEntries+' registro(s) em andamento, ainda não somado(s)':'')+'</small>';
+  const entryDetails=group.entries.map(entry=>{
+   const note=entry.entryAdjustmentReason||entry.adjustmentReason||"";
+   const label=entry.entryAdjusted?"Entrada ajustada pelo RH":entry.manuallyAdded?(entry.exitManuallyAdded?"Turno registrado pelo RH":"Entrada registrada pelo RH"):"";
+   const adjust='<button class="btn btn-outline" type="button" data-adjust-clock="'+escapeHtml(entry.id)+'">Ajustar entrada</button>';
+   const exitLabel=entry.exitAdjusted?"Saída ajustada pelo RH":"";
+   const exitNote=entry.exitAdjustmentReason||"";
+   const adjustExit='<button class="btn btn-outline" type="button" data-adjust-exit="'+escapeHtml(entry.id)+'">'+(entry.exitAt?"Corrigir saída":"Registrar saída esquecida")+'</button>';
+   const removeEntry='<button class="btn btn-outline btn-danger-outline" type="button" data-delete-clock="'+escapeHtml(entry.id)+'">Excluir marcação</button>';
+   const exitDisplay=entry.exitAt?(clockEntryDayKey(entry.exitAt)!==clockEntryDayKey(entry.entryAt)?clockDateLabel(entry.exitAt)+' '+clockTimeLabel(entry.exitAt):clockTimeLabel(entry.exitAt)):"em aberto";
+   return '<div class="clock-entry-detail"><small>Entrada '+clockTimeLabel(entry.entryAt)+' • Saída '+exitDisplay+(label?' • '+label:'')+(exitLabel?' • '+exitLabel:'')+(note?' • Motivo: '+escapeHtml(note):'')+(exitNote?' • Motivo da saída: '+escapeHtml(exitNote):'')+'</small>'+adjust+adjustExit+removeEntry+'</div>';
+  }).join("");
+  return '<article class="clock-day-row"><div class="clock-day-person"><b>'+escapeHtml(group.name)+'</b>'+totalHours+entryDetails+'</div></article>';
+ }).join(""):'<p class="muted">Nenhuma marcação neste dia.</p>';
+ const showForgottenForm=(formId,focusId)=>{showClockForm(formId);const form=document.getElementById(formId);requestAnimationFrame(()=>{form.scrollIntoView({behavior:"smooth",block:"center"});document.getElementById(focusId).focus();});};
+ target.querySelectorAll("[data-adjust-clock]").forEach(button=>button.addEventListener("click",()=>{
+  const entry=timeClockAdminRows.find(item=>item.id===button.dataset.adjustClock);if(!entry)return;
+  document.getElementById("adjustClockEntryId").value=entry.id;
+  document.getElementById("adjustClockDate").value=clockEntryDayKey(entry.entryAt);
+  document.getElementById("adjustClockTime").value=clockTimeLabel(entry.entryAt);
+  document.getElementById("adjustClockReason").value="";
+  showForgottenForm("adjustClockEntryForm","adjustClockTime");
+ }));
+ target.querySelectorAll("[data-delete-clock]").forEach(button=>button.addEventListener("click",()=>deleteClockEntry(button.dataset.deleteClock,button)));
+ target.querySelectorAll("[data-adjust-exit]").forEach(button=>button.addEventListener("click",()=>{
+  const entry=timeClockAdminRows.find(item=>item.id===button.dataset.adjustExit);if(!entry)return;
+  document.getElementById("adjustClockExitId").value=entry.id;
+  document.getElementById("adjustClockExitDate").value=entry.exitAt?clockEntryDayKey(entry.exitAt):clockEntryDayKey(entry.entryAt);
+  document.getElementById("adjustClockExitTime").value=entry.exitAt?clockTimeLabel(entry.exitAt):"";
+  document.getElementById("adjustClockExitReason").value=entry.exitAt?"":"Esqueceu de marcar a saída";
+  document.getElementById("adjustClockExitHeading").textContent=entry.exitAt?"Corrigir saída":"Registrar saída esquecida";
+  showForgottenForm("adjustClockExitForm","adjustClockExitTime");
+ }));
+ if(pendingExitFixId){const btn=target.querySelector('[data-adjust-exit="'+CSS.escape(pendingExitFixId)+'"]');if(btn){pendingExitFixId=null;btn.click();}}
+}
+// Mostra um formulário de correção por vez, logo acima da lista do dia.
+function showClockForm(formId){
+ ["manualClockEntryForm","adjustClockEntryForm","adjustClockExitForm"].forEach(id=>{const form=document.getElementById(id);if(form)form.hidden=id!==formId;});
+}
+function showForgottenShiftForm(){
+ const employee=document.getElementById("forgotEntryEmployee"),date=document.getElementById("clockDayFilter")?.value||workDayKeyAt();
+ document.getElementById("forgotEntryDate").value=date;syncForgotExitDate(true);
+ document.getElementById("manualClockEntryError").textContent="";
+ showClockForm("manualClockEntryForm");
+ const form=document.getElementById("manualClockEntryForm");
+ requestAnimationFrame(()=>{form.scrollIntoView({behavior:"smooth",block:"center"});employee?.focus();});
+}
+// Data da saída acompanha a data do turno: mesmo dia ou dia seguinte.
+let forgotShiftDateSeen="";
+function syncForgotExitDate(reset=false){
+ const date=document.getElementById("forgotEntryDate")?.value||"",exitInput=document.getElementById("forgotExitDate");if(!exitInput)return;
+ const wasNextDay=!reset&&forgotShiftDateSeen&&exitInput.value===addDaysToDateKey(forgotShiftDateSeen,1);
+ exitInput.min=date;exitInput.max=date?addDaysToDateKey(date,1):"";
+ exitInput.value=date?(wasNextDay?addDaysToDateKey(date,1):date):"";
+ forgotShiftDateSeen=date;updateForgotExitShortcuts();
+}
+function setForgotExitDay(nextDay){
+ const date=document.getElementById("forgotEntryDate")?.value,error=document.getElementById("manualClockEntryError");
+ if(!date){error.textContent="Informe primeiro a data do turno.";return;}
+ document.getElementById("forgotExitDate").value=nextDay?addDaysToDateKey(date,1):date;
+ error.textContent="";updateForgotExitShortcuts();
+}
+function updateForgotExitShortcuts(){
+ const date=document.getElementById("forgotEntryDate")?.value,end=document.getElementById("forgotExitDate")?.value;
+ const same=document.getElementById("forgotExitSameDay"),next=document.getElementById("forgotExitNextDay");if(!same||!next)return;
+ const isSame=!!date&&end===date,isNext=!!date&&end===addDaysToDateKey(date,1);
+ same.setAttribute("aria-pressed",String(isSame));same.classList.toggle("btn-dark",isSame);same.classList.toggle("btn-outline",!isSame);
+ next.setAttribute("aria-pressed",String(isNext));next.classList.toggle("btn-dark",isNext);next.classList.toggle("btn-outline",!isNext);
+}
+// Saída antes da entrada no mesmo dia normalmente é turno que passou da meia-noite.
+function suggestForgotNextDay(){
+ const date=document.getElementById("forgotEntryDate")?.value,exitDate=document.getElementById("forgotExitDate"),start=document.getElementById("forgotEntryTime")?.value,end=document.getElementById("forgotExitTime")?.value;
+ if(date&&exitDate&&start&&end&&exitDate.value===date&&end<=start){exitDate.value=addDaysToDateKey(date,1);updateForgotExitShortcuts();}
+}
+function showNewClockEntryNotice(entry){
+ if(entry.source!=="employee")return;
+ const notice=document.getElementById("clockAdminNotice");if(!notice)return;
+ const name=entry.employeeName||"Colaborador",time=clockTimeLabel(entry.entryAt);
+ notice.innerHTML='<div><b>Nova entrada registrada</b><span>'+escapeHtml(name)+' • '+escapeHtml(time)+'</span></div><button class="text-button" type="button" data-dismiss-clock-notice>Dispensar</button>';
+ notice.hidden=false;
+ if(typeof Notification!=="undefined"&&Notification.permission==="granted"){
+  try{const browserNotice=new Notification("Nova entrada no Ponto do dia",{body:name+" registrou entrada às "+time+"."});browserNotice.onclick=()=>window.focus();}catch(error){console.warn(error);}
+ }
+}
+function enableClockBrowserNotifications(){
+ const status=document.getElementById("clockNotificationStatus");
+ if(typeof Notification==="undefined"){if(status)status.textContent="Este navegador não oferece notificações.";return;}
+ if(Notification.permission==="granted"){if(status)status.textContent="Avisos do navegador ativados.";return;}
+ if(Notification.permission==="denied"){if(status)status.textContent="Notificações bloqueadas nas configurações do navegador.";return;}
+ Notification.requestPermission().then(permission=>{if(status)status.textContent=permission==="granted"?"Avisos do navegador ativados.":"Avisos nesta tela continuam ativos.";});
+}
+function saoPauloClockDate(dateValue,timeValue){
+ if(!dateValue||!timeValue)return null;
+ const date=new Date(dateValue+"T"+timeValue+":00-03:00");
+ return Number.isNaN(date.getTime())?null:date;
+}
+async function loadClockEntryEmployees(){
+ const select=document.getElementById("forgotEntryEmployee"),reportSelect=document.getElementById("clockReportEmployee");if(!select&&!reportSelect)return;
+ try{
+  const snap=await getDocs(collection(db,"employees"));
+  const people=snap.docs.map(item=>({id:item.id,...item.data()})).filter(person=>person.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||"","pt-BR"));
+  const options=people.map(person=>'<option value="'+escapeHtml(person.id)+'">'+escapeHtml(person.fullName||"Colaborador")+'</option>').join("");
+  if(select)select.innerHTML='<option value="">Selecione</option>'+options;
+  if(reportSelect)reportSelect.innerHTML='<option value="">Todos</option>'+options;
+ }catch(error){console.error(error);const message=document.getElementById("manualClockEntryError");if(message)message.textContent="Não foi possível carregar os colaboradores ativos.";}
+}
+async function saveForgottenClockEntry(event){
+ event.preventDefault();
+ const errorEl=document.getElementById("manualClockEntryError"),button=document.getElementById("saveForgottenEntry");
+ const employeeId=document.getElementById("forgotEntryEmployee").value,employee=document.getElementById("forgotEntryEmployee"),date=document.getElementById("forgotEntryDate").value,time=document.getElementById("forgotEntryTime").value,reason=document.getElementById("forgotEntryReason").value.trim();
+ const exitDateValue=document.getElementById("forgotExitDate").value,exitTime=document.getElementById("forgotExitTime").value;
+ const entryDate=saoPauloClockDate(date,time);
+ if(!employeeId||!entryDate){errorEl.textContent="Selecione o colaborador, a data e o horário da entrada.";return;}
+ if(entryDate.getTime()>Date.now()){errorEl.textContent="O horário da entrada não pode estar no futuro.";return;}
+ let exitDate=null;
+ if(exitTime){
+  if(exitDateValue!==date&&exitDateValue!==addDaysToDateKey(date,1)){errorEl.textContent="A data da saída deve ser o mesmo dia do turno ou o dia seguinte.";return;}
+  exitDate=saoPauloClockDate(exitDateValue,exitTime);
+  const validation=validateClockExit(entryDate,exitDate,new Date());
+  if(!validation.valid){errorEl.textContent=validation.reason==="exit-before-entry"?"A saída deve ser posterior à entrada. Se o turno passou da meia-noite, marque a saída no dia seguinte.":validation.reason==="exit-in-future"?"A saída não pode estar no futuro.":validation.reason==="shift-too-long"?"O turno não pode ultrapassar 16 horas; confira a data e o horário.":"Não foi possível validar as datas do turno.";return;}
+ }
+ const sameDay=await getDocs(clockEntriesRangeQuery(date,date)).catch(()=>null);
+ if((sameDay?sameDay.docs.map(d=>d.data()):timeClockAdminRows).some(item=>(item.employeeId||item.uid)===employeeId&&clockEntryDayKey(item.entryAt)===date)){errorEl.textContent="Já há uma marcação desta pessoa neste dia. Use “Ajustar entrada” ou “Corrigir saída” na marcação existente.";return;}
+ const name=employee.selectedOptions[0]?.textContent||"Colaborador";
+ button.disabled=true;
+ try{
+  const record={employeeId,uid:employeeId,employeeName:name,entryAt:Timestamp.fromDate(entryDate),exitAt:exitDate?Timestamp.fromDate(exitDate):null,entryLatitude:null,entryLongitude:null,entryAccuracy:null,entryDistanceMeters:null,entryLocationCapturedAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"admin_manual",manuallyAdded:true,adjustmentReason:reason,createdBy:auth.currentUser.uid};
+  if(exitDate)record.exitManuallyAdded=true;
+  await setDoc(doc(collection(db,"time_entries")),record);
+  errorEl.textContent=exitDate?"Turno registrado.":"Entrada registrada. Registre a saída quando o turno terminar.";
+  document.getElementById("forgotEntryTime").value="";
+  document.getElementById("forgotExitTime").value="";
+  document.getElementById("forgotEntryReason").value="";
+  syncForgotExitDate(true);
+ }catch(error){console.error(error);errorEl.textContent="Não foi possível registrar o turno. Verifique as permissões do Firestore.";}
+ finally{button.disabled=false;}
+}
+// Travas comuns às correções de ponto: não altera ponto importado, de competência fechada ou já pago.
+async function assertClockEntryEditable(entry,workDates){
+ const employeeId=entry.employeeId||entry.uid||"";
+ const linkedPayroll=await getDocs(query(collection(db,"payroll_entries"),where("sourceTimeEntryId","==",entry.id)));
+ if(!linkedPayroll.empty)throw new Error("Este ponto já foi importado para conferência da folha. O registro de origem foi preservado.");
+ for(const workDate of [...new Set(workDates.filter(Boolean))]){
+  const [closureSnap,dayPaymentSnap]=await Promise.all([
+   getDoc(doc(db,"payroll_closures",workDate.slice(0,7))),
+   employeeId?getDoc(doc(db,"daily_payments",clockDayPaymentId(workDate,employeeId))):Promise.resolve(null)
+  ]);
+  if(closureSnap.exists())throw new Error("A competência deste ponto já foi fechada. O snapshot histórico foi preservado.");
+  if(dayPaymentSnap?.exists()&&dayPaymentSnap.data().status==="paid")throw new Error("A diária de "+dateLabel(workDate)+" já foi marcada como paga. Desmarque o pagamento antes de corrigir.");
+ }
+}
+async function saveAdjustedClockEntry(event){
+ event.preventDefault();
+ const errorEl=document.getElementById("adjustClockEntryError"),button=document.getElementById("saveAdjustedClock");
+ const entryId=document.getElementById("adjustClockEntryId").value,date=document.getElementById("adjustClockDate").value,time=document.getElementById("adjustClockTime").value,reason=document.getElementById("adjustClockReason").value.trim();
+ const entryDate=saoPauloClockDate(date,time),entry=timeClockAdminRows.find(item=>item.id===entryId);
+ if(!entry||!entryDate){errorEl.textContent="Informe uma data e um horário válidos.";return;}
+ if(entryDate.getTime()>Date.now()){errorEl.textContent="O horário da entrada não pode estar no futuro.";return;}
+ const exitDate=entry.exitAt?.toDate?.();
+ if(exitDate){
+  const validation=validateClockExit(entryDate,exitDate,new Date(Math.max(Date.now(),exitDate.getTime())));
+  if(!validation.valid){errorEl.textContent=validation.reason==="exit-before-entry"?"A entrada precisa ser antes da saída ("+clockDateLabel(exitDate)+" "+clockTimeLabel(exitDate)+"). Se a saída está errada, corrija a saída primeiro.":validation.reason==="shift-too-long"?"Com essa entrada o turno passaria de 16 horas; confira a data e o horário.":"Não foi possível validar as datas do turno.";return;}
+ }else if(Date.now()-entryDate.getTime()>16*3600000){errorEl.textContent="Com essa entrada o turno em aberto passaria de 16 horas. Confira a data ou registre a saída.";return;}
+ button.disabled=true;button.textContent="Verificando...";
+ try{
+  await assertClockEntryEditable(entry,[clockEntryDayKey(entry.entryAt),date]);
+  const history=Array.isArray(entry.entryAdjustmentHistory)?[...entry.entryAdjustmentHistory]:[];
+  history.push({previousEntryAt:entry.entryAt?.toDate?.().toISOString()||null,correctedEntryAt:entryDate.toISOString(),reason,adjustedBy:auth.currentUser.uid,adjustedAt:new Date().toISOString()});
+  const patch={entryAt:Timestamp.fromDate(entryDate),updatedAt:serverTimestamp(),entryAdjusted:true,entryAdjustmentReason:reason,entryAdjustedBy:auth.currentUser.uid,entryAdjustedAt:serverTimestamp(),entryAdjustmentHistory:history};
+  if(!entry.originalEntryAt)patch.originalEntryAt=entry.entryAt;
+  await updateDoc(doc(db,"time_entries",entryId),patch);
+  errorEl.textContent="Horário corrigido. O horário anterior ficou no histórico.";
+  document.getElementById("adjustClockEntryForm").hidden=true;
+ }catch(error){console.error(error);errorEl.textContent=error.message||"Não foi possível corrigir o horário. Verifique as permissões do Firestore.";}
+ finally{button.disabled=false;button.textContent="Salvar ajuste";}
+}
+async function saveAdjustedClockExit(event){
+ event.preventDefault();
+ const errorEl=document.getElementById("adjustClockExitError"),button=document.getElementById("saveAdjustedClockExit");
+ const entryId=document.getElementById("adjustClockExitId").value,date=document.getElementById("adjustClockExitDate").value,time=document.getElementById("adjustClockExitTime").value,reason=document.getElementById("adjustClockExitReason").value.trim();
+ let exitDate=saoPauloClockDate(date,time);const entry=timeClockAdminRows.find(item=>item.id===entryId);
+ if(!entry||!exitDate||!reason){errorEl.textContent="Informe a data, o horário real da saída e o motivo do ajuste.";return;}
+ const entryDate=entry.entryAt?.toDate?.();
+ // Saída "antes" da entrada no mesmo dia é turno que passou da meia-noite: vai para o dia seguinte.
+ if(entryDate&&date===clockEntryDayKey(entry.entryAt)&&exitDate<=entryDate){const next=addDaysToDateKey(date,1);exitDate=saoPauloClockDate(next,time);document.getElementById("adjustClockExitDate").value=next;}
+ const validation=validateClockExit(entryDate,exitDate,new Date());
+ if(!validation.valid){
+  errorEl.textContent=validation.reason==="exit-before-entry"?"A saída deve ser posterior à entrada.":validation.reason==="exit-in-future"?"A saída não pode estar no futuro.":validation.reason==="shift-too-long"?"O turno não pode ultrapassar 16 horas; confira a data e o horário.":"Não foi possível validar as datas do turno.";
+  return;
+ }
+ button.disabled=true;button.textContent="Verificando...";
+ try{
+  await assertClockEntryEditable(entry,[clockEntryDayKey(entry.entryAt)]);
+  const history=Array.isArray(entry.exitAdjustmentHistory)?[...entry.exitAdjustmentHistory]:[];
+  history.push({previousExitAt:entry.exitAt?.toDate?.().toISOString()||null,correctedExitAt:exitDate.toISOString(),reason,adjustedBy:auth.currentUser.uid});
+  const patch={exitAt:Timestamp.fromDate(exitDate),updatedAt:serverTimestamp(),exitAdjusted:true,exitAdjustmentReason:reason,exitAdjustedBy:auth.currentUser.uid,exitAdjustedAt:serverTimestamp(),exitAdjustmentHistory:history};
+  if(!Object.prototype.hasOwnProperty.call(entry,"originalExitAt"))patch.originalExitAt=entry.exitAt||null;
+  await updateDoc(doc(db,"time_entries",entryId),patch);
+  errorEl.textContent="Saída registrada/corrigida. O horário original foi preservado no histórico do ajuste.";
+  document.getElementById("adjustClockExitForm").hidden=true;
+ }catch(error){console.error(error);errorEl.textContent=error.message||"Não foi possível corrigir a saída. Verifique as permissões do Firestore.";}
+ finally{button.disabled=false;button.textContent="Salvar saída real";}
+}
+async function deleteClockEntry(entryId,button){
+ const entry=timeClockAdminRows.find(item=>item.id===entryId);if(!entry)return;
+ const name=entry.employeeName||"Colaborador",workDate=clockEntryDayKey(entry.entryAt),employeeId=entry.employeeId||entry.uid||"";
+ const exitText=entry.exitAt?clockTimeLabel(entry.exitAt):"em aberto";
+ const summary=name+" • "+(workDate?workDate.split("-").reverse().join("/"):"sem data")+" • Entrada "+clockTimeLabel(entry.entryAt)+" • Saída "+exitText;
+ const answer=window.prompt("Excluir marcação de ponto\n"+summary+"\n\nInforme o motivo da exclusão (ex.: marcação duplicada):");
+ if(answer===null)return;
+ const reason=answer.trim();
+ if(!reason){alert("A exclusão foi cancelada: informe o motivo para excluir a marcação.");return;}
+ const originalText=button.textContent;
+ button.disabled=true;button.textContent="Verificando...";
+ try{
+  const linkedPayroll=await getDocs(query(collection(db,"payroll_entries"),where("sourceTimeEntryId","==",entryId)));
+  if(!linkedPayroll.empty)throw new Error("Esta marcação já foi importada para a conferência da folha e não pode ser excluída. Remova primeiro o lançamento na folha, se for o caso.");
+  const [closureSnap,dayPaymentSnap]=await Promise.all([
+   workDate?getDoc(doc(db,"payroll_closures",workDate.slice(0,7))):Promise.resolve(null),
+   workDate&&employeeId?getDoc(doc(db,"daily_payments",clockDayPaymentId(workDate,employeeId))):Promise.resolve(null)
+  ]);
+  if(closureSnap?.exists())throw new Error("A competência desta marcação já foi fechada. A marcação foi preservada.");
+  if(dayPaymentSnap?.exists()&&dayPaymentSnap.data().status==="paid")throw new Error("A diária deste dia já foi marcada como paga. Desmarque o pagamento antes de excluir a marcação.");
+  if(!window.confirm("Confirma a exclusão desta marcação?\n"+summary+"\nMotivo: "+reason+"\n\nUma cópia ficará guardada no histórico de exclusões."))return;
+  const {id:_ignored,...entryData}=entry;
+  const batch=writeBatch(db);
+  batch.set(doc(db,"time_entry_deletions",entryId),{timeEntryId:entryId,employeeId,employeeName:name,workDate,reason,deletedBy:auth.currentUser.uid,deletedAt:serverTimestamp(),entry:entryData});
+  batch.delete(doc(db,"time_entries",entryId));
+  await batch.commit();
+ }catch(error){console.error(error);alert(error.message||"Não foi possível excluir a marcação. Verifique as permissões do Firestore.");}
+ finally{if(button.isConnected){button.disabled=false;button.textContent=originalText;}}
+}
+function loadTimeClockAdmin(){
+ const target=document.getElementById("timeClockAdminList");if(!target)return;
+ if(timeClockAdminUnsubscribe)timeClockAdminUnsubscribe();
+ timeClockAdminKnownIds=null;target.innerHTML='<p class="muted">Carregando marcações...</p>';
+ const day=document.getElementById("clockDayFilter")?.value||workDayKeyAt();
+ timeClockAdminUnsubscribe=onSnapshot(clockEntriesRangeQuery(day,day),{includeMetadataChanges:true},snap=>{
+  const serverSnapshot=!snap.metadata.fromCache;
+  if(serverSnapshot&&timeClockAdminKnownIds===null)timeClockAdminKnownIds=new Set(snap.docs.map(item=>item.id));
+  else if(serverSnapshot){
+   snap.docChanges().forEach(change=>{if(change.type==="added"&&!timeClockAdminKnownIds.has(change.doc.id))showNewClockEntryNotice({id:change.doc.id,...change.doc.data()});});
+   snap.docs.forEach(item=>timeClockAdminKnownIds.add(item.id));
+  }
+  timeClockAdminRows=snap.docs.map(item=>({id:item.id,...item.data()}));renderTimeClockAdmin();
+ },error=>{console.error(error);const list=document.getElementById("timeClockAdminList");if(list)list.innerHTML='<p class="form-error">Não foi possível carregar os registros. Verifique as regras do Firestore.</p>';});
+}
+function legacyPayrollMarkup(){
+ return `<div class="welcome-row"><div><div class="eyebrow">FECHAMENTO DA EQUIPE</div><h1>Ponto e pagamentos</h1><p class="muted">Registre a taxa de serviço de cada noite e faça o rateio entre quem trabalhou.</p></div><span class="demo-tag">RATEIO DA TAXA</span></div>
+ <div class="panel"><div class="eyebrow">TAXA DE SERVIÇO • 10%</div><h2>Fechamento da noite</h2>
+ <form id="serviceForm" class="goal-form"><div class="goal-fields service-fields">
+ <label>Data da noite<input id="serviceDate" type="date" required></label>
+ <label>Total captado em 10% (R$)<input id="serviceAmount" type="number" min="0.01" step="0.01" placeholder="0,00" required></label>
+ <label>Quanto da taxa vai para a equipe (%)<input id="servicePercent" type="number" min="1" max="100" step="0.1" inputmode="decimal" placeholder="Ex.: 30" required></label>
+ </div><div class="service-percent-chips" id="servicePercentChips" aria-label="Atalhos de percentual">${PAYOUT_PERCENT_OPTIONS.map(v=>`<button class="employee-choice" type="button" data-service-percent="${v}">${v}%</button>`).join("")}</div>
+ <div class="service-method"><b>Como dividir</b><div class="service-method-chips" id="serviceMethodChips" role="group" aria-label="Como dividir a taxa"><button class="employee-choice" type="button" data-service-method="equal">Igual para todos</button><button class="employee-choice" type="button" data-service-method="hours">Por horas trabalhadas</button></div><details class="service-method-help"><summary>ⓘ Como funciona</summary><p class="muted"><b>Igual</b>: todos recebem o mesmo valor. <b>Por horas</b>: cada um recebe pela parte das horas da noite que trabalhou, pelo ponto. Ex.: taxa de R$ 300, Ana fez 8h e Bruno 4h (12h no total): Ana leva 8/12 = R$ 200 e Bruno 4/12 = R$ 100. Quem não tem horas no ponto fica fora nessa opção. A escolha fica salva na noite.</p></details></div>
+ <div class="service-team-heading"><b>Quem recebe a taxa</b><span id="serviceSelectedCount">Carregando...</span></div>
+ <p class="muted service-team-hint">Já vem marcado quem bateu ponto nesta data. Toque no nome para tirar ou colocar.</p>
+ <div id="serviceOpenWarning" class="service-open-warning" role="alert"></div><div id="serviceTeamButtons" class="employee-choice-buttons"><p class="muted">Carregando registros de trabalho...</p></div>
+ <label class="service-add-person">Adicionar quem não bateu ponto<select id="serviceAddPerson"><option value="">Escolher pessoa...</option></select></label>
+ <div id="serviceCorrectionNote"></div>
+ <div class="service-preview" id="servicePreview"><p class="muted">Informe o valor e confirme os registros de trabalho desta data para visualizar o rateio.</p></div>
+ <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit" disabled>Salvar fechamento da noite</button></form></div>
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">REGISTROS ANTERIORES</div><h2>Histórico de taxa de serviço</h2></div><button class="btn btn-dark" id="reloadServiceHistory" type="button">Atualizar</button></div><div id="serviceHistory"><p class="muted">Carregando histórico...</p></div></div>
+ <div class="panel"><div class="eyebrow">VALOR DA HORA</div><h2>Configurar remuneração por freelancer</h2><p class="muted">Cada valor tem uma data de início. Lançamentos novos usam a tarifa vigente no dia trabalhado; valores já lançados ou aprovados permanecem como snapshot.</p><div id="payrollRates"><p class="muted">Carregando equipe...</p></div><div class="holiday-box" id="holidayBox"><div class="eyebrow">DOMINGOS E FERIADOS</div><h3>Feriados de Limeira/SP</h3><p class="muted">Todo domingo e nestas datas vale o valor de <b>domingo/feriado</b> de cada pessoa (quem não tiver recebe o normal). O dia conta pela noite em que o turno começou. Dias já pagos não mudam.</p><div class="holiday-year"><button class="btn btn-outline" type="button" data-holiday-year="-1" aria-label="Ano anterior">‹</button><b id="holidayYear"></b><button class="btn btn-outline" type="button" data-holiday-year="1" aria-label="Próximo ano">›</button></div><ul class="holiday-list" id="holidayList"><li class="muted">Carregando...</li></ul><form class="holiday-add" id="holidayAddForm"><label>Data<input id="holidayDate" type="date" required></label><label>Nome<input id="holidayName" type="text" maxlength="60" placeholder="Ex.: Carnaval"></label><button class="btn btn-dark" type="submit">Adicionar feriado</button></form><p class="form-error" id="holidayMessage" role="status"></p></div></div>
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO DO DIA</div><h2>Ponto do dia</h2></div><div><button class="btn btn-outline" id="enableClockNotifications" type="button">Ativar aviso no navegador</button> <button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button> <button class="btn btn-dark" id="addForgottenShift" type="button">Adicionar turno esquecido</button></div></div><p class="muted">Confira a entrada, a saída e as horas de cada pessoa no dia. Se algo estiver errado ou faltando, corrija aqui mesmo.</p><div class="clock-day-toolbar"><label>Dia<input id="clockDayFilter" type="date"></label><span id="clockDayStats" class="clock-day-stats">Carregando marcações...</span><small id="clockNotificationStatus" class="muted">Avisos nesta tela já estão ativos.</small></div><div id="clockAdminNotice" class="clock-admin-notice" role="status" aria-live="assertive" hidden></div><form id="manualClockEntryForm" class="clock-adjust-form" hidden><div class="eyebrow">TURNO ESQUECIDO</div><h3>Adicionar turno esquecido</h3><p class="muted">Use quando a pessoa trabalhou e não marcou o ponto no celular. Deixe a saída em branco se ela ainda está trabalhando.</p><div class="clock-adjust-fields"><label>Colaborador<select id="forgotEntryEmployee" required><option value="">Carregando colaboradores...</option></select></label><label>Data do turno<input id="forgotEntryDate" type="date" required></label><label>Hora de entrada<input id="forgotEntryTime" type="time" required></label><label>Data da saída<input id="forgotExitDate" type="date"></label><label>Hora de saída<input id="forgotExitTime" type="time"></label></div><div class="hours-exit-shortcuts"><span class="muted">Saída em:</span> <button class="btn btn-outline" id="forgotExitSameDay" type="button" aria-pressed="false">Mesmo dia</button> <button class="btn btn-outline" id="forgotExitNextDay" type="button" aria-pressed="false">Dia seguinte</button></div><label>Motivo (opcional)<input id="forgotEntryReason" maxlength="300" placeholder="Ex.: esqueceu de registrar no celular"></label><p class="form-error" id="manualClockEntryError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveForgottenEntry" type="submit">Salvar turno</button><button class="btn btn-outline" id="cancelForgottenEntry" type="button">Cancelar</button></div></form><form id="adjustClockEntryForm" class="clock-adjust-form" hidden><div class="eyebrow">CORRIGIR MARCAÇÃO</div><h3>Ajustar horário de entrada</h3><input id="adjustClockEntryId" type="hidden"><div class="clock-adjust-fields"><label>Data<input id="adjustClockDate" type="date" required></label><label>Hora real de entrada<input id="adjustClockTime" type="time" required></label></div><label>Motivo (opcional)<input id="adjustClockReason" maxlength="300" placeholder="Informe o motivo, se desejar"></label><p class="form-error" id="adjustClockEntryError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClock" type="submit">Salvar ajuste</button><button class="btn btn-outline" id="cancelAdjustedClock" type="button">Cancelar</button></div></form><form id="adjustClockExitForm" class="clock-adjust-form" hidden><div class="eyebrow">REGISTRAR OU CORRIGIR SAÍDA</div><h3 id="adjustClockExitHeading">Registrar saída esquecida</h3><input id="adjustClockExitId" type="hidden"><div class="clock-adjust-fields"><label>Data da saída<input id="adjustClockExitDate" type="date" required></label><label>Horário real da saída<input id="adjustClockExitTime" type="time" required></label></div><label>Motivo do ajuste<input id="adjustClockExitReason" maxlength="300" placeholder="Ex.: esqueceu de marcar ao terminar o turno" required></label><p class="form-error" id="adjustClockExitError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClockExit" type="submit">Salvar saída real</button><button class="btn btn-outline" id="cancelAdjustedClockExit" type="button">Cancelar</button></div></form><div id="timeClockAdminList"><p class="muted">Carregando marcações...</p></div></div>
+ `;
+}
+// --- Pagar: tela única de pagamento, calculada direto do ponto ---
+// Valor do dia = horas do ponto × valor-hora vigente + parte da taxa de serviço.
+// Ao marcar como pago, o valor do dia fica gravado em daily_payments.
+function payScreenTemplate(){
+ const panel=document.createElement("div");panel.className="panel pay-screen";
+ panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período"><button class="btn btn-outline" type="button" data-pay-range="open">Em aberto</button><button class="btn btn-outline" type="button" data-pay-range="month">Este mês</button><button class="btn btn-outline" type="button" data-pay-range="last">Mês passado</button></div><details class="pay-more"><summary>Outro período e opções</summary><div class="pay-period"><label>De<input id="payFrom" type="date"></label><label>Até<input id="payTo" type="date"></label></div><label class="pay-show-paid"><input id="payShowPaid" type="checkbox"> Mostrar dias já pagos dentro de cada pessoa</label></details></div><div id="paySummary" class="pay-summary" aria-live="polite"></div><button class="btn btn-outline pay-adj-open" type="button" data-adj-open="">＋ Gorjeta ou desconto</button><form id="payAdjForm" class="pay-adj-form" hidden><div class="pay-adj-kind" role="group" aria-label="Tipo"><button type="button" class="is-active" data-adj-kind="tip" aria-pressed="true">💰 Gorjeta</button><button type="button" data-adj-kind="deduction" aria-pressed="false">➖ Desconto</button></div><label>Quem<select id="payAdjEmployee" required></select></label><div class="pay-adj-row"><label>Valor (R$)<input id="payAdjAmount" inputmode="decimal" autocomplete="off" placeholder="0,00" required></label><label>Dia<input id="payAdjDate" type="date" required></label></div><label><span id="payAdjNoteLabel">Observação (opcional)</span><input id="payAdjNote" maxlength="80" placeholder="Ex.: mesa 12"></label><p class="form-error" id="payAdjError" role="status"></p><div class="pay-adj-actions"><button class="btn btn-dark" type="submit" id="payAdjSave">Lançar gorjeta</button><button class="btn btn-outline" type="button" id="payAdjCancel">Cancelar</button></div><details class="pay-adj-help"><summary>ⓘ Como funciona</summary><p class="muted">Gorjeta soma e desconto (mercadoria, porção) diminui o valor a pagar da pessoa naquele dia. Aparece para ela em Ganhos. Depois que o dia é pago, o lançamento fica guardado no pagamento e não pode mais ser apagado; para corrigir, desfaça o pagamento do dia.</p></details></form><section id="payBonus" class="pay-bonus-month" aria-live="polite"></section><p class="form-error" id="payMessage" role="status"></p><div id="payList" class="pay-list"><p class="muted">Carregando...</p></div>`;
+ return panel;
+}
+function setPayRange(kind){
+ const today=todayKey();let from=today.slice(0,8)+"01",to=today;
+ if(kind==="week")from=addDaysKey(today,-6);
+ // "Em aberto": tudo que não foi pago, incluindo sobras dos dois meses anteriores.
+ if(kind==="open"){const prev=addDaysKey(today.slice(0,8)+"01",-1);from=addDaysKey(prev.slice(0,8)+"01",-1).slice(0,8)+"01";}
+ if(kind==="last"){to=addDaysKey(today.slice(0,8)+"01",-1);from=to.slice(0,8)+"01";}
+ document.getElementById("payFrom").value=from;document.getElementById("payTo").value=to;
+ document.querySelectorAll("[data-pay-range]").forEach(b=>b.classList.toggle("is-active",b.dataset.payRange===kind));
+ loadPayScreen();
+}
+function bindPayScreen(){
+ document.querySelectorAll("[data-pay-range]").forEach(b=>b.addEventListener("click",()=>setPayRange(b.dataset.payRange)));
+ ["payFrom","payTo"].forEach(id=>document.getElementById(id).addEventListener("change",()=>{document.querySelectorAll("[data-pay-range]").forEach(b=>b.classList.remove("is-active"));loadPayScreen();}));
+ document.getElementById("payShowPaid").addEventListener("change",renderPayScreen);
+ document.getElementById("payList").addEventListener("click",handlePayClick);
+ bindPayAdjustments();
+ const bonusBox=document.getElementById("payBonus");
+ bonusBox.addEventListener("click",handleBonusClick);
+ bonusBox.addEventListener("change",e=>{if(e.target.id==="payBonusMonth")loadMonthBonus(e.target.value);});
+ setPayRange("open");
+ loadMonthBonus();
+}
+async function loadPayScreen(){
+ const list=document.getElementById("payList"),from=document.getElementById("payFrom")?.value,to=document.getElementById("payTo")?.value;
+ if(!list)return;
+ if(!from||!to||from>to){list.innerHTML='<p class="form-error">Confira o período.</p>';return;}
+ list.innerHTML='<p class="muted">Calculando...</p>';
+ try{
+  const [clockSnap,paySnap,nightSnap,employeeSnap,adjSnap]=await Promise.all([
+   getDocs(clockEntriesRangeQuery(from,to)),
+   getDocs(query(collection(db,"daily_payments"),where("date",">=",from),where("date","<=",to))),
+   getDocs(query(collection(db,"service_nights"),where("date",">=",from),where("date","<=",to))),
+   getDocs(collection(db,"employees")),
+   getDocs(query(collection(db,"pay_adjustments"),where("date",">=",from),where("date","<=",to)))
+  ]);
+  const shifts=clockSnap.docs.map(d=>d.data()).filter(e=>e.entryAt&&(e.employeeId||e.uid)).map(e=>({employeeId:e.employeeId||e.uid,name:e.employeeName,day:clockEntryDayKey(e.entryAt),minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null}));
+  payScreenEmployees=employeeSnap.docs.map(d=>({id:d.id,...d.data()}));
+  payScreenRows=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights:nightSnap.docs.map(d=>d.data()),adjustments:adjSnap.docs.map(d=>({id:d.id,...d.data()})),employees:payScreenEmployees,specialDay:await specialDayResolver()});
+  renderPayScreen();
+ }catch(error){console.error("Erro na tela de pagamento:",error);list.innerHTML='<p class="form-error">Não foi possível calcular os pagamentos. Verifique a conexão e tente novamente.</p>';}
+}
+function payDayLine(day){
+ const hours=day.hours.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
+ const shown=day.paid&&day.paidSnapshot?day.paidSnapshot:day;
+ const parts=[];
+ if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+money(shown.hourlyRate)+"/h"+specialRateTag(shown):""));
+ if(shown.serviceAmount>0)parts.push("taxa "+money(shown.serviceAmount));
+ if(shown.tipAmount>0)parts.push("gorjeta "+money(shown.tipAmount));
+ if(shown.deductionAmount>0)parts.push("desconto −"+money(shown.deductionAmount));
+ const notes=[];
+ if(day.problems.includes("open-shift"))notes.push("Turno em aberto: registre a saída no Ponto.");
+ if(day.problems.includes("missing-rate"))notes.push("Sem valor-hora nesta data: cadastre em Valor da hora.");
+ if(!day.paid&&day.dayType&&!day.specialRate&&day.minutes>0&&day.hourlyRate)notes.push((day.dayType==="holiday"?"Feriado":"Domingo")+": sem valor de domingo/feriado cadastrado, usou o normal.");
+ if(!day.paid&&day.serviceMissing&&!day.problems.length)notes.push("Taxa deste dia ainda não lançada.");
+ if(day.changedAfterPayment)notes.push("Valor atual "+money(day.totalAmount)+" mudou depois do pagamento (diferença "+money(day.totalAmount-day.paidSnapshot.totalAmount)+").");
+ const action=day.paid
+  ?`<span class="pay-badge">Pago</span><button class="text-button pay-undo" type="button" data-unpay="${escapeHtml(day.key)}">Desfazer</button>`
+  :(day.payable&&day.totalAmount>0?`<button class="text-button" type="button" data-pay-day="${escapeHtml(day.key)}">Pagar só este</button>`:"");
+ const adjs=(shown.adjustments||[]).map(a=>`<small class="pay-adj-line is-${a.kind}">${a.kind==="tip"?"💰 Gorjeta":a.kind==="academy"?"🎓 Academia":"➖ Desconto"} ${a.kind==="deduction"?"−":""}${money(a.amount)}${a.note?" · "+escapeHtml(a.note):""}${!day.paid&&a.id?` <button class="text-button pay-adj-del" type="button" data-adj-del="${escapeHtml(a.id)}" aria-label="Apagar lançamento">apagar</button>`:""}</small>`).join("");
+ return `<li class="pay-day ${day.paid?"is-paid":""}"><div class="pay-day-info"><b>${dateLabel(day.date)}</b><small>${parts.join(" + ")||hours+" h"}</small>${adjs}${notes.map(n=>`<small class="pay-note">${escapeHtml(n)}</small>`).join("")}</div><div class="pay-day-action"><strong>${money(shown.totalAmount)}</strong>${action}</div></li>`;
+}
+function payInitials(name){return String(name||"?").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("").toUpperCase();}
+function payCard(p,showPaid){
+ const visible=p.days.filter(d=>showPaid||!d.paid);
+ const parts=[];
+ if(p.dueHourAmount>0)parts.push(`<span><small>Horas a pagar (${clockFormatMinutes(p.dueMinutes)})</small>${money(p.dueHourAmount)}</span>`);
+ if(p.dueServiceAmount>0)parts.push(`<span><small>Taxa</small>${money(p.dueServiceAmount)}</span>`);
+ if(p.dueTipAmount>0)parts.push(`<span class="pay-chip-tip"><small>Gorjeta</small>+${money(p.dueTipAmount)}</span>`);
+ if(p.dueDeductionAmount>0)parts.push(`<span class="pay-chip-deduction"><small>Desconto</small>−${money(p.dueDeductionAmount)}</span>`);
+ const meta=[p.dueDays?p.dueDays+(p.dueDays===1?" dia a pagar":" dias a pagar"):"",p.paidTotal?"já recebeu "+money(p.paidTotal):""].filter(Boolean).join(" • ");
+ const worked=p.workedMinutes?`<p class="pay-worked"><span>Horas trabalhadas no período</span><b>${clockFormatMinutes(p.workedMinutes)}${p.workedHourAmount?" = "+money(p.workedHourAmount):""}</b></p>`:"";
+ const noTax=p.days.filter(d=>d.payable&&d.serviceMissing);
+ const warn=(p.problemDays?`<p class="pay-warn">⚠ ${p.problemDays===1?"1 dia com pendência fica de fora":p.problemDays+" dias com pendência ficam de fora"} (veja os dias)</p>`:"")+(noTax.length?`<p class="pay-warn">⚠ Taxa de serviço ainda não lançada: ${noTax.map(d=>escapeHtml(dateLabel(d.date).slice(0,5))).join(", ")}. Lance antes de pagar.</p>`:"");
+ const pix=p.pixKey?`<button class="btn btn-outline pay-pix-btn" type="button" data-copy-pix="${escapeHtml(p.pixKey)}" title="${escapeHtml(p.pixKey)}">Copiar PIX</button>`:'<span class="pay-nopix">Sem PIX</span>';
+ const pay=p.payable?`<button class="btn btn-dark pay-all" type="button" data-pay-person="${escapeHtml(p.employeeId)}">✓ Marcar pago • ${money(p.payableTotal)}</button>`:(p.dueTotal<0?`<span class="pay-owes">Desconto maior que o valor: fica para o próximo pagamento</span>`:p.dueTotal>0?"":`<span class="pay-done">✓ Pago${p.paidTotal?" • "+money(p.paidTotal):""}</span>`);
+ const adjBtn=`<button class="btn btn-outline pay-adj-btn" type="button" data-adj-open="${escapeHtml(p.employeeId)}" aria-label="Gorjeta ou desconto para ${escapeHtml(p.name)}">＋ Gorjeta / desconto</button>`;
+ const detailCount=visible.length;
+ return `<article class="pay-card ${p.dueTotal!==0?"":"is-done"}"><header class="pay-card-head"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(p.name))}</span><div class="pay-who"><b>${escapeHtml(p.name)}</b><small>${meta}</small></div><div class="pay-card-total"><strong>${money(p.dueTotal)}</strong><small>${p.dueTotal<0?"desconto":"a pagar"}</small></div></header>${worked}${parts.length?`<div class="pay-parts">${parts.join("")}</div>`:""}${warn}<div class="pay-actions">${pix}${pay}</div><div class="pay-adj-slot" data-adj-slot="${escapeHtml(p.employeeId)}">${adjBtn}</div>${detailCount?`<details class="pay-details"><summary>Ver dias (${detailCount})</summary><ul class="pay-days">${visible.map(payDayLine).join("")}</ul></details>`:""}</article>`;
+}
+let payPeople=[];
+function renderPayScreen(){
+ const list=document.getElementById("payList"),summary=document.getElementById("paySummary");if(!list)return;
+ const showPaid=document.getElementById("payShowPaid")?.checked;
+ payPeople=buildPayPeople(payScreenRows);
+ const owing=payPeople.filter(p=>p.dueTotal!==0),due=owing.reduce((s,p)=>s+Math.max(0,p.dueTotal),0),paid=payPeople.reduce((s,p)=>s+p.paidTotal,0),workedMin=payPeople.reduce((s,p)=>s+p.workedMinutes,0),workedAmount=payPeople.reduce((s,p)=>s+p.workedHourAmount,0);
+ if(summary)summary.innerHTML=`<div class="pay-summary-main"><span>Total a pagar</span><b>${money(due)}</b><small>${owing.length?owing.length+(owing.length===1?" pessoa":" pessoas"):"Ninguém para pagar"}</small></div><div class="pay-summary-paid"><span>Horas trabalhadas</span><b>${clockFormatMinutes(workedMin)}</b><small>= ${money(workedAmount)}</small></div><div class="pay-summary-paid"><span>Já pago</span><b>${money(paid)}</b></div>`;
+ const settled=payPeople.filter(p=>p.dueTotal===0&&p.paidTotal>0);
+ const paidSection=settled.length?`<details class="pay-paid-section"><summary>✓ Já pagos no período (${settled.length}) • ${money(settled.reduce((s,p)=>s+p.paidTotal,0))}</summary><div class="pay-list">${settled.map(p=>payCard(p,true)).join("")}</div></details>`:"";
+ payAdjParkForm();
+ list.innerHTML=(owing.length?owing.map(p=>payCard(p,showPaid)).join(""):'<p class="pay-empty">✓ Nada a pagar neste período.</p>')+paidSection;
+}
+// --- Bônus do mês (decisão D1, 11/12/2026) ---
+// O bônus da meta é pago uma vez por mês, separado da diária, e só depois que o mês fecha
+// (virada às 6h do dia 1º). Regra: fixo + valor por hora × horas do ponto do mês.
+// Recebe quem trabalhou no mês e tem 6 meses de casa até o fim daquele mês, ou foi liberado no cadastro.
+let monthBonus=null;
+function bonusMonthLabel(month){const [y,m]=month.split("-").map(Number);const l=new Date(y,m-1,15).toLocaleDateString("pt-BR",{month:"long",year:"numeric"});return l.charAt(0).toUpperCase()+l.slice(1);}
+// Horas do mês do bônus: o turno conta na noite em que começou (virada às 6h), como no pagamento do dia.
+async function bonusMonthShifts(month){
+ const next=addDaysKey(month+"-01",32).slice(0,7)+"-01";
+ const snap=await getDocs(clockEntriesRangeQuery(month+"-01",next));
+ return snap.docs.map(d=>d.data()).filter(e=>e.entryAt&&(e.employeeId||e.uid)&&workDayKeyAt(e.entryAt.toDate?e.entryAt.toDate():new Date(e.entryAt)).slice(0,7)===month)
+  .map(e=>({employeeId:e.employeeId||e.uid,name:e.employeeName,minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null}));
+}
+async function loadMonthBonus(month){
+ const box=document.getElementById("payBonus");if(!box)return;
+ if(!month)month=closedBonusMonths(workDayKeyAt(),1)[0];
+ box.innerHTML=monthBonusShell(month,'<p class="muted">Calculando o bônus...</p>');
+ try{
+  const goalSnap=await getDoc(doc(db,"goals",month));
+  const goal=goalSnap.exists()?goalSnap.data():null;
+  const [shifts,paySnap,employeeSnap]=await Promise.all([
+   goal?bonusMonthShifts(month):Promise.resolve([]),
+   getDocs(query(collection(db,"goal_bonus_payments"),where("month","==",month))),
+   getDocs(collection(db,"employees"))
+  ]);
+  const payments=paySnap.docs.map(d=>({id:d.id,...d.data()}));
+  monthBonus={month,goal,payments,...buildGoalBonus({goal,shifts,employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()})),payments,isEligible:person=>eligibleForBonusMonth(person,month),monthClosed:isBonusMonthClosed(month,workDayKeyAt())})};
+  renderMonthBonus();
+ }catch(error){console.error("Erro no bônus do mês:",error);monthBonus=null;box.innerHTML=monthBonusShell(month,'<p class="form-error">Não foi possível calcular o bônus do mês. Verifique a conexão.</p>');}
+}
+function monthBonusShell(month,body,open=false,summary=""){
+ const options=closedBonusMonths(workDayKeyAt(),6).map(m=>`<option value="${m}" ${m===month?"selected":""}>${escapeHtml(bonusMonthLabel(m))}</option>`).join("");
+ return `<details class="pay-bonus" ${open?"open":""}><summary>🎯 Bônus da meta (pago 1 vez por mês)${summary?" · "+summary:""}</summary><div class="pay-bonus-body"><label class="pay-bonus-month-pick">Mês fechado<select id="payBonusMonth">${options}</select></label>${body}</div></details>`;
+}
+function renderMonthBonus(){
+ const box=document.getElementById("payBonus"),b=monthBonus;if(!box||!b)return;
+ const label=bonusMonthLabel(b.month),percent=b.percent.toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
+ const rule=[b.fixed?money(b.fixed)+" fixo":"",b.perHour?money(b.perHour)+" por hora":""].filter(Boolean).join(" + ");
+ let body="",summary="",open=false;
+ if(!b.goal){body=`<p class="muted">Não há meta cadastrada para ${escapeHtml(label)}.</p>`;summary="sem meta";}
+ else if(!b.configured){body=`<p class="muted">A meta de ${escapeHtml(label)} não tem bônus configurado (valor fixo ou por hora).</p>`;summary="sem bônus";}
+ else if(!b.reached&&!b.paidTotal){body=`<p class="muted">Meta de ${escapeHtml(label)} em ${percent}: não foi batida, não há bônus.</p>`;summary="meta não batida";}
+ else{
+  const due=b.rows.filter(r=>r.payable),blocked=b.rows.filter(r=>!r.eligible&&r.minutes>0).map(r=>r.name);
+  summary=due.length?`${money(b.dueTotal)} a pagar`:(b.paidTotal?"✓ pago":"nada a pagar");open=due.length>0;
+  const warn=(b.paidWhileNotReached?`<p class="pay-warn">⚠ Já houve pagamento, mas hoje a meta de ${escapeHtml(label)} aparece em ${percent} (abaixo de 100%). Confira se a taxa ou a meta foi corrigida depois.</p>`:"")
+   +(b.rows.some(r=>r.changedAfterPayment&&r.paid)?'<p class="pay-warn">⚠ Alguém tem valor diferente do que foi pago (horas mudaram depois). Os pagamentos não foram alterados.</p>':"");
+  const line=r=>{
+   const calc=r.eligible?[r.fixed?money(r.fixed):"",b.perHour?money(b.perHour)+" × "+r.hours.toLocaleString("pt-BR",{maximumFractionDigits:2})+" h":""].filter(Boolean).join(" + "):"ainda sem 6 meses de casa neste mês";
+   const note=r.paid&&r.changedAfterPayment?`<small class="pay-note">Hoje daria ${money(r.amount)} (diferença ${money(r.amount-r.paidAmount)}).</small>`:"";
+   const action=r.paid
+    ?`<span class="pay-badge">Pago</span><button class="text-button pay-undo" type="button" data-unpay-bonus="${escapeHtml(r.employeeId)}">Desfazer</button>`
+    :(r.payable?`<button class="btn btn-dark" type="button" data-pay-bonus="${escapeHtml(r.employeeId)}">✓ Marcar pago</button>`:"");
+   return `<li class="pay-day ${r.paid?"is-paid":""}"><div class="pay-day-info"><b>${escapeHtml(r.name)}</b><small>${escapeHtml(calc)}</small>${note}</div><div class="pay-day-action"><strong>${money(r.paid?r.paidAmount:r.amount)}</strong>${action}</div></li>`;
+  };
+  body=`<p class="muted">Meta de ${escapeHtml(label)} ${b.reached?"batida":"em "+percent} (${percent}). Regra: ${escapeHtml(rule)}. Recebe quem trabalhou no mês e tinha 6 meses de casa até o fim dele, ou foi liberado no cadastro.${blocked.length?" Sem bônus neste mês: "+escapeHtml(blocked.join(", "))+".":""}</p>${warn}<ul class="pay-days">${b.rows.map(line).join("")}</ul>${due.length>1?`<button class="btn btn-outline" type="button" data-pay-bonus-all="1">Marcar todos como pagos • ${money(b.dueTotal)}</button>`:""}`;
+ }
+ box.innerHTML=monthBonusShell(b.month,body,open,summary);
+}
+// Guarda o que foi usado no cálculo, para conferência futura (meta, realizado, regra, horas).
+function payBonusDoc(row,b){
+ return {month:b.month,employeeId:row.employeeId,employeeName:row.name,status:"paid",amount:row.amount,hours:row.hours,fixed:row.fixed,perHour:row.perHour,
+  rule:"fixed_per_hour",targetAmount:b.target,realizedAmount:b.realized,percent:Number(b.percent.toFixed(1)),eligibleCount:b.eligibleCount,
+  paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
+}
+async function handleBonusClick(event){
+ const pick=event.target.closest("#payBonusMonth");if(pick)return;
+ const button=event.target.closest("[data-pay-bonus],[data-pay-bonus-all],[data-unpay-bonus]");if(!button||!monthBonus)return;
+ const b=monthBonus,message=document.getElementById("payMessage"),label=bonusMonthLabel(b.month);
+ const batch=writeBatch(db);let question="",done="";
+ if(button.dataset.unpayBonus){
+  const prev=b.payments.find(p=>p.employeeId===button.dataset.unpayBonus&&p.status==="paid");if(!prev)return;
+  // Desfazer não apaga: o pagamento anterior vai para o histórico do documento.
+  batch.set(doc(db,"goal_bonus_payments",prev.id),{status:"pending",paidAt:null,paidBy:null,undoneBy:auth.currentUser.uid,updatedAt:serverTimestamp(),
+   history:arrayUnion({amount:Number(prev.amount)||0,hours:Number(prev.hours)||0,paidAt:prev.paidAt||null,paidBy:prev.paidBy||null,undoneAt:Timestamp.now(),undoneBy:auth.currentUser.uid})},{merge:true});
+  question=`Desfazer o pagamento do bônus de ${label} de ${prev.employeeName||"Freelancer"} (${money(prev.amount)})?\nO registro fica guardado no histórico.`;done="Pagamento do bônus desfeito.";
+ }else{
+  const rows=button.dataset.payBonusAll?b.rows.filter(r=>r.payable):b.rows.filter(r=>r.payable&&r.employeeId===button.dataset.payBonus);if(!rows.length)return;
+  rows.forEach(r=>batch.set(doc(db,"goal_bonus_payments",b.month+"_"+r.employeeId),payBonusDoc(r,b),{merge:true}));
+  const total=rows.reduce((s,r)=>s+r.amount,0);
+  question=rows.length===1?`Confirmar que você pagou o bônus de ${label} de ${rows[0].name}: ${money(total)}?${rows[0].pixKey?"\nPIX: "+rows[0].pixKey:""}`:`Confirmar que você pagou o bônus de ${label} de ${rows.length} pessoas: ${money(total)}?`;
+  done=`✓ Bônus de ${label} registrado (${money(total)}).`;
+ }
+ if(!confirm(question))return;
+ button.disabled=true;
+ try{await batch.commit();await loadMonthBonus(b.month);if(message){message.textContent=done;message.className="form-error is-success";}}
+ catch(error){console.error(error);if(message){message.textContent="Não foi possível salvar o bônus. Verifique a conexão.";message.className="form-error";}button.disabled=false;}
+}
+// Pagar antes de lançar a taxa deixa a parte da taxa de fora: se lançar depois, o dia aparece como "mudou depois do pagamento".
+function payNoTaxWarning(days){
+ const missing=days.filter(d=>d.serviceMissing);
+ if(!missing.length)return "";
+ return `⚠ ATENÇÃO: a taxa de serviço de ${missing.map(d=>dateLabel(d.date).slice(0,5)).join(", ")} ainda não foi lançada. Se pagar agora, a parte da taxa fica de fora.\nO melhor é lançar a taxa em Pagamentos > Taxa de serviço antes.\n\n`;
+}
+function findPayDay(key){for(const p of payScreenRows){const d=p.days.find(x=>x.key===key);if(d)return d;}return null;}
+function payDayDoc(day,paid){
+ return paid
+  ?{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"paid",paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,minutes:day.minutes,hours:day.hours,hourlyRate:day.hourlyRate,dayType:day.dayType||null,specialRate:!!day.specialRate,hourAmount:day.hourAmount,serviceAmount:day.serviceAmount,tipAmount:day.tipAmount||0,deductionAmount:day.deductionAmount||0,academyAmount:day.academyAmount||0,adjustments:(day.adjustments||[]).map(a=>({id:a.id,kind:a.kind,amount:a.amount,note:a.note||""})),totalAmount:day.totalAmount,updatedAt:serverTimestamp()}
+  :{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"pending",paidAt:null,paidBy:null,undoneBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
+}
+async function handlePayClick(event){
+ const message=document.getElementById("payMessage");
+ const pix=event.target.closest("[data-copy-pix]");
+ if(pix){try{await navigator.clipboard.writeText(pix.dataset.copyPix);message.textContent="Chave PIX copiada: "+pix.dataset.copyPix;message.className="form-error is-success";}catch(e){message.textContent="Não foi possível copiar. PIX: "+pix.dataset.copyPix;message.className="form-error";}return;}
+ if(event.target.closest("[data-adj-open],[data-adj-del]"))return; // gorjeta/desconto: bindPayAdjustments
+ const button=event.target.closest("[data-pay-day],[data-unpay],[data-pay-person]");if(!button)return;
+ const batch=writeBatch(db);let question="",paid=true,count=0,done="",waLink="",waName="";
+ if(button.dataset.payPerson){
+  const p=payPeople.find(x=>x.employeeId===button.dataset.payPerson);if(!p)return;
+  const days=p.days.filter(d=>d.payable);
+  days.forEach(d=>{batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count++;});
+  const what=days.length+(days.length===1?" dia":" dias");
+  const tips=days.reduce((s,d)=>s+(d.tipAmount||0),0),cuts=days.reduce((s,d)=>s+(d.deductionAmount||0),0);
+  const extra=(tips>0?"\nInclui gorjeta "+money(tips):"")+(cuts>0?"\nJá descontado "+money(cuts):"");
+  question=payNoTaxWarning(days)+`Confirmar que você pagou ${p.name}: ${money(p.payableTotal)}?\n(${what})${extra}${p.pixKey?"\nPIX: "+p.pixKey:""}\n\nO valor sai do total a pagar.`;
+  done=`✓ Pagamento de ${p.name} registrado (${money(p.payableTotal)}). O valor saiu do total a pagar.`;
+  const emp=payScreenEmployees.find(e=>e.id===p.employeeId);
+  waLink=shiftWhatsAppLink(emp?.phone,buildPaymentWhatsAppMessage({name:p.name,amountText:money(p.payableTotal),dates:days.map(d=>d.date),appUrl:location.origin+location.pathname}));
+  waName=p.name;
+ }else if(button.dataset.payDay){
+  const d=findPayDay(button.dataset.payDay);if(!d?.payable)return;
+  batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count=1;question=payNoTaxWarning([d])+`Pagar só ${dateLabel(d.date)} de ${d.name}: ${money(d.totalAmount)}?`;
+ }else if(button.dataset.unpay){
+  const d=findPayDay(button.dataset.unpay);if(!d)return;paid=false;
+  batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,false),{merge:true});count=1;question=`Desfazer o pagamento de ${d.name} em ${dateLabel(d.date)}?`;
+ }
+ if(!count||!confirm(question))return;
+ button.disabled=true;message.textContent="";message.className="form-error";
+ try{await batch.commit();await loadPayScreen();message.textContent=done||(paid?"Pagamento registrado.":"Pagamento desfeito.");message.className="form-error is-success";
+  if(waName)message.append(document.createTextNode(" O aviso aparece para a pessoa quando ela abrir o app."));
+  if(waLink){const a=document.createElement("a");a.className="btn btn-outline pay-wa-btn";a.href=waLink;a.target="_blank";a.rel="noopener";a.textContent="📲 Avisar "+String(waName).trim().split(/\s+/)[0]+" no WhatsApp";message.append(document.createElement("br"),a);}}
+ catch(error){console.error(error);message.textContent="Não foi possível salvar. Verifique a conexão.";button.disabled=false;}
+}
+// --- Gorjeta e desconto (pay_adjustments) ---
+// Um formulário só: abre no topo (escolhe a pessoa) ou dentro do card da pessoa.
+// Gorjeta soma e desconto diminui o valor do dia; ao pagar, fica gravado no pagamento.
+let payAdjKind="tip";
+function payAdjSetKind(kind){
+ payAdjKind=kind==="deduction"?"deduction":"tip";
+ document.querySelectorAll("[data-adj-kind]").forEach(b=>{const on=b.dataset.adjKind===payAdjKind;b.classList.toggle("is-active",on);b.setAttribute("aria-pressed",String(on));});
+ const save=document.getElementById("payAdjSave"),note=document.getElementById("payAdjNote"),form=document.getElementById("payAdjForm");
+ if(save)save.textContent=payAdjKind==="tip"?"Lançar gorjeta":"Lançar desconto";
+ if(note)note.placeholder=payAdjKind==="tip"?"Ex.: mesa 12":"Ex.: porção de batata, 2 cervejas";
+ form?.classList.toggle("is-deduction",payAdjKind==="deduction");
+}
+// Antes de redesenhar a lista, devolve o formulário para o topo (senão ele some junto com o card).
+function payAdjParkForm(){
+ const form=document.getElementById("payAdjForm"),anchor=document.querySelector(".pay-screen .pay-adj-open");
+ if(form&&anchor&&form.previousElementSibling!==anchor)anchor.after(form);
+}
+function payAdjOpen(employeeId){
+ const form=document.getElementById("payAdjForm"),select=document.getElementById("payAdjEmployee");if(!form||!select)return;
+ const active=payScreenEmployees.filter(e=>e.status==="active"||e.id===employeeId).sort((a,b)=>String(a.fullName||"").localeCompare(String(b.fullName||""),"pt-BR"));
+ select.innerHTML='<option value="">Escolha a pessoa</option>'+active.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(e.fullName||"Freelancer")}</option>`).join("");
+ select.value=employeeId||"";
+ select.closest("label").hidden=!!employeeId;
+ document.getElementById("payAdjAmount").value="";document.getElementById("payAdjNote").value="";
+ document.getElementById("payAdjDate").value=workDayKeyAt();
+ document.getElementById("payAdjError").textContent="";
+ payAdjSetKind("tip");
+ const slot=employeeId?document.querySelector(`[data-adj-slot="${CSS.escape(employeeId)}"]`):null;
+ if(slot)slot.after(form);else payAdjParkForm();
+ form.hidden=false;
+ try{form.scrollIntoView({block:"nearest",behavior:"smooth"});}catch(e){}
+ document.getElementById("payAdjAmount").focus();
+}
+function payAdjClose(){const form=document.getElementById("payAdjForm");if(form){form.hidden=true;payAdjParkForm();}}
+async function payAdjSave(event){
+ event.preventDefault();
+ const err=document.getElementById("payAdjError"),save=document.getElementById("payAdjSave");
+ const employeeId=document.getElementById("payAdjEmployee").value,date=document.getElementById("payAdjDate").value;
+ const amount=parseMoneyInput(document.getElementById("payAdjAmount").value),note=document.getElementById("payAdjNote").value.trim().slice(0,80);
+ const person=payScreenEmployees.find(e=>e.id===employeeId);
+ err.className="form-error";
+ if(!person){err.textContent="Escolha a pessoa.";return;}
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){err.textContent="Escolha o dia.";return;}
+ if(!(amount>0)||amount>10000){err.textContent="Digite um valor válido, por exemplo 15,50.";return;}
+ if(findPayDay(date+"_"+employeeId)?.paid){err.textContent="Esse dia já foi pago para essa pessoa. Lance em outro dia (por exemplo hoje) ou desfaça o pagamento do dia.";return;}
+ const data={date,employeeId,employeeName:person.fullName||"Freelancer",kind:payAdjKind,amount,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
+ if(note)data.note=note;
+ save.disabled=true;
+ try{
+  await setDoc(doc(collection(db,"pay_adjustments")),data);
+  payAdjClose();
+  const message=document.getElementById("payMessage");
+  const outside=date<document.getElementById("payFrom").value||date>document.getElementById("payTo").value;
+  if(message){message.textContent=`✓ ${payAdjKind==="tip"?"Gorjeta":"Desconto"} de ${money(amount)} lançado para ${person.fullName||"Freelancer"} em ${dateLabel(date).slice(0,5)}.`+(outside?" Esse dia está fora do período da tela.":"");message.className="form-error is-success";}
+  await loadPayScreen();
+ }catch(error){
+  console.error("Erro ao lançar gorjeta/desconto:",error);
+  err.textContent=error?.code==="permission-denied"?"Não foi possível lançar: o dia pode já estar pago, ou a regra nova do Firestore ainda não foi publicada.":"Não foi possível salvar. Verifique a conexão.";
+ }finally{save.disabled=false;}
+}
+async function payAdjDelete(id){
+ let found=null;
+ for(const p of payScreenRows)for(const d of p.days){const a=(d.adjustments||[]).find(x=>x.id===id);if(a)found={a,d};}
+ if(!found||found.d.paid)return;
+ const {a,d}=found,message=document.getElementById("payMessage");
+ if(!confirm(`Apagar ${a.kind==="tip"?"a gorjeta":a.kind==="academy"?"o crédito da Academia":"o desconto"} de ${money(a.amount)} de ${d.name} em ${dateLabel(d.date).slice(0,5)}?`))return;
+ try{await deleteDoc(doc(db,"pay_adjustments",id));await loadPayScreen();if(message){message.textContent="Lançamento apagado.";message.className="form-error is-success";}}
+ catch(error){console.error(error);if(message){message.textContent="Não foi possível apagar (o dia pode já estar pago).";message.className="form-error";}}
+}
+function bindPayAdjustments(){
+ const screen=document.querySelector(".pay-screen"),form=document.getElementById("payAdjForm");if(!screen||!form||screen.dataset.adjBound)return;screen.dataset.adjBound="1";
+ screen.addEventListener("click",event=>{
+  const open=event.target.closest("[data-adj-open]");if(open){event.preventDefault();payAdjOpen(open.dataset.adjOpen);return;}
+  const del=event.target.closest("[data-adj-del]");if(del){event.preventDefault();payAdjDelete(del.dataset.adjDel);return;}
+  const kind=event.target.closest("[data-adj-kind]");if(kind){event.preventDefault();payAdjSetKind(kind.dataset.adjKind);}
+ });
+ form.addEventListener("submit",payAdjSave);
+ document.getElementById("payAdjCancel").addEventListener("click",payAdjClose);
+}
+// --- Histórico de pagamentos: quanto foi pago e quando (pela data em que marcou pago) ---
+// Lê daily_payments e goal_bonus_payments pelo paidAt do período; só leituras, sem regra nova.
+let payHistoryLoaded=false,payHistoryData=null,payHistKind="all";
+function payHistoryTemplate(){
+ const panel=document.createElement("div");panel.className="panel pay-screen pay-history";
+ panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período do pagamento"><button class="btn btn-outline" type="button" data-hist-range="month">Este mês</button><button class="btn btn-outline" type="button" data-hist-range="last">Mês passado</button></div><label class="pay-hist-person">Pessoa<select id="payHistPerson"><option value="">Todos</option></select></label><div class="pay-quick pay-hist-kind" role="group" aria-label="O que mostrar"><button class="btn btn-outline is-active" type="button" data-hist-kind="all">Tudo</button><button class="btn btn-outline" type="button" data-hist-kind="tip">Só gorjetas</button><button class="btn btn-outline" type="button" data-hist-kind="deduction">Só descontos</button></div><details class="pay-more"><summary>Outro período</summary><div class="pay-period"><label>Pago de<input id="payHistFrom" type="date"></label><label>até<input id="payHistTo" type="date"></label></div></details></div><div id="payHistSummary" class="pay-summary"></div><div id="payHistList" class="pay-hist-list"><p class="muted">Abra para ver os pagamentos.</p></div><details class="pay-more pay-hist-help"><summary>ⓘ Como funciona</summary><p class="muted">Mostra o que foi marcado como pago na tela Pagar (e o bônus da meta), pela data em que você marcou. Dias pagos juntos no mesmo "Marcar pago" aparecem como um pagamento só. Se desfizer um pagamento, ele sai daqui.</p></details>`;
+ return panel;
+}
+function setPayHistRange(kind){
+ const r=historyRange(kind,todayKey());
+ document.getElementById("payHistFrom").value=r.from;document.getElementById("payHistTo").value=r.to;
+ document.querySelectorAll("[data-hist-range]").forEach(b=>b.classList.toggle("is-active",b.dataset.histRange===kind));
+ loadPayHistory();
+}
+function bindPayHistory(){
+ const tab=document.getElementById("payments-tab-history");if(!tab)return;
+ payHistoryLoaded=false;payHistoryData=null;payHistKind="all";
+ tab.addEventListener("click",()=>{if(!payHistoryLoaded){payHistoryLoaded=true;setPayHistRange("month");}});
+ document.querySelectorAll("[data-hist-range]").forEach(b=>b.addEventListener("click",()=>setPayHistRange(b.dataset.histRange)));
+ ["payHistFrom","payHistTo"].forEach(id=>document.getElementById(id).addEventListener("change",()=>{document.querySelectorAll("[data-hist-range]").forEach(b=>b.classList.remove("is-active"));loadPayHistory();}));
+ document.getElementById("payHistPerson").addEventListener("change",renderPayHistory);
+ document.querySelectorAll("[data-hist-kind]").forEach(b=>b.addEventListener("click",()=>{payHistKind=b.dataset.histKind;document.querySelectorAll("[data-hist-kind]").forEach(x=>x.classList.toggle("is-active",x===b));renderPayHistory();}));
+}
+async function loadPayHistory(){
+ const list=document.getElementById("payHistList"),from=document.getElementById("payHistFrom")?.value,to=document.getElementById("payHistTo")?.value;
+ if(!list)return;
+ if(!from||!to||from>to){list.innerHTML='<p class="form-error">Confira o período.</p>';return;}
+ list.innerHTML='<p class="muted">Carregando...</p>';
+ try{
+  const start=Timestamp.fromDate(saoPauloDayStart(from)),end=Timestamp.fromDate(saoPauloDayStart(addDaysKey(to,1)));
+  const [paySnap,bonusSnap,employeeSnap]=await Promise.all([
+   getDocs(query(collection(db,"daily_payments"),where("paidAt",">=",start),where("paidAt","<",end))),
+   getDocs(query(collection(db,"goal_bonus_payments"),where("paidAt",">=",start),where("paidAt","<",end))),
+   payScreenEmployees.length?Promise.resolve(null):getDocs(collection(db,"employees"))
+  ]);
+  const employees=employeeSnap?employeeSnap.docs.map(d=>({id:d.id,...d.data()})):payScreenEmployees;
+  payHistoryData={payments:paySnap.docs.map(d=>d.data()),bonuses:bonusSnap.docs.map(d=>d.data()),names:Object.fromEntries(employees.filter(e=>e.fullName).map(e=>[e.id,e.fullName]))};
+  renderPayHistory();
+ }catch(error){console.error("Erro no histórico de pagamentos:",error);list.innerHTML='<p class="form-error">Não foi possível carregar o histórico. Verifique a conexão e tente novamente.</p>';}
+}
+function payHistWeekday(date){const l=new Date(date+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"2-digit"});return l.charAt(0).toUpperCase()+l.slice(1);}
+function payHistItem(it){
+ const days=it.days.map(d=>d.date.slice(8,10)+"/"+d.date.slice(5,7));
+ const what=it.kind==="bonus"?"🎯 Bônus da meta • "+it.months.map(m=>bonusMonthLabel(m)).join(", "):(it.days.length===1?"1 dia: ":it.days.length+" dias: ")+days.join(", ")+(it.minutes?" • "+clockFormatMinutes(it.minutes):"");
+ const parts=[];
+ if(it.hourAmount>0)parts.push("horas "+money(it.hourAmount));
+ if(it.serviceAmount>0)parts.push("taxa "+money(it.serviceAmount));
+ if(it.tipAmount>0)parts.push("gorjeta "+money(it.tipAmount));
+ if(it.deductionAmount>0)parts.push("desconto −"+money(it.deductionAmount));
+ const detail=it.kind==="days"&&it.days.length>1?`<details class="pay-details"><summary>Ver dias</summary><ul class="pay-days">${it.days.map(d=>`<li class="pay-day"><div class="pay-day-info"><b>${dateLabel(d.date)}</b>${d.minutes?`<small>${clockFormatMinutes(d.minutes)}</small>`:""}</div><div class="pay-day-action"><strong>${money(d.amount)}</strong></div></li>`).join("")}</ul></details>`:"";
+ return `<li class="pay-hist-item"><div class="pay-hist-row"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(it.name))}</span><div class="pay-who"><b>${escapeHtml(it.name)}</b><small>${escapeHtml(what)}</small>${parts.length?`<small>${parts.join(" + ")}</small>`:""}</div><div class="pay-card-total"><strong>${money(it.amount)}</strong><small>às ${escapeHtml(it.paidTime)}</small></div></div>${detail}</li>`;
+}
+// Extrato consolidado do período: quanto foi de horas, taxa, gorjeta, desconto e bônus.
+function payHistExtrato(t){
+ const rows=[["Horas",t.hourAmount,""],["Taxa de serviço",t.serviceAmount,""],["Gorjetas",t.tipAmount,"is-tip"],["Descontos",t.deductionAmount,"is-deduction"]];
+ if(t.bonusAmount>0)rows.push(["Bônus da meta",t.bonusAmount,""]);
+ return `<dl class="pay-hist-extrato">${rows.map(([label,value,cls])=>`<div class="${cls}"><dt>${label}</dt><dd>${cls==="is-deduction"&&value>0?"−":""}${money(value)}</dd></div>`).join("")}</dl>`;
+}
+function payHistParts(p){
+ const parts=[];
+ if(p.hourAmount>0)parts.push("horas "+money(p.hourAmount));
+ if(p.serviceAmount>0)parts.push("taxa "+money(p.serviceAmount));
+ parts.push(`<span class="is-tip">gorjeta ${money(p.tipAmount)}</span>`);
+ parts.push(`<span class="is-deduction">desconto ${p.deductionAmount>0?"−":""}${money(p.deductionAmount)}</span>`);
+ if(p.bonusAmount>0)parts.push("bônus "+money(p.bonusAmount));
+ return parts.join(" • ");
+}
+// Filtro "Só gorjetas" / "Só descontos": total do período, quem recebeu/teve e em quais dias.
+function renderPayHistKind(h,who,summary,list,select){
+ const v=adjustmentView(h,payHistKind),tip=v.kind==="tip",label=tip?"gorjetas":"descontos",sign=tip?"":"−",cls=tip?"is-tip":"is-deduction";
+ const fmt=a=>(a>0?sign:"")+money(a);
+ summary.innerHTML=`<div class="pay-summary-main pay-hist-kind-total ${cls}"><span>Total de ${label}${who?" de "+escapeHtml(who):""}</span><b>${fmt(v.total)}</b><small>${v.days?v.days+(v.days===1?" dia":" dias")+(who?"":" • "+v.people.length+(v.people.length===1?" pessoa":" pessoas")):"Nada no período"}</small></div>`+(!who&&v.people.length?`<div class="pay-hist-people pay-hist-kind-people"><b class="pay-hist-kind-title">Por pessoa</b><ul>${v.people.map(p=>`<li><div class="pay-hist-person-row"><button class="text-button" type="button" data-hist-person="${escapeHtml(p.employeeId)}">${escapeHtml(p.name)}</button><b class="${cls}">${fmt(p.amount)}</b></div><small class="pay-hist-person-parts">${p.days+(p.days===1?" dia":" dias")}</small></li>`).join("")}</ul></div>`:"");
+ summary.querySelectorAll("[data-hist-person]").forEach(b=>b.addEventListener("click",()=>{select.value=b.dataset.histPerson;renderPayHistory();}));
+ list.innerHTML=v.items.length?v.byDate.map(d=>`<section class="pay-hist-day"><h3><span>Pago ${escapeHtml(payHistWeekday(d.date).toLowerCase())}</span><b class="${cls}">${fmt(d.total)}</b></h3><ul>${d.items.map(it=>`<li class="pay-hist-item"><div class="pay-hist-row"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(it.name))}</span><div class="pay-who"><b>${escapeHtml(it.name)}</b><small>${it.days.map(x=>escapeHtml(x.date.slice(8,10)+"/"+x.date.slice(5,7))+(it.days.length>1?" "+fmt(x.amount):"")).join(" • ")}</small></div><div class="pay-card-total"><strong class="${cls}">${fmt(it.amount)}</strong></div></div></li>`).join("")}</ul></section>`).join(""):`<p class="pay-empty">Nenhum${tip?"a gorjeta":" desconto"} nos pagamentos deste período.</p>`;
+}
+function renderPayHistory(){
+ const list=document.getElementById("payHistList"),summary=document.getElementById("payHistSummary"),select=document.getElementById("payHistPerson");
+ if(!list||!payHistoryData)return;
+ const all=buildPayHistory(payHistoryData);
+ const chosen=select.value;
+ const known=new Map(all.people.map(p=>[p.employeeId,p.name]));
+ payScreenEmployees.forEach(e=>{if(e.fullName&&!known.has(e.id)&&e.status!=="inactive")known.set(e.id,e.fullName);});
+ if(chosen&&!known.has(chosen))known.set(chosen,select.selectedOptions[0]?.textContent||"Pessoa");
+ select.innerHTML=`<option value="">Todos</option>`+[...known].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,name])=>`<option value="${escapeHtml(id)}" ${id===chosen?"selected":""}>${escapeHtml(name)}</option>`).join("");
+ const h=chosen?buildPayHistory({...payHistoryData,employeeId:chosen}):all;
+ const who=chosen?known.get(chosen):"";
+ if(payHistKind!=="all"){renderPayHistKind(h,who,summary,list,select);return;}
+ summary.innerHTML=`<div class="pay-summary-main"><span>Total pago${who?" a "+escapeHtml(who):""}</span><b>${money(h.total)}</b><small>${h.count?h.count+(h.count===1?" pagamento":" pagamentos"):"Nenhum pagamento"}</small></div>`+(h.count?payHistExtrato(h.totals):"")+(!chosen&&h.people.length>1?`<details class="pay-hist-people"><summary>Por pessoa (${h.people.length})</summary><ul>${h.people.map(p=>`<li><div class="pay-hist-person-row"><button class="text-button" type="button" data-hist-person="${escapeHtml(p.employeeId)}">${escapeHtml(p.name)}</button><b>${money(p.total)}</b></div><small class="pay-hist-person-parts">${payHistParts(p)}</small></li>`).join("")}</ul></details>`:"");
+ summary.querySelectorAll("[data-hist-person]").forEach(b=>b.addEventListener("click",()=>{select.value=b.dataset.histPerson;renderPayHistory();}));
+ list.innerHTML=h.count?h.byDate.map(d=>`<section class="pay-hist-day"><h3><span>${escapeHtml(payHistWeekday(d.date))}</span><b>${money(d.total)}</b></h3><ul>${d.items.map(payHistItem).join("")}</ul></section>`).join(""):'<p class="pay-empty">Nenhum pagamento marcado neste período.</p>';
+}
+function payrollTemplate(view){
+ const point=view==="timeclock",title=point?"Ponto":"Pagamentos",subtitle=point?"Confira e corrija as marcações de ponto da equipe.":"Veja quanto pagar a cada pessoa e marque o que já pagou.";
+ const tabs=point?[["entries","Conferir e corrigir"],["report","Relatório por período"]]:[["pay","Pagar"],["history","Histórico"],["service","Taxa de serviço"],["rates","Valor da hora"]];
+ return `<div class="welcome-row"><div><div class="eyebrow">GESTÃO DA EQUIPE</div><h1>${title}</h1><p class="muted">${subtitle}</p></div></div><div class="ops-tabs-wrap"><div class="ops-tabs" role="tablist" aria-label="Seções de ${title}">${tabs.map(([key,label],index)=>`<button class="ops-tab" type="button" role="tab" id="${view}-tab-${key}" aria-controls="${view}-panel-${key}" aria-selected="${index===0}" tabindex="${index===0?0:-1}" data-ops-tab="${key}">${label}</button>`).join("")}</div><div class="ops-tab-panels" id="opsTabPanels"></div></div><template id="opsSource">${legacyPayrollMarkup()}</template>`;
+}
+function mountPayrollTabs(view){
+ const point=view==="timeclock",source=document.getElementById("opsSource")?.content,host=document.getElementById("opsTabPanels");
+ if(!source||!host)return;
+ const keys=point?["entries","report"]:["pay","history","service","rates"];
+ const panels=new Map(keys.map((key,index)=>{
+  const panel=document.createElement("section");panel.className="ops-tab-panel";panel.id=view+"-panel-"+key;panel.setAttribute("role","tabpanel");panel.setAttribute("aria-labelledby",view+"-tab-"+key);panel.hidden=index!==0;host.append(panel);return [key,panel];
+ }));
+ const move=(selector,key)=>{const node=source.querySelector(selector);if(node)panels.get(key).append(node);return node;};
+ if(point){
+  const clockPanel=source.querySelector("#timeClockAdminList")?.closest(".panel");
+  if(clockPanel)panels.get("entries").append(clockPanel);
+  panels.get("report").append(clockReportTemplate());
+ }else{
+  panels.get("pay").append(payScreenTemplate());
+  panels.get("history").append(payHistoryTemplate());
+  const service=source.querySelector("#serviceForm")?.closest(".panel");if(service)panels.get("service").append(service);
+  const serviceHistory=source.querySelector("#serviceHistory")?.closest(".panel");if(serviceHistory)panels.get("service").append(serviceHistory);
+  const rates=source.querySelector("#payrollRates")?.closest(".panel");if(rates)panels.get("rates").append(rates);
+ }
+ document.querySelectorAll(".ops-tabs").forEach(tablist=>{
+  const buttons=[...tablist.querySelectorAll('[role="tab"]')];
+  const activate=(button,focus=false)=>{buttons.forEach(tab=>{const selected=tab===button;tab.setAttribute("aria-selected",String(selected));tab.tabIndex=selected?0:-1;const panel=document.getElementById(tab.getAttribute("aria-controls"));if(panel)panel.hidden=!selected;});if(focus)button.focus();};
+  buttons.forEach((button,index)=>{
+   button.addEventListener("click",()=>activate(button));
+   button.addEventListener("keydown",event=>{let next=null;if(event.key==="ArrowRight")next=(index+1)%buttons.length;else if(event.key==="ArrowLeft")next=(index+buttons.length-1)%buttons.length;else if(event.key==="Home")next=0;else if(event.key==="End")next=buttons.length-1;if(next!==null){event.preventDefault();activate(buttons[next],true);}});
+  });
+ });
+}
+function clockReportTemplate(){
+ const today=todayKey(),monthStart=today.slice(0,8)+"01";
+ const panel=document.createElement("div");panel.className="panel";panel.innerHTML=`<div class="panel-heading"><div><div class="eyebrow">CONFERÊNCIA DE MARCAÇÕES</div><h2>Relatório de ponto</h2></div></div><div class="clock-report-fields"><label>De<input id="clockReportFrom" type="date" value="${monthStart}"></label><label>Até<input id="clockReportTo" type="date" value="${today}"></label><label>Freelancer<select id="clockReportEmployee"><option value="">Todos</option></select></label><button class="btn btn-dark" id="generateClockReport" type="button">Gerar relatório</button></div><div id="clockReportResults"><p class="muted">Escolha o período e gere o relatório.</p></div>`;
+ return panel;
+}
+async function loadClockReport(){
+ const target=document.getElementById("clockReportResults"),from=document.getElementById("clockReportFrom")?.value,to=document.getElementById("clockReportTo")?.value,employeeId=document.getElementById("clockReportEmployee")?.value||"";
+ if(!target)return;
+ if(!from||!to||from>to){target.innerHTML='<p class="form-error">Confira o intervalo informado.</p>';return;}
+ target.innerHTML='<p class="muted">Gerando relatório...</p>';
+ try{
+  const snap=await getDocs(clockEntriesRangeQuery(from,to)),rows=snap.docs.map(item=>({id:item.id,...item.data()})).filter(entry=>{const day=clockEntryDayKey(entry.entryAt);return day>=from&&day<=to&&(!employeeId||(entry.employeeId||entry.uid)===employeeId);}).sort((a,b)=>(a.entryAt?.toMillis?.()||0)-(b.entryAt?.toMillis?.()||0));
+  const minutes=rows.reduce((sum,entry)=>sum+(entry.exitAt?clockDurationMinutes(entry.entryAt,entry.exitAt)||0:0),0);
+  const body=rows.map(entry=>{const entryDay=clockEntryDayKey(entry.entryAt),exitDay=entry.exitAt?clockEntryDayKey(entry.exitAt):"",exit=entry.exitAt?(exitDay!==entryDay?dateLabel(exitDay)+" "+clockTimeLabel(entry.exitAt):clockTimeLabel(entry.exitAt)):"Em aberto";return `<tr><td>${dateLabel(entryDay)}</td><td>${escapeHtml(entry.employeeName||"Freelancer")}</td><td>${clockTimeLabel(entry.entryAt)}</td><td>${exit}</td><td>${entry.exitAt?clockDuration(entry.entryAt,entry.exitAt):"Em andamento"}</td></tr>`;}).join("");
+  target.innerHTML=rows.length?`<div class="clock-report-summary">${rows.length} marcação(ões) • ${clockFormatMinutes(minutes)} encerradas <button class="btn btn-outline" id="downloadClockReportCsv" type="button">Baixar planilha (CSV)</button></div><div class="table-scroll"><table class="clock-report-table"><thead><tr><th>Data do turno</th><th>Freelancer</th><th>Entrada</th><th>Saída</th><th>Total</th></tr></thead><tbody>${body}</tbody></table></div>`:'<p class="muted">Nenhuma marcação encontrada nesse intervalo.</p>';
+  document.getElementById("downloadClockReportCsv")?.addEventListener("click",()=>downloadClockReportCsv(rows,from,to));
+ }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível gerar o relatório de ponto.</p>';}
+}
+// Planilha do relatório: ";" e BOM para abrir certo no Excel em português.
+function downloadClockReportCsv(rows,from,to){
+ const cell=value=>{const text=String(value??"");return /[";\n]/.test(text)?'"'+text.replace(/"/g,'""')+'"':text;};
+ const lines=[["Data do turno","Freelancer","Entrada","Data da saída","Saída","Horas (decimal)","Total"]];
+ rows.forEach(entry=>{const entryDay=clockEntryDayKey(entry.entryAt),exitDay=entry.exitAt?clockEntryDayKey(entry.exitAt):"",mins=entry.exitAt?clockDurationMinutes(entry.entryAt,entry.exitAt)||0:0;
+  lines.push([dateLabel(entryDay),entry.employeeName||"Freelancer",clockTimeLabel(entry.entryAt),exitDay?dateLabel(exitDay):"",entry.exitAt?clockTimeLabel(entry.exitAt):"Em aberto",entry.exitAt?(mins/60).toFixed(2).replace(".",","):"",entry.exitAt?clockFormatMinutes(mins):""]);});
+ const blob=new Blob(["\ufeff"+lines.map(line=>line.map(cell).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download=`ponto-${from}-a-${to}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function selectedServiceWorkers(){return serviceRecipients.filter(r=>r.selected);}
+function servicePercentValue(){return normalizePayoutPercent(document.getElementById("servicePercent")?.value);}
+// Percentual padrão = o da última noite lançada (noites antigas = 100%). Uma leitura só.
+async function loadDefaultServicePercent(){
+ if(serviceDefaultPercent!==null)return serviceDefaultPercent;
+ try{const snap=await getDocs(query(collection(db,"service_nights"),orderBy("date","desc"),limit(1)));serviceDefaultPercent=snap.empty?100:serviceNightPercent(snap.docs[0].data());serviceDefaultMethod=snap.empty?"equal":serviceNightMethod(snap.docs[0].data());}
+ catch(error){console.warn("RH Città - percentual padrão da taxa:",error);serviceDefaultPercent=100;}
+ return serviceDefaultPercent;
+}
+async function ensureServiceTeam(){
+ if(serviceTeam.length)return serviceTeam;
+ try{const snap=await getDocs(collection(db,"employees"));serviceTeam=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(p=>p.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));}
+ catch(error){console.warn("RH Città - equipe para a taxa:",error);}
+ return serviceTeam;
+}
+function syncServiceMethodChips(){
+ document.querySelectorAll("[data-service-method]").forEach(b=>{const on=b.dataset.serviceMethod===serviceMethod;b.classList.toggle("selected",on);b.setAttribute("aria-pressed",String(on));b.disabled=serviceNightLocked;});
+}
+function serviceRecipientMinutes(uid){return serviceDayMinutes.get(uid)||0;}
+// Parcelas da noite conforme a forma escolhida. Em "por horas", quem não tem horas fica em skipped.
+function computeServiceShares(payout,workers){
+ if(serviceMethod==="hours")return buildHourlyServiceShares(payout,workers.map(w=>({uid:w.uid,name:w.name,minutes:serviceRecipientMinutes(w.uid)})));
+ return {shares:buildDailyServiceShares(payout,workers),skipped:[],totalMinutes:0};
+}
+function serviceHoursReady(workers){return serviceMethod!=="hours"||workers.some(w=>serviceRecipientMinutes(w.uid)>0);}
+function syncServicePercentChips(){
+ syncServiceMethodChips();
+ const value=servicePercentValue();
+ document.querySelectorAll("[data-service-percent]").forEach(b=>{const on=Number(b.dataset.servicePercent)===value;b.classList.toggle("selected",on);b.setAttribute("aria-pressed",String(on));b.disabled=serviceNightLocked;});
+}
+function renderServiceRecipients(){
+ const target=document.getElementById("serviceTeamButtons");if(!target)return;
+ target.innerHTML=serviceRecipients.length?serviceRecipients.map(r=>`<button type="button" class="employee-choice ${r.selected?"selected":""}" data-service-recipient="${escapeHtml(r.uid)}" aria-pressed="${r.selected}" ${serviceNightLocked?"disabled":""}>${r.selected?"✓ ":""}${escapeHtml(r.name)}${serviceMethod==="hours"&&serviceRecipientMinutes(r.uid)>0?` <small>${formatShareHours(serviceRecipientMinutes(r.uid))}</small>`:""}${r.worked?"":' <small>(sem ponto)</small>'}</button>`).join(""):'<p class="muted">Ninguém com ponto fechado nesta data. Se alguém deve receber, adicione abaixo.</p>';
+ const select=document.getElementById("serviceAddPerson");
+ if(select){const have=new Set(serviceRecipients.map(r=>r.uid)),options=serviceTeam.filter(p=>!have.has(p.uid));select.innerHTML='<option value="">Escolher pessoa...</option>'+options.map(p=>`<option value="${escapeHtml(p.uid)}">${escapeHtml(p.fullName||"Freelancer")}</option>`).join("");select.disabled=serviceNightLocked||!options.length;}
+ const button=document.getElementById("saveServiceBtn");if(button)button.disabled=serviceNightLocked||!selectedServiceWorkers().length||!serviceHoursReady(selectedServiceWorkers());
+ const percentInput=document.getElementById("servicePercent");if(percentInput)percentInput.disabled=serviceNightLocked;
+ updateServicePreview();
+}
+function toggleServiceRecipient(uid){
+ if(serviceNightLocked)return;
+ const r=serviceRecipients.find(x=>x.uid===uid);if(!r)return;
+ r.selected=!r.selected;renderServiceRecipients();
+}
+function addServiceRecipient(uid){
+ if(!uid||serviceNightLocked)return;
+ const person=serviceTeam.find(p=>p.uid===uid);if(!person)return;
+ const existing=serviceRecipients.find(r=>r.uid===uid);
+ if(existing)existing.selected=true;
+ else{const added={uid,name:person.fullName||"Freelancer"};serviceAddedRecipients.push(added);serviceRecipients.push({...added,worked:false,selected:true});serviceRecipients.sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));}
+ renderServiceRecipients();
+}
+function renderServiceOpenWarning(date){
+ const box=document.getElementById("serviceOpenWarning");if(!box)return;
+ if(!serviceOpenShifts.length){box.innerHTML="";return;}
+ box.innerHTML=`<div class="status-panel service-open-panel"><span class="status-dot"></span><div><b>${serviceOpenShifts.length===1?"1 pessoa está":serviceOpenShifts.length+" pessoas estão"} com a saída em aberto e fica${serviceOpenShifts.length===1?"":"m"} fora do rateio</b>${serviceOpenShifts.map(x=>`<div class="service-open-row"><span>${escapeHtml(x.name)} • entrou ${escapeHtml(x.entry)}</span><button class="btn btn-outline btn-small" type="button" data-fix-open-exit="${escapeHtml(x.id)}" data-fix-date="${escapeHtml(date)}">Registrar saída</button></div>`).join("")}</div></div>`;
+}
+// Leva ao Ponto do dia já com o formulário de saída aberto para aquela marcação.
+function openExitFix(entryId,date){
+ pendingExitFixId=entryId;navigate("timeclock");
+ const filter=document.getElementById("clockDayFilter");if(filter&&date){filter.value=date;loadTimeClockAdmin();}
+}
+function updateServicePreview(){
+ const amount=Number(document.getElementById("serviceAmount")?.value)||0,percent=servicePercentValue(),workers=selectedServiceWorkers(),preview=document.getElementById("servicePreview"),count=document.getElementById("serviceSelectedCount");
+ syncServicePercentChips();
+ if(!preview)return;if(count)count.textContent=workers.length+` de ${serviceRecipients.length} recebe${workers.length===1?"":"m"}`;
+ const payout=servicePayoutAmount(amount,percent);
+ const saveBtn=document.getElementById("saveServiceBtn");if(saveBtn&&!serviceNightLocked)saveBtn.disabled=!workers.length||!serviceHoursReady(workers);
+ if(amount&&percent&&workers.length&&!serviceHoursReady(workers)){preview.innerHTML='<p class="muted">Ninguém marcado tem horas no ponto nesta data. Use "Igual para todos" ou registre o ponto antes.</p>';return;}
+ if(!amount||!percent||!workers.length||payout<=0){preview.innerHTML=`<p class="muted">${!percent&&amount?"Escolha quanto da taxa vai para a equipe (1 a 100%).":!workers.length&&amount?"Marque pelo menos uma pessoa para receber.":"Informe o valor e o percentual para ver quanto cada um recebe."}</p>`;return;}
+ const {shares,skipped,totalMinutes}=computeServiceShares(payout,workers),share=payout/shares.length,byHours=serviceMethod==="hours";
+ const methodRow=byHours?`<div class="service-total"><span>${shares.length} ${shares.length===1?"pessoa":"pessoas"} • por horas (${formatShareHours(totalMinutes)} no total)</span><b>${money(totalMinutes?payout/(totalMinutes/60):0)}/h</b></div>`:`<div class="service-total"><span>${workers.length} ${workers.length===1?"pessoa":"pessoas"} • divisão igual</span><b>${money(share)} cada</b></div>`;
+ const skippedNote=skipped.length?`<p class="muted service-skipped">Sem horas no ponto, fica${skipped.length===1?"":"m"} fora: ${escapeHtml(skipped.map(x=>x.name).join(", "))}.</p>`:"";
+ preview.innerHTML=`<div class="service-total"><span>Taxa captada na noite (10%)</span><b>${money(amount)}</b></div><div class="service-total"><span>Para a equipe (${percent.toLocaleString("pt-BR")}%)</span><b>${money(payout)}</b></div>${percent<100?`<div class="service-total"><span>Fica com a casa</span><b>${money(amount-payout)}</b></div>`:""}${methodRow}<div class="service-shares">${shares.map(w=>`<div><span>${escapeHtml(w.name)}${byHours?` <small>${formatShareHours(w.minutes)}</small>`:""}</span><b>${money(w.amount)}</b></div>`).join("")}</div>${skippedNote}`;
+}
+async function loadServiceTeamForDate(){
+ const target=document.getElementById("serviceTeamButtons"),date=document.getElementById("serviceDate")?.value;if(!target||!date)return;
+ target.innerHTML='<p class="muted">Consultando registros de trabalho...</p>';serviceDayWorkers=[];serviceDayMinutes=new Map();serviceOpenShifts=[];renderServiceOpenWarning(date);
+ try{
+  const [clockSnap,payrollSnap,existingSnap,defaultPercent]=await Promise.all([getDocs(clockEntriesRangeQuery(date,date)),getDocs(query(collection(db,"payroll_entries"),where("date","==",date))),getDocs(query(collection(db,"service_nights"),where("date","==",date))),loadDefaultServicePercent(),ensureServiceTeam()]);
+  const workers=new Map();
+  const minutes=new Map();
+  clockSnap.docs.forEach(d=>{const x=d.data();if(x.entryAt&&x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId){workers.set(x.employeeId,{uid:x.employeeId,name:x.employeeName||"Freelancer"});minutes.set(x.employeeId,(minutes.get(x.employeeId)||0)+(clockDurationMinutes(x.entryAt,x.exitAt)||0));}});
+  // Quem está com a saída em aberto não entra no rateio: avisa em vez de deixar a pessoa de fora calada.
+  serviceOpenShifts=clockSnap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.entryAt&&!x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId&&!workers.has(x.employeeId)).map(x=>({id:x.id,employeeId:x.employeeId,name:x.employeeName||"Freelancer",entry:clockTimeLabel(x.entryAt)}));
+  renderServiceOpenWarning(date);
+  payrollSnap.docs.forEach(d=>{const x=d.data();if(x.date===date&&["approved","paid"].includes(x.status)&&x.uid){workers.set(x.uid,{uid:x.uid,name:x.employeeName||"Freelancer"});if(!minutes.has(x.uid))minutes.set(x.uid,Math.round((Number(x.hours)||0)*60));}});
+  serviceDayMinutes=minutes;
+  serviceDayWorkers=[...workers.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
+  serviceNightExisting=existingSnap.empty?null:{id:existingSnap.docs[0].id,...existingSnap.docs[0].data()};
+  let paidNames=[];
+  if(serviceNightExisting){const uids=new Set([...(serviceNightExisting.participants||[]).map(p=>p.uid),...serviceDayWorkers.map(p=>p.uid)]);const paySnap=await getDocs(query(collection(db,"daily_payments"),where("date","==",date)));paidNames=paySnap.docs.map(d=>d.data()).filter(x=>x.status==="paid"&&uids.has(x.employeeId)).map(x=>x.employeeName||"Freelancer");}
+  serviceNightLocked=paidNames.length>0;
+  serviceRecipients=buildRecipientChoices({workers:serviceDayWorkers,existing:serviceNightExisting,added:serviceAddedRecipients});
+  const percentInput=document.getElementById("servicePercent");
+  if(percentInput&&(serviceNightExisting||!percentInput.value))percentInput.value=serviceNightExisting?serviceNightPercent(serviceNightExisting):defaultPercent;
+  if(serviceNightExisting)serviceMethod=serviceNightMethod(serviceNightExisting);else if(!serviceMethodTouched)serviceMethod=serviceDefaultMethod;
+  const note=document.getElementById("serviceCorrectionNote");
+  if(note)note.innerHTML=!serviceNightExisting?"":serviceNightLocked?`<p class="muted">Taxa desta data já salva (${money(serviceNightCollected(serviceNightExisting))}, ${serviceNightPercent(serviceNightExisting).toLocaleString("pt-BR")}% para a equipe, ${serviceNightMethod(serviceNightExisting)==="hours"?"por horas":"divisão igual"}). Não dá para corrigir porque já foi pago: ${escapeHtml(paidNames.join(", "))}. Para corrigir, desfaça o pagamento em Pagar.</p>`:`<p class="muted">Taxa desta data já salva (${money(serviceNightCollected(serviceNightExisting))}, ${serviceNightPercent(serviceNightExisting).toLocaleString("pt-BR")}% para a equipe, ${serviceNightMethod(serviceNightExisting)==="hours"?"por horas":"divisão igual"}). Ninguém recebeu ainda, então você pode corrigir o valor, o percentual, a forma de dividir e quem recebe. A versão anterior fica no histórico.</p>`;
+  const amountInput=document.getElementById("serviceAmount");if(serviceNightExisting&&amountInput&&!amountInput.value)amountInput.value=Number(serviceNightCollected(serviceNightExisting)).toFixed(2);
+  const button=document.getElementById("saveServiceBtn");if(button){button.textContent=!serviceNightExisting?"Salvar fechamento da noite":serviceNightLocked?"Taxa desta data já paga":"Corrigir taxa desta data";}
+  renderServiceRecipients();
+ }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível consultar quem trabalhou nesta data.</p>';serviceDayWorkers=[];serviceRecipients=[];updateServicePreview();}
+}
+async function saveServiceNight(event){
+ event.preventDefault();const button=document.getElementById("saveServiceBtn"),error=document.getElementById("serviceError"),date=document.getElementById("serviceDate").value,amount=Number(document.getElementById("serviceAmount").value),percent=servicePercentValue(),workers=selectedServiceWorkers();
+ error.textContent="";
+ if(!date||!Number.isFinite(amount)||amount<=0){error.textContent="Informe a data e o valor da taxa captada.";return;}
+ if(!percent){error.textContent="Informe quanto da taxa vai para a equipe (de 1 a 100%).";return;}
+ if(!workers.length){error.textContent="Marque pelo menos uma pessoa para receber a taxa.";return;}
+ if(!serviceHoursReady(workers)){error.textContent="Ninguém marcado tem horas no ponto. Use \"Igual para todos\" ou registre o ponto antes.";return;}
+ const payout=servicePayoutAmount(amount,percent);
+ if(payout<=0){error.textContent="O valor para a equipe ficou zerado. Confira o valor e o percentual.";return;}
+ const correcting=Boolean(serviceNightExisting&&serviceNightExisting.date===date);
+ if(serviceOpenShifts.length&&!confirm("Atenção: "+serviceOpenShifts.map(x=>x.name).join(", ")+(serviceOpenShifts.length===1?" está":" estão")+" com a saída em aberto e vai ficar FORA do rateio.\n\nO melhor é registrar a saída antes. Salvar mesmo assim?"))return;
+ if(serviceMethod==="hours"){const sk=workers.filter(w=>!(serviceRecipientMinutes(w.uid)>0));if(sk.length&&!confirm(sk.map(x=>x.name).join(", ")+(sk.length===1?" não tem":" não têm")+" horas no ponto nesta noite e fica"+(sk.length===1?"":"m")+" FORA da divisão por horas.\n\nSalvar mesmo assim?"))return;}
+ if(correcting&&!confirm("Corrigir a taxa desta data? A versão anterior fica guardada no histórico."))return;
+ button.disabled=true;button.textContent="Salvando...";
+ try{
+  if((await getDoc(doc(db,"payroll_closures",date.slice(0,7)))).exists())throw new Error("Esta competência já foi fechada. O snapshot histórico foi preservado.");
+  const method=serviceMethod==="hours"?"hours":"equal",{shares,skipped}=computeServiceShares(payout,workers),ref=doc(db,"service_nights",correcting&&serviceNightExisting.id?serviceNightExisting.id:date),total=Number(shares.reduce((sum,item)=>sum+item.amount,0).toFixed(2));
+  if(!correcting){
+   const old=await getDocs(query(collection(db,"service_nights"),where("date","==",date)));
+   if(!old.empty)throw new Error("O fechamento da taxa de serviço desta data já existe. Recarregue a data para corrigir.");
+   const payload={date,totalAmount:total,collectedAmount:Number(amount.toFixed(2)),payoutPercent:percent,distributionMethod:method,participantCount:shares.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
+   await runTransaction(db,async transaction=>{const prior=await transaction.get(ref);if(prior.exists())throw new Error("O fechamento desta data já existe e foi preservado.");transaction.set(ref,payload);shares.forEach(share=>transaction.set(doc(db,"service_shares",serviceShareId(date,share.uid)),serviceSharePayload(date,share)));});
+  }else{
+   const paySnap=await getDocs(query(collection(db,"daily_payments"),where("date","==",date)));
+   const prior=(await getDoc(ref)).data()||serviceNightExisting,uids=new Set([...(prior.participants||[]).map(p=>p.uid),...shares.map(p=>p.uid)]);
+   const paid=paySnap.docs.map(d=>d.data()).filter(x=>x.status==="paid"&&uids.has(x.employeeId));
+   if(paid.length)throw new Error("Já foi pago para "+paid.map(x=>x.employeeName||"Freelancer").join(", ")+". Desfaça o pagamento antes de corrigir a taxa.");
+   const history=[...(Array.isArray(prior.history)?prior.history:[]),{totalAmount:Number(prior.totalAmount)||0,collectedAmount:serviceNightCollected(prior),payoutPercent:serviceNightPercent(prior),distributionMethod:serviceNightMethod(prior),participantCount:prior.participantCount||(prior.participants||[]).length,participants:prior.participants||[],changedAt:new Date().toISOString(),changedBy:auth.currentUser.uid}];
+   const keep=new Set(shares.map(p=>p.uid)),batch=writeBatch(db);
+   batch.set(ref,{date,totalAmount:total,collectedAmount:Number(amount.toFixed(2)),payoutPercent:percent,distributionMethod:method,participantCount:shares.length,participants:shares,history,createdAt:prior.createdAt||serverTimestamp(),createdBy:prior.createdBy||auth.currentUser.uid,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
+   shares.forEach(share=>batch.set(doc(db,"service_shares",serviceShareId(date,share.uid)),serviceSharePayload(date,share)));
+   (prior.participants||[]).forEach(p=>{if(p?.uid&&!keep.has(p.uid))batch.delete(doc(db,"service_shares",serviceShareId(date,p.uid)));});
+   await batch.commit();
+  }
+  document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";document.getElementById("servicePercent").value=percent;serviceDefaultPercent=percent;serviceDefaultMethod=method;serviceAddedRecipients=[];updateServicePreview();await loadServiceHistory();
+  await syncGoalRealizedFromService(date.slice(0,7));
+  if(document.getElementById("payList"))loadPayScreen();
+ }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
+ finally{button.disabled=false;await loadServiceTeamForDate();}
+}
+// Parcela individual da taxa (uma por pessoa e noite): o colaborador lê só a própria
+// em "Meus ganhos", sem enxergar a noite inteira (service_nights continua só do RH).
+function serviceShareId(date,employeeId){return date+"_"+employeeId;}
+function serviceSharePayload(date,share){return {date,employeeId:share.uid,amount:Number(share.amount)||0,createdAt:serverTimestamp()};}
+// Noites salvas antes das parcelas individuais existirem: cria as que faltam.
+async function backfillServiceShares(nights){
+ try{
+  const existing=new Set((await getDocs(collection(db,"service_shares"))).docs.map(d=>d.id));
+  const missing=[];
+  nights.forEach(n=>(n.participants||[]).forEach(p=>{if(n.date&&p?.uid&&!existing.has(serviceShareId(n.date,p.uid)))missing.push([n.date,p]);}));
+  for(let i=0;i<missing.length;i+=400){const batch=writeBatch(db);missing.slice(i,i+400).forEach(([date,p])=>batch.set(doc(db,"service_shares",serviceShareId(date,p.uid)),serviceSharePayload(date,p)));await batch.commit();}
+ }catch(error){console.warn("RH Città - não foi possível criar as parcelas individuais da taxa:",error);}
+}
+async function loadServiceHistory(){
+ const target=document.getElementById("serviceHistory");if(!target)return;
+ try{const snap=await getDocs(collection(db,"service_nights"));const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));backfillServiceShares(rows);
+ target.innerHTML=rows.length?rows.map(n=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(n.date)}</b><small>Taxa ${money(serviceNightCollected(n))} • ${serviceNightPercent(n).toLocaleString("pt-BR")}% para ${n.participantCount||n.participants?.length||0} ${(n.participantCount||n.participants?.length||0)===1?"pessoa":"pessoas"} • ${serviceNightMethod(n)==="hours"?"por horas":"igual"}${n.history?.length?` • corrigida ${n.history.length}x`:""}</small></div><strong>${money(n.totalAmount)}</strong></div><div class="service-shares">${(n.participants||[]).map(p=>`<div><span>${escapeHtml(p.name)}${serviceNightMethod(n)==="hours"&&p.minutes?` <small>${formatShareHours(p.minutes)}</small>`:""}</span><b>${money(p.amount)}</b></div>`).join("")}</div>${n.history?.length?`<details class="service-history-old"><summary>Versões anteriores</summary>${n.history.slice().reverse().map(h=>`<p class="muted">Até ${escapeHtml(new Date(h.changedAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}))}: taxa ${money(serviceNightCollected(h))}, ${serviceNightPercent(h).toLocaleString("pt-BR")}% ${serviceNightMethod(h)==="hours"?"por horas":"igual"} = ${money(h.totalAmount)} para ${h.participantCount||0} pessoas (${escapeHtml((h.participants||[]).map(p=>p.name).join(", "))})</p>`).join("")}</details>`:""}</article>`).join(""):'<p class="muted">Nenhum fechamento registrado ainda.</p>';
+ }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar o histórico.</p>';}
+}
+let holidayYear=Number(todayKey().slice(0,4));
+async function renderHolidayBox(){
+ const list=document.getElementById("holidayList"),label=document.getElementById("holidayYear");if(!list)return;
+ if(label)label.textContent=String(holidayYear);
+ const settings=await loadHolidaySettings();
+ list.innerHTML=holidaysForYear(holidayYear,settings).map(h=>`<li class="holiday-item ${h.removed?"is-removed":""}"><span><b>${dateLabel(h.date)}</b> ${escapeHtml(h.name)}${h.custom?' <small class="muted">(adicionado)</small>':""}${h.removed?' <small class="muted">(não conta)</small>':""}</span><button class="text-button" type="button" data-holiday-toggle="${escapeHtml(h.date)}">${h.removed?"Voltar a contar":"Tirar"}</button></li>`).join("")||'<li class="muted">Nenhum feriado.</li>';
+}
+async function saveHolidaySettings(next,message){
+ const msg=document.getElementById("holidayMessage");
+ try{await setDoc(doc(db,"app_settings","holidays"),{...normalizeHolidaySettings(next),updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});await loadHolidaySettings(true);await renderHolidayBox();if(msg){msg.textContent=message;msg.className="form-error is-success";}}
+ catch(error){console.error(error);if(msg){msg.textContent="Não foi possível salvar os feriados. Verifique a conexão.";msg.className="form-error";}}
+}
+function bindHolidayBox(){
+ const box=document.getElementById("holidayBox");if(!box||box.dataset.bound)return;box.dataset.bound="1";
+ box.querySelectorAll("[data-holiday-year]").forEach(b=>b.addEventListener("click",()=>{holidayYear+=Number(b.dataset.holidayYear);renderHolidayBox();}));
+ document.getElementById("holidayList").addEventListener("click",async event=>{
+  const btn=event.target.closest("[data-holiday-toggle]");if(!btn)return;btn.disabled=true;
+  const date=btn.dataset.holidayToggle,current=await loadHolidaySettings(),custom=current.added.some(h=>h.date===date);
+  const next=custom?{added:current.added.filter(h=>h.date!==date),removed:current.removed}
+   :current.removed.includes(date)?{added:current.added,removed:current.removed.filter(d=>d!==date)}
+   :{added:current.added,removed:current.removed.concat([date])};
+  await saveHolidaySettings(next,"Feriados atualizados.");
+ });
+ document.getElementById("holidayAddForm").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const date=document.getElementById("holidayDate").value,name=document.getElementById("holidayName").value.trim()||"Feriado";
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
+  const current=await loadHolidaySettings();
+  await saveHolidaySettings({added:current.added.filter(h=>h.date!==date).concat([{date,name}]),removed:current.removed.filter(d=>d!==date)},"Feriado adicionado: "+dateLabel(date)+".");
+  holidayYear=Number(date.slice(0,4));await renderHolidayBox();event.target.reset();
+ });
+ renderHolidayBox();
+}
+async function loadPayrollRates(){
+ const target=document.getElementById("payrollRates"),select=document.getElementById("hoursWorker");if(!target&&!select)return;
+ try{
+  const snap=await getDocs(collection(db,"employees"));
+  serviceTeam=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(p=>p.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
+  if(target){target.innerHTML=serviceTeam.length?serviceTeam.map(p=>{const history=Array.isArray(p.hourlyRateHistory)?p.hourlyRateHistory:[],latest=[...history].sort((a,b)=>b.effectiveFrom.localeCompare(a.effectiveFrom))[0];return `<div class="payroll-rate-row"><b>${escapeHtml(p.fullName||"Freelancer")}</b><label>Valor por hora (R$)<input class="payroll-rate-input" type="number" min="0" step="0.01" data-uid="${escapeHtml(p.uid)}" value="${Number(p.hourlyRate)||""}" placeholder="Definir valor"></label><label>Domingo/feriado (R$)<input class="payroll-special-input" type="number" min="0" step="0.01" data-uid="${escapeHtml(p.uid)}" value="${Number(latest?latest.specialRate:p.specialHourlyRate)||""}" placeholder="Igual ao normal"></label><label>Válido a partir de<input class="payroll-rate-date" type="date" data-uid="${escapeHtml(p.uid)}" value="${escapeHtml(latest?.effectiveFrom||p.hourlyRateEffectiveFrom||"")}" required></label><button class="btn btn-dark save-rate-btn" type="button" data-uid="${escapeHtml(p.uid)}">Salvar</button><small class="muted">Histórico: ${history.length?history.sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom)).map(x=>`${dateLabel(x.effectiveFrom)} ${money(x.hourlyRate)}${Number(x.specialRate)>0?" (dom/fer "+money(x.specialRate)+")":""}`).join(" • "):"sem datas anteriores registradas"}</small></div>`;}).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';target.querySelectorAll(".save-rate-btn").forEach(btn=>btn.addEventListener("click",()=>saveHourlyRate(btn.dataset.uid,btn)));}
+  if(select)select.innerHTML='<option value="">Selecione</option>'+serviceTeam.map(p=>`<option value="${escapeHtml(p.uid)}">${escapeHtml(p.fullName||"Freelancer")}</option>`).join("");
+ }catch(error){console.error(error);if(target)target.innerHTML='<p class="form-error">Não foi possível carregar os valores por hora.</p>';}
+}
+async function saveHourlyRate(uid,button){
+ const input=[...document.querySelectorAll(".payroll-rate-input")].find(el=>el.dataset.uid===uid),dateInput=[...document.querySelectorAll(".payroll-rate-date")].find(el=>el.dataset.uid===uid),rate=Number(input?.value),effectiveFrom=dateInput?.value,specialInput=[...document.querySelectorAll(".payroll-special-input")].find(el=>el.dataset.uid===uid),specialText=String(specialInput?.value||"").trim(),special=specialText?Number(specialText):0;
+ if(!input||!Number.isFinite(rate)||rate<=0){alert("Informe um valor por hora maior que zero.");return;}
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom||"")){alert("Informe a data em que este valor-hora começa a valer.");return;}
+ if(specialText&&(!Number.isFinite(special)||special<=0)){alert("O valor de domingo/feriado precisa ser maior que zero (ou deixe em branco para usar o normal).");return;}
+ button.disabled=true;button.textContent="Salvando...";
+ try{const person=serviceTeam.find(p=>p.uid===uid),history=Array.isArray(person?.hourlyRateHistory)?[...person.hourlyRateHistory]:[];if(person?.hourlyRateEffectiveFrom&&Number(person.hourlyRate)>0&&!history.some(item=>item.effectiveFrom===person.hourlyRateEffectiveFrom))history.push({effectiveFrom:person.hourlyRateEffectiveFrom,hourlyRate:Number(person.hourlyRate),...(Number(person.specialHourlyRate)>0?{specialRate:Number(person.specialHourlyRate)}:{})});const specialRate=special>0?Number(special.toFixed(2)):null,entry={effectiveFrom,hourlyRate:Number(rate.toFixed(2)),...(specialRate?{specialRate}:{})};const next=history.filter(item=>item.effectiveFrom!==effectiveFrom).concat([entry]).sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom));await updateDoc(doc(db,"employees",uid),{hourlyRate:entry.hourlyRate,specialHourlyRate:specialRate||deleteField(),hourlyRateEffectiveFrom:effectiveFrom,hourlyRateHistory:next,updatedAt:serverTimestamp()});if(person){person.hourlyRate=entry.hourlyRate;if(specialRate)person.specialHourlyRate=specialRate;else delete person.specialHourlyRate;person.hourlyRateEffectiveFrom=effectiveFrom;person.hourlyRateHistory=next;}await loadPayrollRates();button.textContent="Salvo";}
+ catch(error){console.error(error);alert("Não foi possível salvar o valor. Confira as regras do Firestore.");button.textContent="Tentar novamente";}
+ finally{button.disabled=false;}
+}
+function clockDateParts(value){
+ const date=value?.toDate?value.toDate():value instanceof Date?value:new Date(value);
+ const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
+ const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;
+}
+function bindTimeClockPage(){
+ document.getElementById("reloadTimeClock").addEventListener("click",loadTimeClockAdmin);
+ document.getElementById("clockDayFilter").value=workDayKeyAt();
+ document.getElementById("clockDayFilter").addEventListener("change",loadTimeClockAdmin);
+ document.getElementById("enableClockNotifications").addEventListener("click",enableClockBrowserNotifications);
+ document.getElementById("clockAdminNotice").addEventListener("click",event=>{if(event.target.closest("[data-dismiss-clock-notice]"))event.currentTarget.hidden=true;});
+ document.getElementById("forgotEntryDate").value=workDayKeyAt();syncForgotExitDate(true);
+ document.getElementById("addForgottenShift").addEventListener("click",showForgottenShiftForm);
+ document.getElementById("forgotEntryDate").addEventListener("change",()=>{syncForgotExitDate();suggestForgotNextDay();});
+ document.getElementById("forgotExitDate").addEventListener("change",updateForgotExitShortcuts);
+ document.getElementById("forgotEntryTime").addEventListener("change",suggestForgotNextDay);
+ document.getElementById("forgotExitTime").addEventListener("change",suggestForgotNextDay);
+ document.getElementById("forgotExitSameDay").addEventListener("click",()=>setForgotExitDay(false));
+ document.getElementById("forgotExitNextDay").addEventListener("click",()=>setForgotExitDay(true));
+ document.getElementById("manualClockEntryForm").addEventListener("submit",saveForgottenClockEntry);
+ document.getElementById("cancelForgottenEntry").addEventListener("click",()=>document.getElementById("manualClockEntryForm").hidden=true);
+ document.getElementById("adjustClockEntryForm").addEventListener("submit",saveAdjustedClockEntry);
+ document.getElementById("cancelAdjustedClock").addEventListener("click",()=>document.getElementById("adjustClockEntryForm").hidden=true);
+ document.getElementById("adjustClockExitForm").addEventListener("submit",saveAdjustedClockExit);
+ document.getElementById("cancelAdjustedClockExit").addEventListener("click",()=>document.getElementById("adjustClockExitForm").hidden=true);
+ document.getElementById("generateClockReport").addEventListener("click",loadClockReport);
+ loadClockEntryEmployees();loadTimeClockAdmin();
+}
+function bindPaymentsPage(){
+ bindPayScreen();bindServiceForm();bindPayHistory();
+ document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
+ loadServiceHistory();loadPayrollRates();bindHolidayBox();
+}
+function bindServiceForm(){
+ document.getElementById("serviceDate").value=workDayKeyAt();
+ document.getElementById("serviceDate").addEventListener("change",()=>{document.getElementById("serviceAmount").value="";document.getElementById("servicePercent").value="";serviceAddedRecipients=[];serviceMethodTouched=false;loadServiceTeamForDate();});
+ document.getElementById("serviceMethodChips").addEventListener("click",event=>{const b=event.target.closest("[data-service-method]");if(!b||serviceNightLocked)return;serviceMethod=b.dataset.serviceMethod==="hours"?"hours":"equal";serviceMethodTouched=true;renderServiceRecipients();});
+ document.getElementById("servicePercent").addEventListener("input",updateServicePreview);
+ document.getElementById("servicePercentChips").addEventListener("click",event=>{const b=event.target.closest("[data-service-percent]");if(!b||serviceNightLocked)return;document.getElementById("servicePercent").value=b.dataset.servicePercent;updateServicePreview();});
+ document.getElementById("serviceTeamButtons").addEventListener("click",event=>{const b=event.target.closest("[data-service-recipient]");if(b)toggleServiceRecipient(b.dataset.serviceRecipient);});
+ document.getElementById("serviceAddPerson").addEventListener("change",event=>{addServiceRecipient(event.target.value);event.target.value="";});
+ document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
+ document.getElementById("serviceOpenWarning").addEventListener("click",event=>{const b=event.target.closest("[data-fix-open-exit]");if(b)openExitFix(b.dataset.fixOpenExit,b.dataset.fixDate);});
+ document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
+ loadServiceTeamForDate();
+}
+
+function feedbackTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">ESCUTA DA EQUIPE</div><h1>Sugestões e reclamações</h1><p class="muted">Mensagens enviadas pelos colaboradores, visíveis somente à administração.</p></div><button class="btn btn-outline" id="refreshFeedback" type="button">Atualizar</button></div><div class="panel"><div id="feedbackList"><p class="muted">Carregando manifestações...</p></div></div>`;}
+async function loadFeedback(){
+ const target=document.getElementById("feedbackList");if(!target)return;
+ try{
+  const snap=await getDocs(collection(db,"employee_feedback"));
+  // Remove identificadores de manifestações antigas para que o canal passe a ser anônimo também no histórico.
+  // Feito em segundo plano: uma falha aqui não pode esconder a lista de mensagens.
+  const legacy=snap.docs.filter(d=>["employeeId","uid","employeeName"].some(key=>Object.prototype.hasOwnProperty.call(d.data(),key)));
+  legacy.forEach(d=>updateDoc(d.ref,{employeeId:deleteField(),uid:deleteField(),employeeName:deleteField()}).catch(e=>console.error(e)));
+  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
+  target.innerHTML=rows.length?rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${escapeHtml(x.type==="complaint"?"Reclamação":x.type==="praise"?"Elogio":"Sugestão")}</b><small>${x.createdAt?.toDate?x.createdAt.toDate().toLocaleString("pt-BR"):"Data não disponível"}</small></div><span class="candidate-stage ${x.status==="resolved"?"stage-green":"stage-amber"}">${x.status==="resolved"?"Concluída":"Pendente"}</span></div><p><b>${escapeHtml(x.subject||"Sem assunto")}</b></p><p>${escapeHtml(x.message||"")}</p><div class="candidate-card-bottom"><label>Status<select data-feedback-status="${escapeHtml(x.id)}"><option value="open" ${x.status!=="resolved"?"selected":""}>Pendente</option><option value="resolved" ${x.status==="resolved"?"selected":""}>Concluída</option></select></label></div></article>`).join(""):'<p class="muted">Nenhuma manifestação recebida.</p>';
+  target.querySelectorAll("[data-feedback-status]").forEach(el=>el.addEventListener("change",async()=>{try{await updateDoc(doc(db,"employee_feedback",el.dataset.feedbackStatus),{status:el.value,reviewedAt:serverTimestamp(),reviewedBy:auth.currentUser.uid});await loadFeedback();}catch(e){alert("Não foi possível atualizar o status.");console.error(e);}}));
+ }catch(e){console.error(e);target.innerHTML='<p class="form-error">Não foi possível carregar as manifestações.</p>';}
+}
+function bindFeedback(){document.getElementById("refreshFeedback").addEventListener("click",loadFeedback);loadFeedback();}
+function pageTemplate(view){
+ const pages={
+  goals:["ACOMPANHAMENTO COLETIVO","Metas coletivas","Painel geral para toda a equipe acompanhar o objetivo do Città.",""],
+  availability:["ESCALA DA EQUIPE","Escala","Organize os turnos dos freelancers aprovados e consulte as indisponibilidades informadas pela equipe.",""],
+  recruitment:["NOVOS CONTATOS","Banco de talentos","Organize pessoas em avaliação, contatos e etapas para futuras contratações.","Este banco será independente da equipe de freelancers já aprovada."],
+  feedback:["ESCUTA DA EQUIPE","Sugestões e reclamações","Canal reservado para ideias, elogios, reclamações e problemas operacionais.",""],
+ };
+ const p=pages[view]||pages.goals;
+ if(view==="availability")return activeAgendaTemplate();
+ if(view==="recruitment")return recruitmentTemplate();
+ if(view==="feedback")return feedbackTemplate();
+ if(view==="timeclock"||view==="payments")return payrollTemplate(view);
+ return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
+}
+function employeesTemplate(){
+ return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Equipe</h1><p class='muted'>Cadastre freelancers ou aprove quem se cadastrou pelo app. Cadastros novos também aparecem em Hoje.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])
+ return String(year).padStart(4,"0")+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+}
+function renderShiftCalendar(){
+ const target=document.getElementById("myCalendar");if(!target)return;
+ const {shifts,today}=shiftCalendarState,todayMonth=today.slice(0,7);
+ const cal=buildShiftCalendar(shifts,shiftCalendarState.month,today);
+ const labels={pending:"aguardando resposta",confirmed:"confirmado",declined:"não vai",past:"já passou"};
+ const first=cal.monthKey+"-01",parts=cal.monthKey.split("-").map(Number),offset=new Date(parts[0],parts[1]-1,1,12).getDay(),days=new Date(parts[0],parts[1],0,12).getDate();
+ const shiftByDate=new Map(shifts.filter(s=>s.status!=="cancelled").map(s=>[s.date,s]));
+ const cells=[];
+ for(let n=0;n<offset;n++)cells.push('<span class="cal-day is-empty"></span>');
+ for(let day=1;day<=days;day++){
+  const date=availabilityDateKey(parts[0],parts[1],day),shift=shiftByDate.get(date),status=shift?shiftResponseView(shift.responseStatus,shift.autoConfirmed===true):null;
+  const off=availabilityCalendarDates.has(date),selected=date===availabilitySelectedDate,past=date<today;
+  const classes='cal-day'+(status?' has-shift is-'+(shift.responseStatus==="declined"?"declined":shift.responseStatus==="confirmed"||shift.autoConfirmed?"confirmed":"pending"):'')+(off?' is-unavailable':'')+(selected?' is-selected':'')+(date===today?' is-today':'')+(past?' is-past':'');
+  cells.push('<button type="button" class="'+classes+'" data-cal-date="'+date+'" aria-pressed="'+(selected?'true':'false')+'" aria-label="'+day+(status?', escala '+(labels[shift.responseStatus]||'confirmada'):'')+(off?', indisponibilidade avisada':'')+'">'+day+(off?'<i class="cal-off-dot" aria-hidden="true"></i>':'')+'</button>');
+ }
+ const monthLabel=new Date(parts[0],parts[1]-1,1,12).toLocaleDateString("pt-BR",{month:"long",year:"numeric"});
+ const pending=shifts.filter(s=>s.date>=today&&s.date.startsWith(cal.monthKey)&&s.status!=="cancelled"&&(!s.responseStatus||s.responseStatus==="pending")).length;
+ target.innerHTML='<div class="emp-cal"><div class="emp-cal-head"><button type="button" class="cal-nav" data-cal-move="-1" '+(cal.monthKey<=todayMonth?'disabled':'')+' aria-label="Mês anterior">‹</button><b>'+monthLabel+'</b><button type="button" class="cal-nav" data-cal-move="1" '+(cal.monthKey>=addMonths(todayMonth,5)?'disabled':'')+' aria-label="Próximo mês">›</button></div><div class="emp-cal-grid">'+WEEKDAY_SHORT.map(w=>'<span class="cal-wd">'+w.slice(0,1)+'</span>').join("")+cells.join("")+'</div><div class="emp-cal-legend"><span class="is-confirmed">Escala confirmada</span><span class="is-pending">Aguardando resposta</span><span class="is-declined">Não vou</span><span class="is-unavailable">Não posso trabalhar</span></div><p class="emp-cal-count">Toque em qualquer dia futuro para avisar indisponibilidade.'+(pending?' '+pending+' convocação(ões) aguardando resposta.':'')+'</p></div>';
+ const dateInput=document.getElementById("unavailableDate"),submit=document.getElementById("unavailableSubmit");
+ if(dateInput)dateInput.value=availabilitySelectedDate;
+ if(submit){submit.disabled=!availabilitySelectedDate;submit.textContent=availabilitySelectedDate?"Avisar RH":"Selecione uma data no calendário";}
+}
+function bindShiftCalendar(){
+ const target=document.getElementById("myCalendar");if(!target||target.dataset.bound)return;target.dataset.bound="1";
+ target.addEventListener("click",event=>{
+  const move=event.target.closest("[data-cal-move]");
+  if(move){shiftCalendarState.month=addMonths(shiftCalendarState.month,Number(move.dataset.calMove));renderShiftCalendar();return;}
+  const day=event.target.closest("[data-cal-date]");
+  if(day){
+   const date=day.dataset.calDate;
+   if(date>=todayKey()){availabilitySelectedDate=date;renderShiftCalendar();const error=document.getElementById("unavailableError");if(error)error.textContent="";}
+   const row=document.querySelector('#myShifts [data-shift-date="'+CSS.escape(date)+'"]');
+   if(row){row.scrollIntoView({behavior:"smooth",block:"center"});row.classList.add("is-flash");setTimeout(()=>row.classList.remove("is-flash"),1200);}
+  }
+ });
+}
+let availabilitySelectedDate="";
+let availabilityCalendarDates=new Set();
+async function loadEmployeeAgenda(user,employeeId=user.uid){
+ const shiftsTarget=document.getElementById("myShifts"),unavailableTarget=document.getElementById("myUnavailable");if(!shiftsTarget||!unavailableTarget)return;
+ const today=todayKey();
+ let allShifts=[],requests=[];
+ let shiftsError=null,availabilityError=null;
+ try{
+  const shifts=await getDocs(query(collection(db,"shifts"),where("uid","==",employeeId)));
+  allShifts=shifts.docs.map(d=>({id:d.id,...d.data()}));
+ }catch(error){shiftsError=error;console.error("RH Città - falha ao carregar escalas:",error);}
+ try{
+  const unavailable=await getDocs(query(collection(db,"availability"),where("uid","==",employeeId)));
+  requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
+ }catch(error){availabilityError=error;console.error("RH Città - falha ao carregar indisponibilidades:",error);}
+ employeeShiftStatus.clear();allShifts.forEach(s=>employeeShiftStatus.set(s.id,{date:s.date,responseStatus:s.responseStatus}));
+ const future=allShifts.filter(s=>(s.date||"")>=today&&s.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
+ shiftCalendarState.shifts=allShifts;shiftCalendarState.today=today;
+ if(!shiftCalendarState.month)shiftCalendarState.month=today.slice(0,7);
+ shiftsTarget.innerHTML=shiftsError?'<p class="form-error">Não foi possível carregar as escalas. Tente atualizar a Agenda.</p>':future.length?future.map(s=>{
+  const view=shiftResponseView(s.responseStatus,s.autoConfirmed===true);
+  const buttons=`<div class="shift-response-actions">${view.actions.map(a=>`<button type="button" class="btn ${a.primary?"btn-dark":"btn-outline"}" data-respond-shift="${escapeHtml(s.id)}" data-response="${a.response}">${a.label}</button>`).join("")}</div>`;
+  return `<article class="agenda-row employee-shift-row${view.answered?" is-answered":""}" data-shift-date="${escapeHtml(s.date)}"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${view.cls}">${view.label}</span></div>${view.answered?`<details class="shift-change"><summary>${view.changeLabel}</summary>${buttons}</details>`:buttons}</article>`;
+ }).join(""):'<p class="muted">Nenhuma escala marcada.</p>';
+ const badge=document.getElementById("employeeAgendaBadge");
+ if(badge){const pending=future.filter(s=>!s.responseStatus||s.responseStatus==="pending").length;badge.hidden=!!shiftsError||!pending;badge.textContent=pending?String(pending):"";}
+ renderShiftPrompt(shiftsError?[]:pendingShiftPrompt(future,today));
+ availabilityCalendarDates=new Set(requests.map(u=>u.date));
+ if(!availabilityCalendarMonth)availabilityCalendarMonth=today.slice(0,7);
+ renderShiftCalendar();
+ unavailableTarget.innerHTML=availabilityError?'<p class="form-error">Não foi possível carregar suas indisponibilidades. As escalas continuam disponíveis.</p>':requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${clockShortDateLabel(new Date(u.date+"T12:00:00"))}</b><small>${escapeHtml(u.reason||"Folga avisada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted emp-list-empty">Nenhuma folga avisada.</p>';
+}
+
+
+const recruitmentStages=[
+ {id:"new",label:"Novo contato",color:"blue"},
+ {id:"review",label:"Em avaliação",color:"amber"},
+ {id:"interview",label:"Entrevista agendada",color:"purple"},
+ {id:"approved",label:"Aprovado",color:"green"},
+ {id:"rejected",label:"Não selecionado",color:"gray"},
+ {id:"hired",label:"Contratado",color:"green"}
+];
+let recruitmentCache=[];
+function recruitmentTemplate(){
+ return `<div class="welcome-row"><div><div class="eyebrow">BANCO DE TALENTOS</div><h1>Banco de talentos</h1><p class="muted">Organize contatos, avaliações e oportunidades para futuras contratações.</p></div><span class="demo-tag">CAPTAÇÃO</span></div>
+ <div class="recruitment-toolbar"><input id="candidateSearch" type="search" placeholder="Pesquisar por nome, telefone ou função..." aria-label="Pesquisar candidatos"><select id="candidateStageFilter" aria-label="Filtrar por etapa"><option value="">Todas as etapas</option>${recruitmentStages.map(s=>`<option value="${s.id}">${s.label}</option>`).join("")}</select><button class="btn btn-outline" id="copyCandidateLinkBtn" type="button">Copiar link</button><button class="btn btn-outline" id="shareCandidateLinkBtn" type="button">Enviar pelo WhatsApp</button><button class="btn btn-dark" id="newCandidateBtn" type="button">+ Novo candidato</button></div>
+ <div class="recruitment-summary" id="recruitmentSummary"></div>
+ <div class="panel candidate-form-panel" id="candidateFormPanel" hidden><div class="panel-heading"><div><div class="eyebrow">NOVO REGISTRO</div><h2>Cadastrar candidato</h2></div><button class="text-button" id="closeCandidateForm" type="button">Fechar</button></div>
+ <form id="candidateForm" class="goal-form"><div class="goal-fields"><label>Nome completo<input id="candidateName" maxlength="100" required></label><label>Celular / WhatsApp<input id="candidatePhone" type="tel" maxlength="25" required></label><label>Função pretendida<input id="candidateRole" maxlength="80" placeholder="Ex.: salão, cozinha, bar" required></label><label>E-mail Google (para acesso futuro)<input id="candidateEmail" type="email" maxlength="120"></label><label>Experiência profissional<input id="candidateExperience" maxlength="300" placeholder="Resumo da experiência"></label><label>Data do primeiro contato<input id="candidateContactDate" type="date" required></label><label>Etapa inicial<select id="candidateStage"><option value="new">Novo contato</option><option value="review">Em avaliação</option><option value="interview">Entrevista agendada</option></select></label></div><label class="candidate-notes-label">Observações<textarea id="candidateNotes" rows="3" maxlength="1000" placeholder="Anotações e histórico do contato"></textarea></label><p class="form-error" id="candidateError" role="alert"></p><button class="btn btn-dark" id="saveCandidateBtn" type="submit">Salvar candidato</button></form></div>
+ <div class="candidate-grid" id="candidateGrid"><div class="panel"><p class="muted">Carregando banco de talentos...</p></div></div>`;
+}
+function renderRecruitmentCards(){
+ const term=(document.getElementById("candidateSearch")?.value||"").trim().toLocaleLowerCase("pt-BR");
+ const stage=document.getElementById("candidateStageFilter")?.value||"";
+ const filtered=recruitmentCache.filter(c=>(!stage||c.stage===stage)&&[c.name,c.phone,...(Array.isArray(c.roles)?c.roles:[c.role||""])].some(v=>(v||"").toLocaleLowerCase("pt-BR").includes(term)));
+ const summary=document.getElementById("recruitmentSummary");
+ if(summary)summary.innerHTML=recruitmentStages.map(s=>`<div class="recruitment-count"><strong>${recruitmentCache.filter(c=>c.stage===s.id).length}</strong><span>${s.label}</span></div>`).join("");
+ const grid=document.getElementById("candidateGrid");if(!grid)return;
+ grid.innerHTML=filtered.length?filtered.map(c=>{
+  const s=recruitmentStages.find(x=>x.id===c.stage)||recruitmentStages[0];
+  return `<article class="candidate-card"><div class="candidate-card-top"><span class="candidate-stage stage-${s.color}">${s.label}</span><small>${dateLabel(c.contactDate)}</small></div><div class="candidate-source">${c.source==="public_link"?"Cadastro pelo link público":"Cadastro interno"}</div><h2>${escapeHtml(c.name)}</h2><p class="candidate-role">${escapeHtml(Array.isArray(c.roles)&&c.roles.length?c.roles.join(" • "):c.role||"")}</p><div class="candidate-meta"><span>☎ ${escapeHtml(c.phone)}</span>${c.hasExperience?`<span>Já trabalhou em bar/restaurante: ${c.hasExperience==="sim"?"Sim":"Não"}</span>`:""}${c.ownTransport?`<span>Transporte próprio: ${c.ownTransport==="sim"?"Sim":"Não"}</span>`:""}${c.experience?`<span>Experiência: ${escapeHtml(c.experience)}</span>`:""}${c.availability?`<span>Disponibilidade: ${escapeHtml(c.availability)}</span>`:""}${c.referralName?`<span>Indicado por: ${escapeHtml(c.referralName)}</span>`:""}</div>${c.notes?`<p class="candidate-notes">${escapeHtml(c.notes)}</p>`:""}<div class="candidate-card-bottom"><label>Atualizar etapa<select class="candidate-stage-select" data-candidate-id="${escapeHtml(c.id)}">${recruitmentStages.map(x=>`<option value="${x.id}" ${x.id===c.stage?"selected":""}>${x.label}</option>`).join("")}</select></label>${c.email?`<small>${escapeHtml(c.email)}</small>`:""}${c.stage==="approved"?`<button class="btn btn-dark candidate-promote" data-candidate-id="${escapeHtml(c.id)}" type="button">Promover para equipe</button>`:""}<button class="text-button candidate-delete" data-candidate-id="${escapeHtml(c.id)}" type="button">Excluir</button></div></article>`;
+ }).join(""):'<div class="panel candidate-empty"><b>Nenhum candidato encontrado</b><p class="muted">Ajuste os filtros ou cadastre um novo contato.</p></div>';
+}
+async function loadRecruitment(){
+ const grid=document.getElementById("candidateGrid");if(!grid)return;
+ grid.innerHTML='<div class="panel"><p class="muted">Carregando banco de talentos...</p></div>';
+ try{
+  const snap=await getDocs(collection(db,"recruitment_candidates"));
+  recruitmentCache=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.contactDate||"").localeCompare(a.contactDate||""));
+  renderRecruitmentCards();
+ }catch(error){console.error("Erro ao carregar candidatos:",error);grid.innerHTML='<div class="panel"><p class="form-error">Não foi possível carregar os candidatos. Confira as regras do Firestore.</p></div>';}
+}
+async function saveCandidate(event){
+ event.preventDefault();const form=event.currentTarget,button=document.getElementById("saveCandidateBtn"),error=document.getElementById("candidateError");
+ const candidate={name:document.getElementById("candidateName").value.trim(),phone:document.getElementById("candidatePhone").value.trim(),email:document.getElementById("candidateEmail").value.trim().toLowerCase(),role:document.getElementById("candidateRole").value.trim(),experience:document.getElementById("candidateExperience").value.trim(),contactDate:document.getElementById("candidateContactDate").value,stage:document.getElementById("candidateStage").value,notes:document.getElementById("candidateNotes").value.trim(),source:"internal"};
+ if(!candidate.name||!candidate.phone||!candidate.role||!candidate.contactDate){error.textContent="Preencha nome, telefone, função e data do contato.";return;}
+ button.disabled=true;button.textContent="Salvando...";
+ try{const ref=doc(collection(db,"recruitment_candidates"));await setDoc(ref,{...candidate,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();document.getElementById("candidateFormPanel").hidden=true;await loadRecruitment();}
+ catch(err){console.error(err);error.textContent="Não foi possível salvar. Confira as regras do Firestore e tente novamente.";}
+ finally{button.disabled=false;button.textContent="Salvar candidato";}
+}
+async function promoteCandidate(id,button){const candidate=recruitmentCache.find(c=>c.id===id);if(!candidate||candidate.stage!=="approved")return;let email=String(candidate.email||"").trim().toLowerCase();if(!email)email=String(prompt("Informe o e-mail Google verificado que será usado pelo freelancer para acessar o RH:")||"").trim().toLowerCase();if(!email.includes("@")||email.includes(" ")||email.lastIndexOf(".")<=email.indexOf("@")+1){alert("Informe um e-mail válido antes de promover.");return;}if(!confirm(`Criar cadastro ativo para ${candidate.name}? O candidato será mantido no histórico como contratado.`))return;button.disabled=true;try{const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(!matches.empty)throw new Error("Já existe um cadastro com este e-mail. Confira a equipe antes de continuar.");const ref=doc(collection(db,"employees"));const today=todayKey();await setDoc(ref,{uid:ref.id,fullName:candidate.name,phone:candidate.phone||"",email,status:"active",birthDate:"",birthday:"",admissionDate:today,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(today)),goalsManualOverride:false,pixKey:"",roles:rolesFromCandidate(Array.isArray(candidate.roles)&&candidate.roles.length?candidate.roles:candidate.role),source:"recruitment",recruitmentCandidateId:id,linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});await updateDoc(doc(db,"recruitment_candidates",id),{stage:"hired",hiredEmployeeId:ref.id,hiredAt:serverTimestamp(),updatedAt:serverTimestamp()});await Promise.all([loadRecruitment()]);alert("Cadastro criado. O freelancer poderá entrar com a conta Google verificada correspondente ao e-mail informado.");}catch(error){console.error(error);alert(error.message||"Não foi possível promover o candidato.");}finally{button.disabled=false;}}
+async function updateCandidateStage(id,stage){
+ if(!recruitmentStages.some(s=>s.id===stage))return;
+ try{await updateDoc(doc(db,"recruitment_candidates",id),{stage,updatedAt:serverTimestamp()});const item=recruitmentCache.find(c=>c.id===id);if(item)item.stage=stage;renderRecruitmentCards();}
+ catch(error){console.error(error);alert("Não foi possível atualizar a etapa do candidato.");await loadRecruitment();}
+}
+async function deleteCandidate(id){
+ const item=recruitmentCache.find(c=>c.id===id);if(!item||!confirm(`Excluir o cadastro de ${item.name}?`))return;
+ try{await deleteDoc(doc(db,"recruitment_candidates",id));await loadRecruitment();}
+ catch(error){console.error(error);alert("Não foi possível excluir o candidato.");}
+}
+function bindRecruitment(){
+ document.getElementById("copyCandidateLinkBtn").addEventListener("click",async()=>{const url=new URL("cadastro/",window.location.href).href;try{await navigator.clipboard.writeText(url);const button=document.getElementById("copyCandidateLinkBtn");button.textContent="Link copiado!";setTimeout(()=>button.textContent="Copiar link público",2200);}catch(error){prompt("Copie o link de cadastro:",url);}});
+ document.getElementById("shareCandidateLinkBtn").addEventListener("click",()=>{const url=new URL("cadastro/",window.location.href).href;const message=`Olá! O Città Boteco de Vinhos está recebendo cadastros para o nosso Banco de Talentos. Se tiver interesse em fazer parte da equipe, preencha seus dados neste link: ${url}`;window.open(`https://wa.me/?text=${encodeURIComponent(message)}`,"_blank","noopener");});
+ document.getElementById("newCandidateBtn").addEventListener("click",()=>{document.getElementById("candidateFormPanel").hidden=false;document.getElementById("candidateName").focus();});
+ document.getElementById("closeCandidateForm").addEventListener("click",()=>document.getElementById("candidateFormPanel").hidden=true);
+ document.getElementById("candidateForm").addEventListener("submit",saveCandidate);
+ document.getElementById("candidateSearch").addEventListener("input",renderRecruitmentCards);
+ document.getElementById("candidateStageFilter").addEventListener("change",renderRecruitmentCards);
+ document.getElementById("candidateGrid").addEventListener("change",event=>{if(event.target.matches(".candidate-stage-select"))updateCandidateStage(event.target.dataset.candidateId,event.target.value);});
+ document.getElementById("candidateGrid").addEventListener("click",event=>{const promote=event.target.closest(".candidate-promote");if(promote)promoteCandidate(promote.dataset.candidateId,promote);const btn=event.target.closest(".candidate-delete");if(btn)deleteCandidate(btn.dataset.candidateId);});
+ loadRecruitment();
+}
+
+
+let serviceTeam=[];
+function timeClockAdminTemplate(){
+ return '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO DO DIA</div><h2>Ponto do dia</h2></div><button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button></div><label class="clock-day-filter">Dia<input id="clockDayFilter" type="date"></label><p class="muted" id="clockDayStats">Carregando marcações...</p><div id="clockAdminNotice" class="clock-admin-notice" role="status" aria-live="assertive" hidden></div><div id="timeClockAdminList"><p class="muted">Carregando marcações...</p></div></div>';
+}
+function clockEntryDayKey(value){
+ const date=value&&typeof value.toDate==="function"?value.toDate():value instanceof Date?value:null;
+ if(!date)return "";
+ const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
+ const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+ return values.year+"-"+values.month+"-"+values.day;
+}
+function clockDayPaymentId(day,employeeId){return day+"_"+employeeId;}
+function renderTimeClockAdmin(){
+ const target=document.getElementById("timeClockAdminList"),dateInput=document.getElementById("clockDayFilter");
+ if(!target)return;
+ const day=dateInput?.value||workDayKeyAt(),byEmployee=new Map();
+ timeClockAdminRows.filter(entry=>clockEntryDayKey(entry.entryAt)===day).forEach(entry=>{
+  const employeeId=entry.employeeId||entry.uid||entry.id;
+  if(!byEmployee.has(employeeId))byEmployee.set(employeeId,{employeeId,name:entry.employeeName||"Freelancer",entries:[]});
+  byEmployee.get(employeeId).entries.push(entry);
+ });
+ const groups=[...byEmployee.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
+ const entryCount=groups.reduce((sum,group)=>sum+group.entries.length,0),openCount=groups.reduce((sum,group)=>sum+group.entries.filter(entry=>!entry.exitAt).length,0);
+ const stats=document.getElementById("clockDayStats");
+ if(stats)stats.textContent=groups.length+" colaborador(es) no dia • "+entryCount+" marcação(ões) • "+openCount+" em andamento";
+ target.innerHTML=groups.length?groups.map(group=>{
+  group.entries.sort((a,b)=>(a.entryAt?.toMillis?.()||0)-(b.entryAt?.toMillis?.()||0));
+  const completedMinutes=group.entries.reduce((sum,entry)=>sum+(entry.exitAt?clockDurationMinutes(entry.entryAt,entry.exitAt)||0:0),0),openEntries=group.entries.filter(entry=>!entry.exitAt).length;
+  const totalHours='<small class="clock-day-total">Horas encerradas: '+clockFormatMinutes(completedMinutes)+(openEntries?' • '+openEntries+' registro(s) em andamento, ainda não somado(s)':'')+'</small>';
+  const entryDetails=group.entries.map(entry=>{
+   const note=entry.entryAdjustmentReason||entry.adjustmentReason||"";
+   const label=entry.entryAdjusted?"Entrada ajustada pelo RH":entry.manuallyAdded?(entry.exitManuallyAdded?"Turno registrado pelo RH":"Entrada registrada pelo RH"):"";
+   const adjust='<button class="btn btn-outline" type="button" data-adjust-clock="'+escapeHtml(entry.id)+'">Ajustar entrada</button>';
+   const exitLabel=entry.exitAdjusted?"Saída ajustada pelo RH":"";
+   const exitNote=entry.exitAdjustmentReason||"";
+   const adjustExit='<button class="btn btn-outline" type="button" data-adjust-exit="'+escapeHtml(entry.id)+'">'+(entry.exitAt?"Corrigir saída":"Registrar saída esquecida")+'</button>';
+   const removeEntry='<button class="btn btn-outline btn-danger-outline" type="button" data-delete-clock="'+escapeHtml(entry.id)+'">Excluir marcação</button>';
+   const exitDisplay=entry.exitAt?(clockEntryDayKey(entry.exitAt)!==clockEntryDayKey(entry.entryAt)?clockDateLabel(entry.exitAt)+' '+clockTimeLabel(entry.exitAt):clockTimeLabel(entry.exitAt)):"em aberto";
+   return '<div class="clock-entry-detail"><small>Entrada '+clockTimeLabel(entry.entryAt)+' • Saída '+exitDisplay+(label?' • '+label:'')+(exitLabel?' • '+exitLabel:'')+(note?' • Motivo: '+escapeHtml(note):'')+(exitNote?' • Motivo da saída: '+escapeHtml(exitNote):'')+'</small>'+adjust+adjustExit+removeEntry+'</div>';
+  }).join("");
+  return '<article class="clock-day-row"><div class="clock-day-person"><b>'+escapeHtml(group.name)+'</b>'+totalHours+entryDetails+'</div></article>';
+ }).join(""):'<p class="muted">Nenhuma marcação neste dia.</p>';
+ const showForgottenForm=(formId,focusId)=>{showClockForm(formId);const form=document.getElementById(formId);requestAnimationFrame(()=>{form.scrollIntoView({behavior:"smooth",block:"center"});document.getElementById(focusId).focus();});};
+ target.querySelectorAll("[data-adjust-clock]").forEach(button=>button.addEventListener("click",()=>{
+  const entry=timeClockAdminRows.find(item=>item.id===button.dataset.adjustClock);if(!entry)return;
+  document.getElementById("adjustClockEntryId").value=entry.id;
+  document.getElementById("adjustClockDate").value=clockEntryDayKey(entry.entryAt);
+  document.getElementById("adjustClockTime").value=clockTimeLabel(entry.entryAt);
+  document.getElementById("adjustClockReason").value="";
+  showForgottenForm("adjustClockEntryForm","adjustClockTime");
+ }));
+ target.querySelectorAll("[data-delete-clock]").forEach(button=>button.addEventListener("click",()=>deleteClockEntry(button.dataset.deleteClock,button)));
+ target.querySelectorAll("[data-adjust-exit]").forEach(button=>button.addEventListener("click",()=>{
+  const entry=timeClockAdminRows.find(item=>item.id===button.dataset.adjustExit);if(!entry)return;
+  document.getElementById("adjustClockExitId").value=entry.id;
+  document.getElementById("adjustClockExitDate").value=entry.exitAt?clockEntryDayKey(entry.exitAt):clockEntryDayKey(entry.entryAt);
+  document.getElementById("adjustClockExitTime").value=entry.exitAt?clockTimeLabel(entry.exitAt):"";
+  document.getElementById("adjustClockExitReason").value=entry.exitAt?"":"Esqueceu de marcar a saída";
+  document.getElementById("adjustClockExitHeading").textContent=entry.exitAt?"Corrigir saída":"Registrar saída esquecida";
+  showForgottenForm("adjustClockExitForm","adjustClockExitTime");
+ }));
+ if(pendingExitFixId){const btn=target.querySelector('[data-adjust-exit="'+CSS.escape(pendingExitFixId)+'"]');if(btn){pendingExitFixId=null;btn.click();}}
+}
+// Mostra um formulário de correção por vez, logo acima da lista do dia.
+function showClockForm(formId){
+ ["manualClockEntryForm","adjustClockEntryForm","adjustClockExitForm"].forEach(id=>{const form=document.getElementById(id);if(form)form.hidden=id!==formId;});
+}
+function showForgottenShiftForm(){
+ const employee=document.getElementById("forgotEntryEmployee"),date=document.getElementById("clockDayFilter")?.value||workDayKeyAt();
+ document.getElementById("forgotEntryDate").value=date;syncForgotExitDate(true);
+ document.getElementById("manualClockEntryError").textContent="";
+ showClockForm("manualClockEntryForm");
+ const form=document.getElementById("manualClockEntryForm");
+ requestAnimationFrame(()=>{form.scrollIntoView({behavior:"smooth",block:"center"});employee?.focus();});
+}
+// Data da saída acompanha a data do turno: mesmo dia ou dia seguinte.
+let forgotShiftDateSeen="";
+function syncForgotExitDate(reset=false){
+ const date=document.getElementById("forgotEntryDate")?.value||"",exitInput=document.getElementById("forgotExitDate");if(!exitInput)return;
+ const wasNextDay=!reset&&forgotShiftDateSeen&&exitInput.value===addDaysToDateKey(forgotShiftDateSeen,1);
+ exitInput.min=date;exitInput.max=date?addDaysToDateKey(date,1):"";
+ exitInput.value=date?(wasNextDay?addDaysToDateKey(date,1):date):"";
+ forgotShiftDateSeen=date;updateForgotExitShortcuts();
+}
+function setForgotExitDay(nextDay){
+ const date=document.getElementById("forgotEntryDate")?.value,error=document.getElementById("manualClockEntryError");
+ if(!date){error.textContent="Informe primeiro a data do turno.";return;}
+ document.getElementById("forgotExitDate").value=nextDay?addDaysToDateKey(date,1):date;
+ error.textContent="";updateForgotExitShortcuts();
+}
+function updateForgotExitShortcuts(){
+ const date=document.getElementById("forgotEntryDate")?.value,end=document.getElementById("forgotExitDate")?.value;
+ const same=document.getElementById("forgotExitSameDay"),next=document.getElementById("forgotExitNextDay");if(!same||!next)return;
+ const isSame=!!date&&end===date,isNext=!!date&&end===addDaysToDateKey(date,1);
+ same.setAttribute("aria-pressed",String(isSame));same.classList.toggle("btn-dark",isSame);same.classList.toggle("btn-outline",!isSame);
+ next.setAttribute("aria-pressed",String(isNext));next.classList.toggle("btn-dark",isNext);next.classList.toggle("btn-outline",!isNext);
+}
+// Saída antes da entrada no mesmo dia normalmente é turno que passou da meia-noite.
+function suggestForgotNextDay(){
+ const date=document.getElementById("forgotEntryDate")?.value,exitDate=document.getElementById("forgotExitDate"),start=document.getElementById("forgotEntryTime")?.value,end=document.getElementById("forgotExitTime")?.value;
+ if(date&&exitDate&&start&&end&&exitDate.value===date&&end<=start){exitDate.value=addDaysToDateKey(date,1);updateForgotExitShortcuts();}
+}
+function showNewClockEntryNotice(entry){
+ if(entry.source!=="employee")return;
+ const notice=document.getElementById("clockAdminNotice");if(!notice)return;
+ const name=entry.employeeName||"Colaborador",time=clockTimeLabel(entry.entryAt);
+ notice.innerHTML='<div><b>Nova entrada registrada</b><span>'+escapeHtml(name)+' • '+escapeHtml(time)+'</span></div><button class="text-button" type="button" data-dismiss-clock-notice>Dispensar</button>';
+ notice.hidden=false;
+ if(typeof Notification!=="undefined"&&Notification.permission==="granted"){
+  try{const browserNotice=new Notification("Nova entrada no Ponto do dia",{body:name+" registrou entrada às "+time+"."});browserNotice.onclick=()=>window.focus();}catch(error){console.warn(error);}
+ }
+}
+function enableClockBrowserNotifications(){
+ const status=document.getElementById("clockNotificationStatus");
+ if(typeof Notification==="undefined"){if(status)status.textContent="Este navegador não oferece notificações.";return;}
+ if(Notification.permission==="granted"){if(status)status.textContent="Avisos do navegador ativados.";return;}
+ if(Notification.permission==="denied"){if(status)status.textContent="Notificações bloqueadas nas configurações do navegador.";return;}
+ Notification.requestPermission().then(permission=>{if(status)status.textContent=permission==="granted"?"Avisos do navegador ativados.":"Avisos nesta tela continuam ativos.";});
+}
+function saoPauloClockDate(dateValue,timeValue){
+ if(!dateValue||!timeValue)return null;
+ const date=new Date(dateValue+"T"+timeValue+":00-03:00");
+ return Number.isNaN(date.getTime())?null:date;
+}
+async function loadClockEntryEmployees(){
+ const select=document.getElementById("forgotEntryEmployee"),reportSelect=document.getElementById("clockReportEmployee");if(!select&&!reportSelect)return;
+ try{
+  const snap=await getDocs(collection(db,"employees"));
+  const people=snap.docs.map(item=>({id:item.id,...item.data()})).filter(person=>person.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||"","pt-BR"));
+  const options=people.map(person=>'<option value="'+escapeHtml(person.id)+'">'+escapeHtml(person.fullName||"Colaborador")+'</option>').join("");
+  if(select)select.innerHTML='<option value="">Selecione</option>'+options;
+  if(reportSelect)reportSelect.innerHTML='<option value="">Todos</option>'+options;
+ }catch(error){console.error(error);const message=document.getElementById("manualClockEntryError");if(message)message.textContent="Não foi possível carregar os colaboradores ativos.";}
+}
+async function saveForgottenClockEntry(event){
+ event.preventDefault();
+ const errorEl=document.getElementById("manualClockEntryError"),button=document.getElementById("saveForgottenEntry");
+ const employeeId=document.getElementById("forgotEntryEmployee").value,employee=document.getElementById("forgotEntryEmployee"),date=document.getElementById("forgotEntryDate").value,time=document.getElementById("forgotEntryTime").value,reason=document.getElementById("forgotEntryReason").value.trim();
+ const exitDateValue=document.getElementById("forgotExitDate").value,exitTime=document.getElementById("forgotExitTime").value;
+ const entryDate=saoPauloClockDate(date,time);
+ if(!employeeId||!entryDate){errorEl.textContent="Selecione o colaborador, a data e o horário da entrada.";return;}
+ if(entryDate.getTime()>Date.now()){errorEl.textContent="O horário da entrada não pode estar no futuro.";return;}
+ let exitDate=null;
+ if(exitTime){
+  if(exitDateValue!==date&&exitDateValue!==addDaysToDateKey(date,1)){errorEl.textContent="A data da saída deve ser o mesmo dia do turno ou o dia seguinte.";return;}
+  exitDate=saoPauloClockDate(exitDateValue,exitTime);
+  const validation=validateClockExit(entryDate,exitDate,new Date());
+  if(!validation.valid){errorEl.textContent=validation.reason==="exit-before-entry"?"A saída deve ser posterior à entrada. Se o turno passou da meia-noite, marque a saída no dia seguinte.":validation.reason==="exit-in-future"?"A saída não pode estar no futuro.":validation.reason==="shift-too-long"?"O turno não pode ultrapassar 16 horas; confira a data e o horário.":"Não foi possível validar as datas do turno.";return;}
+ }
+ const sameDay=await getDocs(clockEntriesRangeQuery(date,date)).catch(()=>null);
+ if((sameDay?sameDay.docs.map(d=>d.data()):timeClockAdminRows).some(item=>(item.employeeId||item.uid)===employeeId&&clockEntryDayKey(item.entryAt)===date)){errorEl.textContent="Já há uma marcação desta pessoa neste dia. Use “Ajustar entrada” ou “Corrigir saída” na marcação existente.";return;}
+ const name=employee.selectedOptions[0]?.textContent||"Colaborador";
+ button.disabled=true;
+ try{
+  const record={employeeId,uid:employeeId,employeeName:name,entryAt:Timestamp.fromDate(entryDate),exitAt:exitDate?Timestamp.fromDate(exitDate):null,entryLatitude:null,entryLongitude:null,entryAccuracy:null,entryDistanceMeters:null,entryLocationCapturedAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),source:"admin_manual",manuallyAdded:true,adjustmentReason:reason,createdBy:auth.currentUser.uid};
+  if(exitDate)record.exitManuallyAdded=true;
+  await setDoc(doc(collection(db,"time_entries")),record);
+  errorEl.textContent=exitDate?"Turno registrado.":"Entrada registrada. Registre a saída quando o turno terminar.";
+  document.getElementById("forgotEntryTime").value="";
+  document.getElementById("forgotExitTime").value="";
+  document.getElementById("forgotEntryReason").value="";
+  syncForgotExitDate(true);
+ }catch(error){console.error(error);errorEl.textContent="Não foi possível registrar o turno. Verifique as permissões do Firestore.";}
+ finally{button.disabled=false;}
+}
+// Travas comuns às correções de ponto: não altera ponto importado, de competência fechada ou já pago.
+async function assertClockEntryEditable(entry,workDates){
+ const employeeId=entry.employeeId||entry.uid||"";
+ const linkedPayroll=await getDocs(query(collection(db,"payroll_entries"),where("sourceTimeEntryId","==",entry.id)));
+ if(!linkedPayroll.empty)throw new Error("Este ponto já foi importado para conferência da folha. O registro de origem foi preservado.");
+ for(const workDate of [...new Set(workDates.filter(Boolean))]){
+  const [closureSnap,dayPaymentSnap]=await Promise.all([
+   getDoc(doc(db,"payroll_closures",workDate.slice(0,7))),
+   employeeId?getDoc(doc(db,"daily_payments",clockDayPaymentId(workDate,employeeId))):Promise.resolve(null)
+  ]);
+  if(closureSnap.exists())throw new Error("A competência deste ponto já foi fechada. O snapshot histórico foi preservado.");
+  if(dayPaymentSnap?.exists()&&dayPaymentSnap.data().status==="paid")throw new Error("A diária de "+dateLabel(workDate)+" já foi marcada como paga. Desmarque o pagamento antes de corrigir.");
+ }
+}
+async function saveAdjustedClockEntry(event){
+ event.preventDefault();
+ const errorEl=document.getElementById("adjustClockEntryError"),button=document.getElementById("saveAdjustedClock");
+ const entryId=document.getElementById("adjustClockEntryId").value,date=document.getElementById("adjustClockDate").value,time=document.getElementById("adjustClockTime").value,reason=document.getElementById("adjustClockReason").value.trim();
+ const entryDate=saoPauloClockDate(date,time),entry=timeClockAdminRows.find(item=>item.id===entryId);
+ if(!entry||!entryDate){errorEl.textContent="Informe uma data e um horário válidos.";return;}
+ if(entryDate.getTime()>Date.now()){errorEl.textContent="O horário da entrada não pode estar no futuro.";return;}
+ const exitDate=entry.exitAt?.toDate?.();
+ if(exitDate){
+  const validation=validateClockExit(entryDate,exitDate,new Date(Math.max(Date.now(),exitDate.getTime())));
+  if(!validation.valid){errorEl.textContent=validation.reason==="exit-before-entry"?"A entrada precisa ser antes da saída ("+clockDateLabel(exitDate)+" "+clockTimeLabel(exitDate)+"). Se a saída está errada, corrija a saída primeiro.":validation.reason==="shift-too-long"?"Com essa entrada o turno passaria de 16 horas; confira a data e o horário.":"Não foi possível validar as datas do turno.";return;}
+ }else if(Date.now()-entryDate.getTime()>16*3600000){errorEl.textContent="Com essa entrada o turno em aberto passaria de 16 horas. Confira a data ou registre a saída.";return;}
+ button.disabled=true;button.textContent="Verificando...";
+ try{
+  await assertClockEntryEditable(entry,[clockEntryDayKey(entry.entryAt),date]);
+  const history=Array.isArray(entry.entryAdjustmentHistory)?[...entry.entryAdjustmentHistory]:[];
+  history.push({previousEntryAt:entry.entryAt?.toDate?.().toISOString()||null,correctedEntryAt:entryDate.toISOString(),reason,adjustedBy:auth.currentUser.uid,adjustedAt:new Date().toISOString()});
+  const patch={entryAt:Timestamp.fromDate(entryDate),updatedAt:serverTimestamp(),entryAdjusted:true,entryAdjustmentReason:reason,entryAdjustedBy:auth.currentUser.uid,entryAdjustedAt:serverTimestamp(),entryAdjustmentHistory:history};
+  if(!entry.originalEntryAt)patch.originalEntryAt=entry.entryAt;
+  await updateDoc(doc(db,"time_entries",entryId),patch);
+  errorEl.textContent="Horário corrigido. O horário anterior ficou no histórico.";
+  document.getElementById("adjustClockEntryForm").hidden=true;
+ }catch(error){console.error(error);errorEl.textContent=error.message||"Não foi possível corrigir o horário. Verifique as permissões do Firestore.";}
+ finally{button.disabled=false;button.textContent="Salvar ajuste";}
+}
+async function saveAdjustedClockExit(event){
+ event.preventDefault();
+ const errorEl=document.getElementById("adjustClockExitError"),button=document.getElementById("saveAdjustedClockExit");
+ const entryId=document.getElementById("adjustClockExitId").value,date=document.getElementById("adjustClockExitDate").value,time=document.getElementById("adjustClockExitTime").value,reason=document.getElementById("adjustClockExitReason").value.trim();
+ let exitDate=saoPauloClockDate(date,time);const entry=timeClockAdminRows.find(item=>item.id===entryId);
+ if(!entry||!exitDate||!reason){errorEl.textContent="Informe a data, o horário real da saída e o motivo do ajuste.";return;}
+ const entryDate=entry.entryAt?.toDate?.();
+ // Saída "antes" da entrada no mesmo dia é turno que passou da meia-noite: vai para o dia seguinte.
+ if(entryDate&&date===clockEntryDayKey(entry.entryAt)&&exitDate<=entryDate){const next=addDaysToDateKey(date,1);exitDate=saoPauloClockDate(next,time);document.getElementById("adjustClockExitDate").value=next;}
+ const validation=validateClockExit(entryDate,exitDate,new Date());
+ if(!validation.valid){
+  errorEl.textContent=validation.reason==="exit-before-entry"?"A saída deve ser posterior à entrada.":validation.reason==="exit-in-future"?"A saída não pode estar no futuro.":validation.reason==="shift-too-long"?"O turno não pode ultrapassar 16 horas; confira a data e o horário.":"Não foi possível validar as datas do turno.";
+  return;
+ }
+ button.disabled=true;button.textContent="Verificando...";
+ try{
+  await assertClockEntryEditable(entry,[clockEntryDayKey(entry.entryAt)]);
+  const history=Array.isArray(entry.exitAdjustmentHistory)?[...entry.exitAdjustmentHistory]:[];
+  history.push({previousExitAt:entry.exitAt?.toDate?.().toISOString()||null,correctedExitAt:exitDate.toISOString(),reason,adjustedBy:auth.currentUser.uid});
+  const patch={exitAt:Timestamp.fromDate(exitDate),updatedAt:serverTimestamp(),exitAdjusted:true,exitAdjustmentReason:reason,exitAdjustedBy:auth.currentUser.uid,exitAdjustedAt:serverTimestamp(),exitAdjustmentHistory:history};
+  if(!Object.prototype.hasOwnProperty.call(entry,"originalExitAt"))patch.originalExitAt=entry.exitAt||null;
+  await updateDoc(doc(db,"time_entries",entryId),patch);
+  errorEl.textContent="Saída registrada/corrigida. O horário original foi preservado no histórico do ajuste.";
+  document.getElementById("adjustClockExitForm").hidden=true;
+ }catch(error){console.error(error);errorEl.textContent=error.message||"Não foi possível corrigir a saída. Verifique as permissões do Firestore.";}
+ finally{button.disabled=false;button.textContent="Salvar saída real";}
+}
+async function deleteClockEntry(entryId,button){
+ const entry=timeClockAdminRows.find(item=>item.id===entryId);if(!entry)return;
+ const name=entry.employeeName||"Colaborador",workDate=clockEntryDayKey(entry.entryAt),employeeId=entry.employeeId||entry.uid||"";
+ const exitText=entry.exitAt?clockTimeLabel(entry.exitAt):"em aberto";
+ const summary=name+" • "+(workDate?workDate.split("-").reverse().join("/"):"sem data")+" • Entrada "+clockTimeLabel(entry.entryAt)+" • Saída "+exitText;
+ const answer=window.prompt("Excluir marcação de ponto\n"+summary+"\n\nInforme o motivo da exclusão (ex.: marcação duplicada):");
+ if(answer===null)return;
+ const reason=answer.trim();
+ if(!reason){alert("A exclusão foi cancelada: informe o motivo para excluir a marcação.");return;}
+ const originalText=button.textContent;
+ button.disabled=true;button.textContent="Verificando...";
+ try{
+  const linkedPayroll=await getDocs(query(collection(db,"payroll_entries"),where("sourceTimeEntryId","==",entryId)));
+  if(!linkedPayroll.empty)throw new Error("Esta marcação já foi importada para a conferência da folha e não pode ser excluída. Remova primeiro o lançamento na folha, se for o caso.");
+  const [closureSnap,dayPaymentSnap]=await Promise.all([
+   workDate?getDoc(doc(db,"payroll_closures",workDate.slice(0,7))):Promise.resolve(null),
+   workDate&&employeeId?getDoc(doc(db,"daily_payments",clockDayPaymentId(workDate,employeeId))):Promise.resolve(null)
+  ]);
+  if(closureSnap?.exists())throw new Error("A competência desta marcação já foi fechada. A marcação foi preservada.");
+  if(dayPaymentSnap?.exists()&&dayPaymentSnap.data().status==="paid")throw new Error("A diária deste dia já foi marcada como paga. Desmarque o pagamento antes de excluir a marcação.");
+  if(!window.confirm("Confirma a exclusão desta marcação?\n"+summary+"\nMotivo: "+reason+"\n\nUma cópia ficará guardada no histórico de exclusões."))return;
+  const {id:_ignored,...entryData}=entry;
+  const batch=writeBatch(db);
+  batch.set(doc(db,"time_entry_deletions",entryId),{timeEntryId:entryId,employeeId,employeeName:name,workDate,reason,deletedBy:auth.currentUser.uid,deletedAt:serverTimestamp(),entry:entryData});
+  batch.delete(doc(db,"time_entries",entryId));
+  await batch.commit();
+ }catch(error){console.error(error);alert(error.message||"Não foi possível excluir a marcação. Verifique as permissões do Firestore.");}
+ finally{if(button.isConnected){button.disabled=false;button.textContent=originalText;}}
+}
+function loadTimeClockAdmin(){
+ const target=document.getElementById("timeClockAdminList");if(!target)return;
+ if(timeClockAdminUnsubscribe)timeClockAdminUnsubscribe();
+ timeClockAdminKnownIds=null;target.innerHTML='<p class="muted">Carregando marcações...</p>';
+ const day=document.getElementById("clockDayFilter")?.value||workDayKeyAt();
+ timeClockAdminUnsubscribe=onSnapshot(clockEntriesRangeQuery(day,day),{includeMetadataChanges:true},snap=>{
+  const serverSnapshot=!snap.metadata.fromCache;
+  if(serverSnapshot&&timeClockAdminKnownIds===null)timeClockAdminKnownIds=new Set(snap.docs.map(item=>item.id));
+  else if(serverSnapshot){
+   snap.docChanges().forEach(change=>{if(change.type==="added"&&!timeClockAdminKnownIds.has(change.doc.id))showNewClockEntryNotice({id:change.doc.id,...change.doc.data()});});
+   snap.docs.forEach(item=>timeClockAdminKnownIds.add(item.id));
+  }
+  timeClockAdminRows=snap.docs.map(item=>({id:item.id,...item.data()}));renderTimeClockAdmin();
+ },error=>{console.error(error);const list=document.getElementById("timeClockAdminList");if(list)list.innerHTML='<p class="form-error">Não foi possível carregar os registros. Verifique as regras do Firestore.</p>';});
+}
+function legacyPayrollMarkup(){
+ return `<div class="welcome-row"><div><div class="eyebrow">FECHAMENTO DA EQUIPE</div><h1>Ponto e pagamentos</h1><p class="muted">Registre a taxa de serviço de cada noite e faça o rateio entre quem trabalhou.</p></div><span class="demo-tag">RATEIO DA TAXA</span></div>
+ <div class="panel"><div class="eyebrow">TAXA DE SERVIÇO • 10%</div><h2>Fechamento da noite</h2>
+ <form id="serviceForm" class="goal-form"><div class="goal-fields service-fields">
+ <label>Data da noite<input id="serviceDate" type="date" required></label>
+ <label>Total captado em 10% (R$)<input id="serviceAmount" type="number" min="0.01" step="0.01" placeholder="0,00" required></label>
+ <label>Quanto da taxa vai para a equipe (%)<input id="servicePercent" type="number" min="1" max="100" step="0.1" inputmode="decimal" placeholder="Ex.: 30" required></label>
+ </div><div class="service-percent-chips" id="servicePercentChips" aria-label="Atalhos de percentual">${PAYOUT_PERCENT_OPTIONS.map(v=>`<button class="employee-choice" type="button" data-service-percent="${v}">${v}%</button>`).join("")}</div>
+ <div class="service-method"><b>Como dividir</b><div class="service-method-chips" id="serviceMethodChips" role="group" aria-label="Como dividir a taxa"><button class="employee-choice" type="button" data-service-method="equal">Igual para todos</button><button class="employee-choice" type="button" data-service-method="hours">Por horas trabalhadas</button></div><details class="service-method-help"><summary>ⓘ Como funciona</summary><p class="muted"><b>Igual</b>: todos recebem o mesmo valor. <b>Por horas</b>: cada um recebe pela parte das horas da noite que trabalhou, pelo ponto. Ex.: taxa de R$ 300, Ana fez 8h e Bruno 4h (12h no total): Ana leva 8/12 = R$ 200 e Bruno 4/12 = R$ 100. Quem não tem horas no ponto fica fora nessa opção. A escolha fica salva na noite.</p></details></div>
+ <div class="service-team-heading"><b>Quem recebe a taxa</b><span id="serviceSelectedCount">Carregando...</span></div>
+ <p class="muted service-team-hint">Já vem marcado quem bateu ponto nesta data. Toque no nome para tirar ou colocar.</p>
+ <div id="serviceOpenWarning" class="service-open-warning" role="alert"></div><div id="serviceTeamButtons" class="employee-choice-buttons"><p class="muted">Carregando registros de trabalho...</p></div>
+ <label class="service-add-person">Adicionar quem não bateu ponto<select id="serviceAddPerson"><option value="">Escolher pessoa...</option></select></label>
+ <div id="serviceCorrectionNote"></div>
+ <div class="service-preview" id="servicePreview"><p class="muted">Informe o valor e confirme os registros de trabalho desta data para visualizar o rateio.</p></div>
+ <p class="form-error" id="serviceError" role="alert"></p><button class="btn btn-dark" id="saveServiceBtn" type="submit" disabled>Salvar fechamento da noite</button></form></div>
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">REGISTROS ANTERIORES</div><h2>Histórico de taxa de serviço</h2></div><button class="btn btn-dark" id="reloadServiceHistory" type="button">Atualizar</button></div><div id="serviceHistory"><p class="muted">Carregando histórico...</p></div></div>
+ <div class="panel"><div class="eyebrow">VALOR DA HORA</div><h2>Configurar remuneração por freelancer</h2><p class="muted">Cada valor tem uma data de início. Lançamentos novos usam a tarifa vigente no dia trabalhado; valores já lançados ou aprovados permanecem como snapshot.</p><div id="payrollRates"><p class="muted">Carregando equipe...</p></div><div class="holiday-box" id="holidayBox"><div class="eyebrow">DOMINGOS E FERIADOS</div><h3>Feriados de Limeira/SP</h3><p class="muted">Todo domingo e nestas datas vale o valor de <b>domingo/feriado</b> de cada pessoa (quem não tiver recebe o normal). O dia conta pela noite em que o turno começou. Dias já pagos não mudam.</p><div class="holiday-year"><button class="btn btn-outline" type="button" data-holiday-year="-1" aria-label="Ano anterior">‹</button><b id="holidayYear"></b><button class="btn btn-outline" type="button" data-holiday-year="1" aria-label="Próximo ano">›</button></div><ul class="holiday-list" id="holidayList"><li class="muted">Carregando...</li></ul><form class="holiday-add" id="holidayAddForm"><label>Data<input id="holidayDate" type="date" required></label><label>Nome<input id="holidayName" type="text" maxlength="60" placeholder="Ex.: Carnaval"></label><button class="btn btn-dark" type="submit">Adicionar feriado</button></form><p class="form-error" id="holidayMessage" role="status"></p></div></div>
+ <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PONTO DO DIA</div><h2>Ponto do dia</h2></div><div><button class="btn btn-outline" id="enableClockNotifications" type="button">Ativar aviso no navegador</button> <button class="btn btn-outline" id="reloadTimeClock" type="button">Atualizar</button> <button class="btn btn-dark" id="addForgottenShift" type="button">Adicionar turno esquecido</button></div></div><p class="muted">Confira a entrada, a saída e as horas de cada pessoa no dia. Se algo estiver errado ou faltando, corrija aqui mesmo.</p><div class="clock-day-toolbar"><label>Dia<input id="clockDayFilter" type="date"></label><span id="clockDayStats" class="clock-day-stats">Carregando marcações...</span><small id="clockNotificationStatus" class="muted">Avisos nesta tela já estão ativos.</small></div><div id="clockAdminNotice" class="clock-admin-notice" role="status" aria-live="assertive" hidden></div><form id="manualClockEntryForm" class="clock-adjust-form" hidden><div class="eyebrow">TURNO ESQUECIDO</div><h3>Adicionar turno esquecido</h3><p class="muted">Use quando a pessoa trabalhou e não marcou o ponto no celular. Deixe a saída em branco se ela ainda está trabalhando.</p><div class="clock-adjust-fields"><label>Colaborador<select id="forgotEntryEmployee" required><option value="">Carregando colaboradores...</option></select></label><label>Data do turno<input id="forgotEntryDate" type="date" required></label><label>Hora de entrada<input id="forgotEntryTime" type="time" required></label><label>Data da saída<input id="forgotExitDate" type="date"></label><label>Hora de saída<input id="forgotExitTime" type="time"></label></div><div class="hours-exit-shortcuts"><span class="muted">Saída em:</span> <button class="btn btn-outline" id="forgotExitSameDay" type="button" aria-pressed="false">Mesmo dia</button> <button class="btn btn-outline" id="forgotExitNextDay" type="button" aria-pressed="false">Dia seguinte</button></div><label>Motivo (opcional)<input id="forgotEntryReason" maxlength="300" placeholder="Ex.: esqueceu de registrar no celular"></label><p class="form-error" id="manualClockEntryError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveForgottenEntry" type="submit">Salvar turno</button><button class="btn btn-outline" id="cancelForgottenEntry" type="button">Cancelar</button></div></form><form id="adjustClockEntryForm" class="clock-adjust-form" hidden><div class="eyebrow">CORRIGIR MARCAÇÃO</div><h3>Ajustar horário de entrada</h3><input id="adjustClockEntryId" type="hidden"><div class="clock-adjust-fields"><label>Data<input id="adjustClockDate" type="date" required></label><label>Hora real de entrada<input id="adjustClockTime" type="time" required></label></div><label>Motivo (opcional)<input id="adjustClockReason" maxlength="300" placeholder="Informe o motivo, se desejar"></label><p class="form-error" id="adjustClockEntryError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClock" type="submit">Salvar ajuste</button><button class="btn btn-outline" id="cancelAdjustedClock" type="button">Cancelar</button></div></form><form id="adjustClockExitForm" class="clock-adjust-form" hidden><div class="eyebrow">REGISTRAR OU CORRIGIR SAÍDA</div><h3 id="adjustClockExitHeading">Registrar saída esquecida</h3><input id="adjustClockExitId" type="hidden"><div class="clock-adjust-fields"><label>Data da saída<input id="adjustClockExitDate" type="date" required></label><label>Horário real da saída<input id="adjustClockExitTime" type="time" required></label></div><label>Motivo do ajuste<input id="adjustClockExitReason" maxlength="300" placeholder="Ex.: esqueceu de marcar ao terminar o turno" required></label><p class="form-error" id="adjustClockExitError" role="status"></p><div class="clock-adjust-actions"><button class="btn btn-dark" id="saveAdjustedClockExit" type="submit">Salvar saída real</button><button class="btn btn-outline" id="cancelAdjustedClockExit" type="button">Cancelar</button></div></form><div id="timeClockAdminList"><p class="muted">Carregando marcações...</p></div></div>
+ `;
+}
+// --- Pagar: tela única de pagamento, calculada direto do ponto ---
+// Valor do dia = horas do ponto × valor-hora vigente + parte da taxa de serviço.
+// Ao marcar como pago, o valor do dia fica gravado em daily_payments.
+function payScreenTemplate(){
+ const panel=document.createElement("div");panel.className="panel pay-screen";
+ panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período"><button class="btn btn-outline" type="button" data-pay-range="open">Em aberto</button><button class="btn btn-outline" type="button" data-pay-range="month">Este mês</button><button class="btn btn-outline" type="button" data-pay-range="last">Mês passado</button></div><details class="pay-more"><summary>Outro período e opções</summary><div class="pay-period"><label>De<input id="payFrom" type="date"></label><label>Até<input id="payTo" type="date"></label></div><label class="pay-show-paid"><input id="payShowPaid" type="checkbox"> Mostrar dias já pagos dentro de cada pessoa</label></details></div><div id="paySummary" class="pay-summary" aria-live="polite"></div><button class="btn btn-outline pay-adj-open" type="button" data-adj-open="">＋ Gorjeta ou desconto</button><form id="payAdjForm" class="pay-adj-form" hidden><div class="pay-adj-kind" role="group" aria-label="Tipo"><button type="button" class="is-active" data-adj-kind="tip" aria-pressed="true">💰 Gorjeta</button><button type="button" data-adj-kind="deduction" aria-pressed="false">➖ Desconto</button></div><label>Quem<select id="payAdjEmployee" required></select></label><div class="pay-adj-row"><label>Valor (R$)<input id="payAdjAmount" inputmode="decimal" autocomplete="off" placeholder="0,00" required></label><label>Dia<input id="payAdjDate" type="date" required></label></div><label><span id="payAdjNoteLabel">Observação (opcional)</span><input id="payAdjNote" maxlength="80" placeholder="Ex.: mesa 12"></label><p class="form-error" id="payAdjError" role="status"></p><div class="pay-adj-actions"><button class="btn btn-dark" type="submit" id="payAdjSave">Lançar gorjeta</button><button class="btn btn-outline" type="button" id="payAdjCancel">Cancelar</button></div><details class="pay-adj-help"><summary>ⓘ Como funciona</summary><p class="muted">Gorjeta soma e desconto (mercadoria, porção) diminui o valor a pagar da pessoa naquele dia. Aparece para ela em Ganhos. Depois que o dia é pago, o lançamento fica guardado no pagamento e não pode mais ser apagado; para corrigir, desfaça o pagamento do dia.</p></details></form><section id="payBonus" class="pay-bonus-month" aria-live="polite"></section><p class="form-error" id="payMessage" role="status"></p><div id="payList" class="pay-list"><p class="muted">Carregando...</p></div>`;
+ return panel;
+}
+function setPayRange(kind){
+ const today=todayKey();let from=today.slice(0,8)+"01",to=today;
+ if(kind==="week")from=addDaysKey(today,-6);
+ // "Em aberto": tudo que não foi pago, incluindo sobras dos dois meses anteriores.
+ if(kind==="open"){const prev=addDaysKey(today.slice(0,8)+"01",-1);from=addDaysKey(prev.slice(0,8)+"01",-1).slice(0,8)+"01";}
+ if(kind==="last"){to=addDaysKey(today.slice(0,8)+"01",-1);from=to.slice(0,8)+"01";}
+ document.getElementById("payFrom").value=from;document.getElementById("payTo").value=to;
+ document.querySelectorAll("[data-pay-range]").forEach(b=>b.classList.toggle("is-active",b.dataset.payRange===kind));
+ loadPayScreen();
+}
+function bindPayScreen(){
+ document.querySelectorAll("[data-pay-range]").forEach(b=>b.addEventListener("click",()=>setPayRange(b.dataset.payRange)));
+ ["payFrom","payTo"].forEach(id=>document.getElementById(id).addEventListener("change",()=>{document.querySelectorAll("[data-pay-range]").forEach(b=>b.classList.remove("is-active"));loadPayScreen();}));
+ document.getElementById("payShowPaid").addEventListener("change",renderPayScreen);
+ document.getElementById("payList").addEventListener("click",handlePayClick);
+ bindPayAdjustments();
+ const bonusBox=document.getElementById("payBonus");
+ bonusBox.addEventListener("click",handleBonusClick);
+ bonusBox.addEventListener("change",e=>{if(e.target.id==="payBonusMonth")loadMonthBonus(e.target.value);});
+ setPayRange("open");
+ loadMonthBonus();
+}
+async function loadPayScreen(){
+ const list=document.getElementById("payList"),from=document.getElementById("payFrom")?.value,to=document.getElementById("payTo")?.value;
+ if(!list)return;
+ if(!from||!to||from>to){list.innerHTML='<p class="form-error">Confira o período.</p>';return;}
+ list.innerHTML='<p class="muted">Calculando...</p>';
+ try{
+  const [clockSnap,paySnap,nightSnap,employeeSnap,adjSnap]=await Promise.all([
+   getDocs(clockEntriesRangeQuery(from,to)),
+   getDocs(query(collection(db,"daily_payments"),where("date",">=",from),where("date","<=",to))),
+   getDocs(query(collection(db,"service_nights"),where("date",">=",from),where("date","<=",to))),
+   getDocs(collection(db,"employees")),
+   getDocs(query(collection(db,"pay_adjustments"),where("date",">=",from),where("date","<=",to)))
+  ]);
+  const shifts=clockSnap.docs.map(d=>d.data()).filter(e=>e.entryAt&&(e.employeeId||e.uid)).map(e=>({employeeId:e.employeeId||e.uid,name:e.employeeName,day:clockEntryDayKey(e.entryAt),minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null}));
+  payScreenEmployees=employeeSnap.docs.map(d=>({id:d.id,...d.data()}));
+  payScreenRows=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights:nightSnap.docs.map(d=>d.data()),adjustments:adjSnap.docs.map(d=>({id:d.id,...d.data()})),employees:payScreenEmployees,specialDay:await specialDayResolver()});
+  renderPayScreen();
+ }catch(error){console.error("Erro na tela de pagamento:",error);list.innerHTML='<p class="form-error">Não foi possível calcular os pagamentos. Verifique a conexão e tente novamente.</p>';}
+}
+function payDayLine(day){
+ const hours=day.hours.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
+ const shown=day.paid&&day.paidSnapshot?day.paidSnapshot:day;
+ const parts=[];
+ if(shown.minutes>0)parts.push(clockFormatMinutes(shown.minutes)+(shown.hourlyRate?" × "+money(shown.hourlyRate)+"/h"+specialRateTag(shown):""));
+ if(shown.serviceAmount>0)parts.push("taxa "+money(shown.serviceAmount));
+ if(shown.tipAmount>0)parts.push("gorjeta "+money(shown.tipAmount));
+ if(shown.deductionAmount>0)parts.push("desconto −"+money(shown.deductionAmount));
+ const notes=[];
+ if(day.problems.includes("open-shift"))notes.push("Turno em aberto: registre a saída no Ponto.");
+ if(day.problems.includes("missing-rate"))notes.push("Sem valor-hora nesta data: cadastre em Valor da hora.");
+ if(!day.paid&&day.dayType&&!day.specialRate&&day.minutes>0&&day.hourlyRate)notes.push((day.dayType==="holiday"?"Feriado":"Domingo")+": sem valor de domingo/feriado cadastrado, usou o normal.");
+ if(!day.paid&&day.serviceMissing&&!day.problems.length)notes.push("Taxa deste dia ainda não lançada.");
+ if(day.changedAfterPayment)notes.push("Valor atual "+money(day.totalAmount)+" mudou depois do pagamento (diferença "+money(day.totalAmount-day.paidSnapshot.totalAmount)+").");
+ const action=day.paid
+  ?`<span class="pay-badge">Pago</span><button class="text-button pay-undo" type="button" data-unpay="${escapeHtml(day.key)}">Desfazer</button>`
+  :(day.payable&&day.totalAmount>0?`<button class="text-button" type="button" data-pay-day="${escapeHtml(day.key)}">Pagar só este</button>`:"");
+ const adjs=(shown.adjustments||[]).map(a=>`<small class="pay-adj-line is-${a.kind}">${a.kind==="tip"?"💰 Gorjeta":a.kind==="academy"?"🎓 Academia":"➖ Desconto"} ${a.kind==="deduction"?"−":""}${money(a.amount)}${a.note?" · "+escapeHtml(a.note):""}${!day.paid&&a.id?` <button class="text-button pay-adj-del" type="button" data-adj-del="${escapeHtml(a.id)}" aria-label="Apagar lançamento">apagar</button>`:""}</small>`).join("");
+ return `<li class="pay-day ${day.paid?"is-paid":""}"><div class="pay-day-info"><b>${dateLabel(day.date)}</b><small>${parts.join(" + ")||hours+" h"}</small>${adjs}${notes.map(n=>`<small class="pay-note">${escapeHtml(n)}</small>`).join("")}</div><div class="pay-day-action"><strong>${money(shown.totalAmount)}</strong>${action}</div></li>`;
+}
+function payInitials(name){return String(name||"?").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("").toUpperCase();}
+function payCard(p,showPaid){
+ const visible=p.days.filter(d=>showPaid||!d.paid);
+ const parts=[];
+ if(p.dueHourAmount>0)parts.push(`<span><small>Horas a pagar (${clockFormatMinutes(p.dueMinutes)})</small>${money(p.dueHourAmount)}</span>`);
+ if(p.dueServiceAmount>0)parts.push(`<span><small>Taxa</small>${money(p.dueServiceAmount)}</span>`);
+ if(p.dueTipAmount>0)parts.push(`<span class="pay-chip-tip"><small>Gorjeta</small>+${money(p.dueTipAmount)}</span>`);
+ if(p.dueDeductionAmount>0)parts.push(`<span class="pay-chip-deduction"><small>Desconto</small>−${money(p.dueDeductionAmount)}</span>`);
+ const meta=[p.dueDays?p.dueDays+(p.dueDays===1?" dia a pagar":" dias a pagar"):"",p.paidTotal?"já recebeu "+money(p.paidTotal):""].filter(Boolean).join(" • ");
+ const worked=p.workedMinutes?`<p class="pay-worked"><span>Horas trabalhadas no período</span><b>${clockFormatMinutes(p.workedMinutes)}${p.workedHourAmount?" = "+money(p.workedHourAmount):""}</b></p>`:"";
+ const noTax=p.days.filter(d=>d.payable&&d.serviceMissing);
+ const warn=(p.problemDays?`<p class="pay-warn">⚠ ${p.problemDays===1?"1 dia com pendência fica de fora":p.problemDays+" dias com pendência ficam de fora"} (veja os dias)</p>`:"")+(noTax.length?`<p class="pay-warn">⚠ Taxa de serviço ainda não lançada: ${noTax.map(d=>escapeHtml(dateLabel(d.date).slice(0,5))).join(", ")}. Lance antes de pagar.</p>`:"");
+ const pix=p.pixKey?`<button class="btn btn-outline pay-pix-btn" type="button" data-copy-pix="${escapeHtml(p.pixKey)}" title="${escapeHtml(p.pixKey)}">Copiar PIX</button>`:'<span class="pay-nopix">Sem PIX</span>';
+ const pay=p.payable?`<button class="btn btn-dark pay-all" type="button" data-pay-person="${escapeHtml(p.employeeId)}">✓ Marcar pago • ${money(p.payableTotal)}</button>`:(p.dueTotal<0?`<span class="pay-owes">Desconto maior que o valor: fica para o próximo pagamento</span>`:p.dueTotal>0?"":`<span class="pay-done">✓ Pago${p.paidTotal?" • "+money(p.paidTotal):""}</span>`);
+ const adjBtn=`<button class="btn btn-outline pay-adj-btn" type="button" data-adj-open="${escapeHtml(p.employeeId)}" aria-label="Gorjeta ou desconto para ${escapeHtml(p.name)}">＋ Gorjeta / desconto</button>`;
+ const detailCount=visible.length;
+ return `<article class="pay-card ${p.dueTotal!==0?"":"is-done"}"><header class="pay-card-head"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(p.name))}</span><div class="pay-who"><b>${escapeHtml(p.name)}</b><small>${meta}</small></div><div class="pay-card-total"><strong>${money(p.dueTotal)}</strong><small>${p.dueTotal<0?"desconto":"a pagar"}</small></div></header>${worked}${parts.length?`<div class="pay-parts">${parts.join("")}</div>`:""}${warn}<div class="pay-actions">${pix}${pay}</div><div class="pay-adj-slot" data-adj-slot="${escapeHtml(p.employeeId)}">${adjBtn}</div>${detailCount?`<details class="pay-details"><summary>Ver dias (${detailCount})</summary><ul class="pay-days">${visible.map(payDayLine).join("")}</ul></details>`:""}</article>`;
+}
+let payPeople=[];
+function renderPayScreen(){
+ const list=document.getElementById("payList"),summary=document.getElementById("paySummary");if(!list)return;
+ const showPaid=document.getElementById("payShowPaid")?.checked;
+ payPeople=buildPayPeople(payScreenRows);
+ const owing=payPeople.filter(p=>p.dueTotal!==0),due=owing.reduce((s,p)=>s+Math.max(0,p.dueTotal),0),paid=payPeople.reduce((s,p)=>s+p.paidTotal,0),workedMin=payPeople.reduce((s,p)=>s+p.workedMinutes,0),workedAmount=payPeople.reduce((s,p)=>s+p.workedHourAmount,0);
+ if(summary)summary.innerHTML=`<div class="pay-summary-main"><span>Total a pagar</span><b>${money(due)}</b><small>${owing.length?owing.length+(owing.length===1?" pessoa":" pessoas"):"Ninguém para pagar"}</small></div><div class="pay-summary-paid"><span>Horas trabalhadas</span><b>${clockFormatMinutes(workedMin)}</b><small>= ${money(workedAmount)}</small></div><div class="pay-summary-paid"><span>Já pago</span><b>${money(paid)}</b></div>`;
+ const settled=payPeople.filter(p=>p.dueTotal===0&&p.paidTotal>0);
+ const paidSection=settled.length?`<details class="pay-paid-section"><summary>✓ Já pagos no período (${settled.length}) • ${money(settled.reduce((s,p)=>s+p.paidTotal,0))}</summary><div class="pay-list">${settled.map(p=>payCard(p,true)).join("")}</div></details>`:"";
+ payAdjParkForm();
+ list.innerHTML=(owing.length?owing.map(p=>payCard(p,showPaid)).join(""):'<p class="pay-empty">✓ Nada a pagar neste período.</p>')+paidSection;
+}
+// --- Bônus do mês (decisão D1, 11/12/2026) ---
+// O bônus da meta é pago uma vez por mês, separado da diária, e só depois que o mês fecha
+// (virada às 6h do dia 1º). Regra: fixo + valor por hora × horas do ponto do mês.
+// Recebe quem trabalhou no mês e tem 6 meses de casa até o fim daquele mês, ou foi liberado no cadastro.
+let monthBonus=null;
+function bonusMonthLabel(month){const [y,m]=month.split("-").map(Number);const l=new Date(y,m-1,15).toLocaleDateString("pt-BR",{month:"long",year:"numeric"});return l.charAt(0).toUpperCase()+l.slice(1);}
+// Horas do mês do bônus: o turno conta na noite em que começou (virada às 6h), como no pagamento do dia.
+async function bonusMonthShifts(month){
+ const next=addDaysKey(month+"-01",32).slice(0,7)+"-01";
+ const snap=await getDocs(clockEntriesRangeQuery(month+"-01",next));
+ return snap.docs.map(d=>d.data()).filter(e=>e.entryAt&&(e.employeeId||e.uid)&&workDayKeyAt(e.entryAt.toDate?e.entryAt.toDate():new Date(e.entryAt)).slice(0,7)===month)
+  .map(e=>({employeeId:e.employeeId||e.uid,name:e.employeeName,minutes:e.exitAt?clockDurationMinutes(e.entryAt,e.exitAt):null}));
+}
+async function loadMonthBonus(month){
+ const box=document.getElementById("payBonus");if(!box)return;
+ if(!month)month=closedBonusMonths(workDayKeyAt(),1)[0];
+ box.innerHTML=monthBonusShell(month,'<p class="muted">Calculando o bônus...</p>');
+ try{
+  const goalSnap=await getDoc(doc(db,"goals",month));
+  const goal=goalSnap.exists()?goalSnap.data():null;
+  const [shifts,paySnap,employeeSnap]=await Promise.all([
+   goal?bonusMonthShifts(month):Promise.resolve([]),
+   getDocs(query(collection(db,"goal_bonus_payments"),where("month","==",month))),
+   getDocs(collection(db,"employees"))
+  ]);
+  const payments=paySnap.docs.map(d=>({id:d.id,...d.data()}));
+  monthBonus={month,goal,payments,...buildGoalBonus({goal,shifts,employees:employeeSnap.docs.map(d=>({id:d.id,...d.data()})),payments,isEligible:person=>eligibleForBonusMonth(person,month),monthClosed:isBonusMonthClosed(month,workDayKeyAt())})};
+  renderMonthBonus();
+ }catch(error){console.error("Erro no bônus do mês:",error);monthBonus=null;box.innerHTML=monthBonusShell(month,'<p class="form-error">Não foi possível calcular o bônus do mês. Verifique a conexão.</p>');}
+}
+function monthBonusShell(month,body,open=false,summary=""){
+ const options=closedBonusMonths(workDayKeyAt(),6).map(m=>`<option value="${m}" ${m===month?"selected":""}>${escapeHtml(bonusMonthLabel(m))}</option>`).join("");
+ return `<details class="pay-bonus" ${open?"open":""}><summary>🎯 Bônus da meta (pago 1 vez por mês)${summary?" · "+summary:""}</summary><div class="pay-bonus-body"><label class="pay-bonus-month-pick">Mês fechado<select id="payBonusMonth">${options}</select></label>${body}</div></details>`;
+}
+function renderMonthBonus(){
+ const box=document.getElementById("payBonus"),b=monthBonus;if(!box||!b)return;
+ const label=bonusMonthLabel(b.month),percent=b.percent.toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
+ const rule=[b.fixed?money(b.fixed)+" fixo":"",b.perHour?money(b.perHour)+" por hora":""].filter(Boolean).join(" + ");
+ let body="",summary="",open=false;
+ if(!b.goal){body=`<p class="muted">Não há meta cadastrada para ${escapeHtml(label)}.</p>`;summary="sem meta";}
+ else if(!b.configured){body=`<p class="muted">A meta de ${escapeHtml(label)} não tem bônus configurado (valor fixo ou por hora).</p>`;summary="sem bônus";}
+ else if(!b.reached&&!b.paidTotal){body=`<p class="muted">Meta de ${escapeHtml(label)} em ${percent}: não foi batida, não há bônus.</p>`;summary="meta não batida";}
+ else{
+  const due=b.rows.filter(r=>r.payable),blocked=b.rows.filter(r=>!r.eligible&&r.minutes>0).map(r=>r.name);
+  summary=due.length?`${money(b.dueTotal)} a pagar`:(b.paidTotal?"✓ pago":"nada a pagar");open=due.length>0;
+  const warn=(b.paidWhileNotReached?`<p class="pay-warn">⚠ Já houve pagamento, mas hoje a meta de ${escapeHtml(label)} aparece em ${percent} (abaixo de 100%). Confira se a taxa ou a meta foi corrigida depois.</p>`:"")
+   +(b.rows.some(r=>r.changedAfterPayment&&r.paid)?'<p class="pay-warn">⚠ Alguém tem valor diferente do que foi pago (horas mudaram depois). Os pagamentos não foram alterados.</p>':"");
+  const line=r=>{
+   const calc=r.eligible?[r.fixed?money(r.fixed):"",b.perHour?money(b.perHour)+" × "+r.hours.toLocaleString("pt-BR",{maximumFractionDigits:2})+" h":""].filter(Boolean).join(" + "):"ainda sem 6 meses de casa neste mês";
+   const note=r.paid&&r.changedAfterPayment?`<small class="pay-note">Hoje daria ${money(r.amount)} (diferença ${money(r.amount-r.paidAmount)}).</small>`:"";
+   const action=r.paid
+    ?`<span class="pay-badge">Pago</span><button class="text-button pay-undo" type="button" data-unpay-bonus="${escapeHtml(r.employeeId)}">Desfazer</button>`
+    :(r.payable?`<button class="btn btn-dark" type="button" data-pay-bonus="${escapeHtml(r.employeeId)}">✓ Marcar pago</button>`:"");
+   return `<li class="pay-day ${r.paid?"is-paid":""}"><div class="pay-day-info"><b>${escapeHtml(r.name)}</b><small>${escapeHtml(calc)}</small>${note}</div><div class="pay-day-action"><strong>${money(r.paid?r.paidAmount:r.amount)}</strong>${action}</div></li>`;
+  };
+  body=`<p class="muted">Meta de ${escapeHtml(label)} ${b.reached?"batida":"em "+percent} (${percent}). Regra: ${escapeHtml(rule)}. Recebe quem trabalhou no mês e tinha 6 meses de casa até o fim dele, ou foi liberado no cadastro.${blocked.length?" Sem bônus neste mês: "+escapeHtml(blocked.join(", "))+".":""}</p>${warn}<ul class="pay-days">${b.rows.map(line).join("")}</ul>${due.length>1?`<button class="btn btn-outline" type="button" data-pay-bonus-all="1">Marcar todos como pagos • ${money(b.dueTotal)}</button>`:""}`;
+ }
+ box.innerHTML=monthBonusShell(b.month,body,open,summary);
+}
+// Guarda o que foi usado no cálculo, para conferência futura (meta, realizado, regra, horas).
+function payBonusDoc(row,b){
+ return {month:b.month,employeeId:row.employeeId,employeeName:row.name,status:"paid",amount:row.amount,hours:row.hours,fixed:row.fixed,perHour:row.perHour,
+  rule:"fixed_per_hour",targetAmount:b.target,realizedAmount:b.realized,percent:Number(b.percent.toFixed(1)),eligibleCount:b.eligibleCount,
+  paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
+}
+async function handleBonusClick(event){
+ const pick=event.target.closest("#payBonusMonth");if(pick)return;
+ const button=event.target.closest("[data-pay-bonus],[data-pay-bonus-all],[data-unpay-bonus]");if(!button||!monthBonus)return;
+ const b=monthBonus,message=document.getElementById("payMessage"),label=bonusMonthLabel(b.month);
+ const batch=writeBatch(db);let question="",done="";
+ if(button.dataset.unpayBonus){
+  const prev=b.payments.find(p=>p.employeeId===button.dataset.unpayBonus&&p.status==="paid");if(!prev)return;
+  // Desfazer não apaga: o pagamento anterior vai para o histórico do documento.
+  batch.set(doc(db,"goal_bonus_payments",prev.id),{status:"pending",paidAt:null,paidBy:null,undoneBy:auth.currentUser.uid,updatedAt:serverTimestamp(),
+   history:arrayUnion({amount:Number(prev.amount)||0,hours:Number(prev.hours)||0,paidAt:prev.paidAt||null,paidBy:prev.paidBy||null,undoneAt:Timestamp.now(),undoneBy:auth.currentUser.uid})},{merge:true});
+  question=`Desfazer o pagamento do bônus de ${label} de ${prev.employeeName||"Freelancer"} (${money(prev.amount)})?\nO registro fica guardado no histórico.`;done="Pagamento do bônus desfeito.";
+ }else{
+  const rows=button.dataset.payBonusAll?b.rows.filter(r=>r.payable):b.rows.filter(r=>r.payable&&r.employeeId===button.dataset.payBonus);if(!rows.length)return;
+  rows.forEach(r=>batch.set(doc(db,"goal_bonus_payments",b.month+"_"+r.employeeId),payBonusDoc(r,b),{merge:true}));
+  const total=rows.reduce((s,r)=>s+r.amount,0);
+  question=rows.length===1?`Confirmar que você pagou o bônus de ${label} de ${rows[0].name}: ${money(total)}?${rows[0].pixKey?"\nPIX: "+rows[0].pixKey:""}`:`Confirmar que você pagou o bônus de ${label} de ${rows.length} pessoas: ${money(total)}?`;
+  done=`✓ Bônus de ${label} registrado (${money(total)}).`;
+ }
+ if(!confirm(question))return;
+ button.disabled=true;
+ try{await batch.commit();await loadMonthBonus(b.month);if(message){message.textContent=done;message.className="form-error is-success";}}
+ catch(error){console.error(error);if(message){message.textContent="Não foi possível salvar o bônus. Verifique a conexão.";message.className="form-error";}button.disabled=false;}
+}
+// Pagar antes de lançar a taxa deixa a parte da taxa de fora: se lançar depois, o dia aparece como "mudou depois do pagamento".
+function payNoTaxWarning(days){
+ const missing=days.filter(d=>d.serviceMissing);
+ if(!missing.length)return "";
+ return `⚠ ATENÇÃO: a taxa de serviço de ${missing.map(d=>dateLabel(d.date).slice(0,5)).join(", ")} ainda não foi lançada. Se pagar agora, a parte da taxa fica de fora.\nO melhor é lançar a taxa em Pagamentos > Taxa de serviço antes.\n\n`;
+}
+function findPayDay(key){for(const p of payScreenRows){const d=p.days.find(x=>x.key===key);if(d)return d;}return null;}
+function payDayDoc(day,paid){
+ return paid
+  ?{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"paid",paidAt:serverTimestamp(),paidBy:auth.currentUser.uid,minutes:day.minutes,hours:day.hours,hourlyRate:day.hourlyRate,dayType:day.dayType||null,specialRate:!!day.specialRate,hourAmount:day.hourAmount,serviceAmount:day.serviceAmount,tipAmount:day.tipAmount||0,deductionAmount:day.deductionAmount||0,academyAmount:day.academyAmount||0,adjustments:(day.adjustments||[]).map(a=>({id:a.id,kind:a.kind,amount:a.amount,note:a.note||""})),totalAmount:day.totalAmount,updatedAt:serverTimestamp()}
+  :{date:day.date,employeeId:day.employeeId,employeeName:day.name,status:"pending",paidAt:null,paidBy:null,undoneBy:auth.currentUser.uid,updatedAt:serverTimestamp()};
+}
+async function handlePayClick(event){
+ const message=document.getElementById("payMessage");
+ const pix=event.target.closest("[data-copy-pix]");
+ if(pix){try{await navigator.clipboard.writeText(pix.dataset.copyPix);message.textContent="Chave PIX copiada: "+pix.dataset.copyPix;message.className="form-error is-success";}catch(e){message.textContent="Não foi possível copiar. PIX: "+pix.dataset.copyPix;message.className="form-error";}return;}
+ if(event.target.closest("[data-adj-open],[data-adj-del]"))return; // gorjeta/desconto: bindPayAdjustments
+ const button=event.target.closest("[data-pay-day],[data-unpay],[data-pay-person]");if(!button)return;
+ const batch=writeBatch(db);let question="",paid=true,count=0,done="",waLink="",waName="";
+ if(button.dataset.payPerson){
+  const p=payPeople.find(x=>x.employeeId===button.dataset.payPerson);if(!p)return;
+  const days=p.days.filter(d=>d.payable);
+  days.forEach(d=>{batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count++;});
+  const what=days.length+(days.length===1?" dia":" dias");
+  const tips=days.reduce((s,d)=>s+(d.tipAmount||0),0),cuts=days.reduce((s,d)=>s+(d.deductionAmount||0),0);
+  const extra=(tips>0?"\nInclui gorjeta "+money(tips):"")+(cuts>0?"\nJá descontado "+money(cuts):"");
+  question=payNoTaxWarning(days)+`Confirmar que você pagou ${p.name}: ${money(p.payableTotal)}?\n(${what})${extra}${p.pixKey?"\nPIX: "+p.pixKey:""}\n\nO valor sai do total a pagar.`;
+  done=`✓ Pagamento de ${p.name} registrado (${money(p.payableTotal)}). O valor saiu do total a pagar.`;
+  const emp=payScreenEmployees.find(e=>e.id===p.employeeId);
+  waLink=shiftWhatsAppLink(emp?.phone,buildPaymentWhatsAppMessage({name:p.name,amountText:money(p.payableTotal),dates:days.map(d=>d.date),appUrl:location.origin+location.pathname}));
+  waName=p.name;
+ }else if(button.dataset.payDay){
+  const d=findPayDay(button.dataset.payDay);if(!d?.payable)return;
+  batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count=1;question=payNoTaxWarning([d])+`Pagar só ${dateLabel(d.date)} de ${d.name}: ${money(d.totalAmount)}?`;
+ }else if(button.dataset.unpay){
+  const d=findPayDay(button.dataset.unpay);if(!d)return;paid=false;
+  batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,false),{merge:true});count=1;question=`Desfazer o pagamento de ${d.name} em ${dateLabel(d.date)}?`;
+ }
+ if(!count||!confirm(question))return;
+ button.disabled=true;message.textContent="";message.className="form-error";
+ try{await batch.commit();await loadPayScreen();message.textContent=done||(paid?"Pagamento registrado.":"Pagamento desfeito.");message.className="form-error is-success";
+  if(waName)message.append(document.createTextNode(" O aviso aparece para a pessoa quando ela abrir o app."));
+  if(waLink){const a=document.createElement("a");a.className="btn btn-outline pay-wa-btn";a.href=waLink;a.target="_blank";a.rel="noopener";a.textContent="📲 Avisar "+String(waName).trim().split(/\s+/)[0]+" no WhatsApp";message.append(document.createElement("br"),a);}}
+ catch(error){console.error(error);message.textContent="Não foi possível salvar. Verifique a conexão.";button.disabled=false;}
+}
+// --- Gorjeta e desconto (pay_adjustments) ---
+// Um formulário só: abre no topo (escolhe a pessoa) ou dentro do card da pessoa.
+// Gorjeta soma e desconto diminui o valor do dia; ao pagar, fica gravado no pagamento.
+let payAdjKind="tip";
+function payAdjSetKind(kind){
+ payAdjKind=kind==="deduction"?"deduction":"tip";
+ document.querySelectorAll("[data-adj-kind]").forEach(b=>{const on=b.dataset.adjKind===payAdjKind;b.classList.toggle("is-active",on);b.setAttribute("aria-pressed",String(on));});
+ const save=document.getElementById("payAdjSave"),note=document.getElementById("payAdjNote"),form=document.getElementById("payAdjForm");
+ if(save)save.textContent=payAdjKind==="tip"?"Lançar gorjeta":"Lançar desconto";
+ if(note)note.placeholder=payAdjKind==="tip"?"Ex.: mesa 12":"Ex.: porção de batata, 2 cervejas";
+ form?.classList.toggle("is-deduction",payAdjKind==="deduction");
+}
+// Antes de redesenhar a lista, devolve o formulário para o topo (senão ele some junto com o card).
+function payAdjParkForm(){
+ const form=document.getElementById("payAdjForm"),anchor=document.querySelector(".pay-screen .pay-adj-open");
+ if(form&&anchor&&form.previousElementSibling!==anchor)anchor.after(form);
+}
+function payAdjOpen(employeeId){
+ const form=document.getElementById("payAdjForm"),select=document.getElementById("payAdjEmployee");if(!form||!select)return;
+ const active=payScreenEmployees.filter(e=>e.status==="active"||e.id===employeeId).sort((a,b)=>String(a.fullName||"").localeCompare(String(b.fullName||""),"pt-BR"));
+ select.innerHTML='<option value="">Escolha a pessoa</option>'+active.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(e.fullName||"Freelancer")}</option>`).join("");
+ select.value=employeeId||"";
+ select.closest("label").hidden=!!employeeId;
+ document.getElementById("payAdjAmount").value="";document.getElementById("payAdjNote").value="";
+ document.getElementById("payAdjDate").value=workDayKeyAt();
+ document.getElementById("payAdjError").textContent="";
+ payAdjSetKind("tip");
+ const slot=employeeId?document.querySelector(`[data-adj-slot="${CSS.escape(employeeId)}"]`):null;
+ if(slot)slot.after(form);else payAdjParkForm();
+ form.hidden=false;
+ try{form.scrollIntoView({block:"nearest",behavior:"smooth"});}catch(e){}
+ document.getElementById("payAdjAmount").focus();
+}
+function payAdjClose(){const form=document.getElementById("payAdjForm");if(form){form.hidden=true;payAdjParkForm();}}
+async function payAdjSave(event){
+ event.preventDefault();
+ const err=document.getElementById("payAdjError"),save=document.getElementById("payAdjSave");
+ const employeeId=document.getElementById("payAdjEmployee").value,date=document.getElementById("payAdjDate").value;
+ const amount=parseMoneyInput(document.getElementById("payAdjAmount").value),note=document.getElementById("payAdjNote").value.trim().slice(0,80);
+ const person=payScreenEmployees.find(e=>e.id===employeeId);
+ err.className="form-error";
+ if(!person){err.textContent="Escolha a pessoa.";return;}
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){err.textContent="Escolha o dia.";return;}
+ if(!(amount>0)||amount>10000){err.textContent="Digite um valor válido, por exemplo 15,50.";return;}
+ if(findPayDay(date+"_"+employeeId)?.paid){err.textContent="Esse dia já foi pago para essa pessoa. Lance em outro dia (por exemplo hoje) ou desfaça o pagamento do dia.";return;}
+ const data={date,employeeId,employeeName:person.fullName||"Freelancer",kind:payAdjKind,amount,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
+ if(note)data.note=note;
+ save.disabled=true;
+ try{
+  await setDoc(doc(collection(db,"pay_adjustments")),data);
+  payAdjClose();
+  const message=document.getElementById("payMessage");
+  const outside=date<document.getElementById("payFrom").value||date>document.getElementById("payTo").value;
+  if(message){message.textContent=`✓ ${payAdjKind==="tip"?"Gorjeta":"Desconto"} de ${money(amount)} lançado para ${person.fullName||"Freelancer"} em ${dateLabel(date).slice(0,5)}.`+(outside?" Esse dia está fora do período da tela.":"");message.className="form-error is-success";}
+  await loadPayScreen();
+ }catch(error){
+  console.error("Erro ao lançar gorjeta/desconto:",error);
+  err.textContent=error?.code==="permission-denied"?"Não foi possível lançar: o dia pode já estar pago, ou a regra nova do Firestore ainda não foi publicada.":"Não foi possível salvar. Verifique a conexão.";
+ }finally{save.disabled=false;}
+}
+async function payAdjDelete(id){
+ let found=null;
+ for(const p of payScreenRows)for(const d of p.days){const a=(d.adjustments||[]).find(x=>x.id===id);if(a)found={a,d};}
+ if(!found||found.d.paid)return;
+ const {a,d}=found,message=document.getElementById("payMessage");
+ if(!confirm(`Apagar ${a.kind==="tip"?"a gorjeta":a.kind==="academy"?"o crédito da Academia":"o desconto"} de ${money(a.amount)} de ${d.name} em ${dateLabel(d.date).slice(0,5)}?`))return;
+ try{await deleteDoc(doc(db,"pay_adjustments",id));await loadPayScreen();if(message){message.textContent="Lançamento apagado.";message.className="form-error is-success";}}
+ catch(error){console.error(error);if(message){message.textContent="Não foi possível apagar (o dia pode já estar pago).";message.className="form-error";}}
+}
+function bindPayAdjustments(){
+ const screen=document.querySelector(".pay-screen"),form=document.getElementById("payAdjForm");if(!screen||!form||screen.dataset.adjBound)return;screen.dataset.adjBound="1";
+ screen.addEventListener("click",event=>{
+  const open=event.target.closest("[data-adj-open]");if(open){event.preventDefault();payAdjOpen(open.dataset.adjOpen);return;}
+  const del=event.target.closest("[data-adj-del]");if(del){event.preventDefault();payAdjDelete(del.dataset.adjDel);return;}
+  const kind=event.target.closest("[data-adj-kind]");if(kind){event.preventDefault();payAdjSetKind(kind.dataset.adjKind);}
+ });
+ form.addEventListener("submit",payAdjSave);
+ document.getElementById("payAdjCancel").addEventListener("click",payAdjClose);
+}
+// --- Histórico de pagamentos: quanto foi pago e quando (pela data em que marcou pago) ---
+// Lê daily_payments e goal_bonus_payments pelo paidAt do período; só leituras, sem regra nova.
+let payHistoryLoaded=false,payHistoryData=null,payHistKind="all";
+function payHistoryTemplate(){
+ const panel=document.createElement("div");panel.className="panel pay-screen pay-history";
+ panel.innerHTML=`<div class="pay-toolbar"><div class="pay-quick" role="group" aria-label="Período do pagamento"><button class="btn btn-outline" type="button" data-hist-range="month">Este mês</button><button class="btn btn-outline" type="button" data-hist-range="last">Mês passado</button></div><label class="pay-hist-person">Pessoa<select id="payHistPerson"><option value="">Todos</option></select></label><div class="pay-quick pay-hist-kind" role="group" aria-label="O que mostrar"><button class="btn btn-outline is-active" type="button" data-hist-kind="all">Tudo</button><button class="btn btn-outline" type="button" data-hist-kind="tip">Só gorjetas</button><button class="btn btn-outline" type="button" data-hist-kind="deduction">Só descontos</button></div><details class="pay-more"><summary>Outro período</summary><div class="pay-period"><label>Pago de<input id="payHistFrom" type="date"></label><label>até<input id="payHistTo" type="date"></label></div></details></div><div id="payHistSummary" class="pay-summary"></div><div id="payHistList" class="pay-hist-list"><p class="muted">Abra para ver os pagamentos.</p></div><details class="pay-more pay-hist-help"><summary>ⓘ Como funciona</summary><p class="muted">Mostra o que foi marcado como pago na tela Pagar (e o bônus da meta), pela data em que você marcou. Dias pagos juntos no mesmo "Marcar pago" aparecem como um pagamento só. Se desfizer um pagamento, ele sai daqui.</p></details>`;
+ return panel;
+}
+function setPayHistRange(kind){
+ const r=historyRange(kind,todayKey());
+ document.getElementById("payHistFrom").value=r.from;document.getElementById("payHistTo").value=r.to;
+ document.querySelectorAll("[data-hist-range]").forEach(b=>b.classList.toggle("is-active",b.dataset.histRange===kind));
+ loadPayHistory();
+}
+function bindPayHistory(){
+ const tab=document.getElementById("payments-tab-history");if(!tab)return;
+ payHistoryLoaded=false;payHistoryData=null;payHistKind="all";
+ tab.addEventListener("click",()=>{if(!payHistoryLoaded){payHistoryLoaded=true;setPayHistRange("month");}});
+ document.querySelectorAll("[data-hist-range]").forEach(b=>b.addEventListener("click",()=>setPayHistRange(b.dataset.histRange)));
+ ["payHistFrom","payHistTo"].forEach(id=>document.getElementById(id).addEventListener("change",()=>{document.querySelectorAll("[data-hist-range]").forEach(b=>b.classList.remove("is-active"));loadPayHistory();}));
+ document.getElementById("payHistPerson").addEventListener("change",renderPayHistory);
+ document.querySelectorAll("[data-hist-kind]").forEach(b=>b.addEventListener("click",()=>{payHistKind=b.dataset.histKind;document.querySelectorAll("[data-hist-kind]").forEach(x=>x.classList.toggle("is-active",x===b));renderPayHistory();}));
+}
+async function loadPayHistory(){
+ const list=document.getElementById("payHistList"),from=document.getElementById("payHistFrom")?.value,to=document.getElementById("payHistTo")?.value;
+ if(!list)return;
+ if(!from||!to||from>to){list.innerHTML='<p class="form-error">Confira o período.</p>';return;}
+ list.innerHTML='<p class="muted">Carregando...</p>';
+ try{
+  const start=Timestamp.fromDate(saoPauloDayStart(from)),end=Timestamp.fromDate(saoPauloDayStart(addDaysKey(to,1)));
+  const [paySnap,bonusSnap,employeeSnap]=await Promise.all([
+   getDocs(query(collection(db,"daily_payments"),where("paidAt",">=",start),where("paidAt","<",end))),
+   getDocs(query(collection(db,"goal_bonus_payments"),where("paidAt",">=",start),where("paidAt","<",end))),
+   payScreenEmployees.length?Promise.resolve(null):getDocs(collection(db,"employees"))
+  ]);
+  const employees=employeeSnap?employeeSnap.docs.map(d=>({id:d.id,...d.data()})):payScreenEmployees;
+  payHistoryData={payments:paySnap.docs.map(d=>d.data()),bonuses:bonusSnap.docs.map(d=>d.data()),names:Object.fromEntries(employees.filter(e=>e.fullName).map(e=>[e.id,e.fullName]))};
+  renderPayHistory();
+ }catch(error){console.error("Erro no histórico de pagamentos:",error);list.innerHTML='<p class="form-error">Não foi possível carregar o histórico. Verifique a conexão e tente novamente.</p>';}
+}
+function payHistWeekday(date){const l=new Date(date+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"2-digit"});return l.charAt(0).toUpperCase()+l.slice(1);}
+function payHistItem(it){
+ const days=it.days.map(d=>d.date.slice(8,10)+"/"+d.date.slice(5,7));
+ const what=it.kind==="bonus"?"🎯 Bônus da meta • "+it.months.map(m=>bonusMonthLabel(m)).join(", "):(it.days.length===1?"1 dia: ":it.days.length+" dias: ")+days.join(", ")+(it.minutes?" • "+clockFormatMinutes(it.minutes):"");
+ const parts=[];
+ if(it.hourAmount>0)parts.push("horas "+money(it.hourAmount));
+ if(it.serviceAmount>0)parts.push("taxa "+money(it.serviceAmount));
+ if(it.tipAmount>0)parts.push("gorjeta "+money(it.tipAmount));
+ if(it.deductionAmount>0)parts.push("desconto −"+money(it.deductionAmount));
+ const detail=it.kind==="days"&&it.days.length>1?`<details class="pay-details"><summary>Ver dias</summary><ul class="pay-days">${it.days.map(d=>`<li class="pay-day"><div class="pay-day-info"><b>${dateLabel(d.date)}</b>${d.minutes?`<small>${clockFormatMinutes(d.minutes)}</small>`:""}</div><div class="pay-day-action"><strong>${money(d.amount)}</strong></div></li>`).join("")}</ul></details>`:"";
+ return `<li class="pay-hist-item"><div class="pay-hist-row"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(it.name))}</span><div class="pay-who"><b>${escapeHtml(it.name)}</b><small>${escapeHtml(what)}</small>${parts.length?`<small>${parts.join(" + ")}</small>`:""}</div><div class="pay-card-total"><strong>${money(it.amount)}</strong><small>às ${escapeHtml(it.paidTime)}</small></div></div>${detail}</li>`;
+}
+// Extrato consolidado do período: quanto foi de horas, taxa, gorjeta, desconto e bônus.
+function payHistExtrato(t){
+ const rows=[["Horas",t.hourAmount,""],["Taxa de serviço",t.serviceAmount,""],["Gorjetas",t.tipAmount,"is-tip"],["Descontos",t.deductionAmount,"is-deduction"]];
+ if(t.bonusAmount>0)rows.push(["Bônus da meta",t.bonusAmount,""]);
+ return `<dl class="pay-hist-extrato">${rows.map(([label,value,cls])=>`<div class="${cls}"><dt>${label}</dt><dd>${cls==="is-deduction"&&value>0?"−":""}${money(value)}</dd></div>`).join("")}</dl>`;
+}
+function payHistParts(p){
+ const parts=[];
+ if(p.hourAmount>0)parts.push("horas "+money(p.hourAmount));
+ if(p.serviceAmount>0)parts.push("taxa "+money(p.serviceAmount));
+ parts.push(`<span class="is-tip">gorjeta ${money(p.tipAmount)}</span>`);
+ parts.push(`<span class="is-deduction">desconto ${p.deductionAmount>0?"−":""}${money(p.deductionAmount)}</span>`);
+ if(p.bonusAmount>0)parts.push("bônus "+money(p.bonusAmount));
+ return parts.join(" • ");
+}
+// Filtro "Só gorjetas" / "Só descontos": total do período, quem recebeu/teve e em quais dias.
+function renderPayHistKind(h,who,summary,list,select){
+ const v=adjustmentView(h,payHistKind),tip=v.kind==="tip",label=tip?"gorjetas":"descontos",sign=tip?"":"−",cls=tip?"is-tip":"is-deduction";
+ const fmt=a=>(a>0?sign:"")+money(a);
+ summary.innerHTML=`<div class="pay-summary-main pay-hist-kind-total ${cls}"><span>Total de ${label}${who?" de "+escapeHtml(who):""}</span><b>${fmt(v.total)}</b><small>${v.days?v.days+(v.days===1?" dia":" dias")+(who?"":" • "+v.people.length+(v.people.length===1?" pessoa":" pessoas")):"Nada no período"}</small></div>`+(!who&&v.people.length?`<div class="pay-hist-people pay-hist-kind-people"><b class="pay-hist-kind-title">Por pessoa</b><ul>${v.people.map(p=>`<li><div class="pay-hist-person-row"><button class="text-button" type="button" data-hist-person="${escapeHtml(p.employeeId)}">${escapeHtml(p.name)}</button><b class="${cls}">${fmt(p.amount)}</b></div><small class="pay-hist-person-parts">${p.days+(p.days===1?" dia":" dias")}</small></li>`).join("")}</ul></div>`:"");
+ summary.querySelectorAll("[data-hist-person]").forEach(b=>b.addEventListener("click",()=>{select.value=b.dataset.histPerson;renderPayHistory();}));
+ list.innerHTML=v.items.length?v.byDate.map(d=>`<section class="pay-hist-day"><h3><span>Pago ${escapeHtml(payHistWeekday(d.date).toLowerCase())}</span><b class="${cls}">${fmt(d.total)}</b></h3><ul>${d.items.map(it=>`<li class="pay-hist-item"><div class="pay-hist-row"><span class="pay-avatar" aria-hidden="true">${escapeHtml(payInitials(it.name))}</span><div class="pay-who"><b>${escapeHtml(it.name)}</b><small>${it.days.map(x=>escapeHtml(x.date.slice(8,10)+"/"+x.date.slice(5,7))+(it.days.length>1?" "+fmt(x.amount):"")).join(" • ")}</small></div><div class="pay-card-total"><strong class="${cls}">${fmt(it.amount)}</strong></div></div></li>`).join("")}</ul></section>`).join(""):`<p class="pay-empty">Nenhum${tip?"a gorjeta":" desconto"} nos pagamentos deste período.</p>`;
+}
+function renderPayHistory(){
+ const list=document.getElementById("payHistList"),summary=document.getElementById("payHistSummary"),select=document.getElementById("payHistPerson");
+ if(!list||!payHistoryData)return;
+ const all=buildPayHistory(payHistoryData);
+ const chosen=select.value;
+ const known=new Map(all.people.map(p=>[p.employeeId,p.name]));
+ payScreenEmployees.forEach(e=>{if(e.fullName&&!known.has(e.id)&&e.status!=="inactive")known.set(e.id,e.fullName);});
+ if(chosen&&!known.has(chosen))known.set(chosen,select.selectedOptions[0]?.textContent||"Pessoa");
+ select.innerHTML=`<option value="">Todos</option>`+[...known].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,name])=>`<option value="${escapeHtml(id)}" ${id===chosen?"selected":""}>${escapeHtml(name)}</option>`).join("");
+ const h=chosen?buildPayHistory({...payHistoryData,employeeId:chosen}):all;
+ const who=chosen?known.get(chosen):"";
+ if(payHistKind!=="all"){renderPayHistKind(h,who,summary,list,select);return;}
+ summary.innerHTML=`<div class="pay-summary-main"><span>Total pago${who?" a "+escapeHtml(who):""}</span><b>${money(h.total)}</b><small>${h.count?h.count+(h.count===1?" pagamento":" pagamentos"):"Nenhum pagamento"}</small></div>`+(h.count?payHistExtrato(h.totals):"")+(!chosen&&h.people.length>1?`<details class="pay-hist-people"><summary>Por pessoa (${h.people.length})</summary><ul>${h.people.map(p=>`<li><div class="pay-hist-person-row"><button class="text-button" type="button" data-hist-person="${escapeHtml(p.employeeId)}">${escapeHtml(p.name)}</button><b>${money(p.total)}</b></div><small class="pay-hist-person-parts">${payHistParts(p)}</small></li>`).join("")}</ul></details>`:"");
+ summary.querySelectorAll("[data-hist-person]").forEach(b=>b.addEventListener("click",()=>{select.value=b.dataset.histPerson;renderPayHistory();}));
+ list.innerHTML=h.count?h.byDate.map(d=>`<section class="pay-hist-day"><h3><span>${escapeHtml(payHistWeekday(d.date))}</span><b>${money(d.total)}</b></h3><ul>${d.items.map(payHistItem).join("")}</ul></section>`).join(""):'<p class="pay-empty">Nenhum pagamento marcado neste período.</p>';
+}
+function payrollTemplate(view){
+ const point=view==="timeclock",title=point?"Ponto":"Pagamentos",subtitle=point?"Confira e corrija as marcações de ponto da equipe.":"Veja quanto pagar a cada pessoa e marque o que já pagou.";
+ const tabs=point?[["entries","Conferir e corrigir"],["report","Relatório por período"]]:[["pay","Pagar"],["history","Histórico"],["service","Taxa de serviço"],["rates","Valor da hora"]];
+ return `<div class="welcome-row"><div><div class="eyebrow">GESTÃO DA EQUIPE</div><h1>${title}</h1><p class="muted">${subtitle}</p></div></div><div class="ops-tabs-wrap"><div class="ops-tabs" role="tablist" aria-label="Seções de ${title}">${tabs.map(([key,label],index)=>`<button class="ops-tab" type="button" role="tab" id="${view}-tab-${key}" aria-controls="${view}-panel-${key}" aria-selected="${index===0}" tabindex="${index===0?0:-1}" data-ops-tab="${key}">${label}</button>`).join("")}</div><div class="ops-tab-panels" id="opsTabPanels"></div></div><template id="opsSource">${legacyPayrollMarkup()}</template>`;
+}
+function mountPayrollTabs(view){
+ const point=view==="timeclock",source=document.getElementById("opsSource")?.content,host=document.getElementById("opsTabPanels");
+ if(!source||!host)return;
+ const keys=point?["entries","report"]:["pay","history","service","rates"];
+ const panels=new Map(keys.map((key,index)=>{
+  const panel=document.createElement("section");panel.className="ops-tab-panel";panel.id=view+"-panel-"+key;panel.setAttribute("role","tabpanel");panel.setAttribute("aria-labelledby",view+"-tab-"+key);panel.hidden=index!==0;host.append(panel);return [key,panel];
+ }));
+ const move=(selector,key)=>{const node=source.querySelector(selector);if(node)panels.get(key).append(node);return node;};
+ if(point){
+  const clockPanel=source.querySelector("#timeClockAdminList")?.closest(".panel");
+  if(clockPanel)panels.get("entries").append(clockPanel);
+  panels.get("report").append(clockReportTemplate());
+ }else{
+  panels.get("pay").append(payScreenTemplate());
+  panels.get("history").append(payHistoryTemplate());
+  const service=source.querySelector("#serviceForm")?.closest(".panel");if(service)panels.get("service").append(service);
+  const serviceHistory=source.querySelector("#serviceHistory")?.closest(".panel");if(serviceHistory)panels.get("service").append(serviceHistory);
+  const rates=source.querySelector("#payrollRates")?.closest(".panel");if(rates)panels.get("rates").append(rates);
+ }
+ document.querySelectorAll(".ops-tabs").forEach(tablist=>{
+  const buttons=[...tablist.querySelectorAll('[role="tab"]')];
+  const activate=(button,focus=false)=>{buttons.forEach(tab=>{const selected=tab===button;tab.setAttribute("aria-selected",String(selected));tab.tabIndex=selected?0:-1;const panel=document.getElementById(tab.getAttribute("aria-controls"));if(panel)panel.hidden=!selected;});if(focus)button.focus();};
+  buttons.forEach((button,index)=>{
+   button.addEventListener("click",()=>activate(button));
+   button.addEventListener("keydown",event=>{let next=null;if(event.key==="ArrowRight")next=(index+1)%buttons.length;else if(event.key==="ArrowLeft")next=(index+buttons.length-1)%buttons.length;else if(event.key==="Home")next=0;else if(event.key==="End")next=buttons.length-1;if(next!==null){event.preventDefault();activate(buttons[next],true);}});
+  });
+ });
+}
+function clockReportTemplate(){
+ const today=todayKey(),monthStart=today.slice(0,8)+"01";
+ const panel=document.createElement("div");panel.className="panel";panel.innerHTML=`<div class="panel-heading"><div><div class="eyebrow">CONFERÊNCIA DE MARCAÇÕES</div><h2>Relatório de ponto</h2></div></div><div class="clock-report-fields"><label>De<input id="clockReportFrom" type="date" value="${monthStart}"></label><label>Até<input id="clockReportTo" type="date" value="${today}"></label><label>Freelancer<select id="clockReportEmployee"><option value="">Todos</option></select></label><button class="btn btn-dark" id="generateClockReport" type="button">Gerar relatório</button></div><div id="clockReportResults"><p class="muted">Escolha o período e gere o relatório.</p></div>`;
+ return panel;
+}
+async function loadClockReport(){
+ const target=document.getElementById("clockReportResults"),from=document.getElementById("clockReportFrom")?.value,to=document.getElementById("clockReportTo")?.value,employeeId=document.getElementById("clockReportEmployee")?.value||"";
+ if(!target)return;
+ if(!from||!to||from>to){target.innerHTML='<p class="form-error">Confira o intervalo informado.</p>';return;}
+ target.innerHTML='<p class="muted">Gerando relatório...</p>';
+ try{
+  const snap=await getDocs(clockEntriesRangeQuery(from,to)),rows=snap.docs.map(item=>({id:item.id,...item.data()})).filter(entry=>{const day=clockEntryDayKey(entry.entryAt);return day>=from&&day<=to&&(!employeeId||(entry.employeeId||entry.uid)===employeeId);}).sort((a,b)=>(a.entryAt?.toMillis?.()||0)-(b.entryAt?.toMillis?.()||0));
+  const minutes=rows.reduce((sum,entry)=>sum+(entry.exitAt?clockDurationMinutes(entry.entryAt,entry.exitAt)||0:0),0);
+  const body=rows.map(entry=>{const entryDay=clockEntryDayKey(entry.entryAt),exitDay=entry.exitAt?clockEntryDayKey(entry.exitAt):"",exit=entry.exitAt?(exitDay!==entryDay?dateLabel(exitDay)+" "+clockTimeLabel(entry.exitAt):clockTimeLabel(entry.exitAt)):"Em aberto";return `<tr><td>${dateLabel(entryDay)}</td><td>${escapeHtml(entry.employeeName||"Freelancer")}</td><td>${clockTimeLabel(entry.entryAt)}</td><td>${exit}</td><td>${entry.exitAt?clockDuration(entry.entryAt,entry.exitAt):"Em andamento"}</td></tr>`;}).join("");
+  target.innerHTML=rows.length?`<div class="clock-report-summary">${rows.length} marcação(ões) • ${clockFormatMinutes(minutes)} encerradas <button class="btn btn-outline" id="downloadClockReportCsv" type="button">Baixar planilha (CSV)</button></div><div class="table-scroll"><table class="clock-report-table"><thead><tr><th>Data do turno</th><th>Freelancer</th><th>Entrada</th><th>Saída</th><th>Total</th></tr></thead><tbody>${body}</tbody></table></div>`:'<p class="muted">Nenhuma marcação encontrada nesse intervalo.</p>';
+  document.getElementById("downloadClockReportCsv")?.addEventListener("click",()=>downloadClockReportCsv(rows,from,to));
+ }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível gerar o relatório de ponto.</p>';}
+}
+// Planilha do relatório: ";" e BOM para abrir certo no Excel em português.
+function downloadClockReportCsv(rows,from,to){
+ const cell=value=>{const text=String(value??"");return /[";\n]/.test(text)?'"'+text.replace(/"/g,'""')+'"':text;};
+ const lines=[["Data do turno","Freelancer","Entrada","Data da saída","Saída","Horas (decimal)","Total"]];
+ rows.forEach(entry=>{const entryDay=clockEntryDayKey(entry.entryAt),exitDay=entry.exitAt?clockEntryDayKey(entry.exitAt):"",mins=entry.exitAt?clockDurationMinutes(entry.entryAt,entry.exitAt)||0:0;
+  lines.push([dateLabel(entryDay),entry.employeeName||"Freelancer",clockTimeLabel(entry.entryAt),exitDay?dateLabel(exitDay):"",entry.exitAt?clockTimeLabel(entry.exitAt):"Em aberto",entry.exitAt?(mins/60).toFixed(2).replace(".",","):"",entry.exitAt?clockFormatMinutes(mins):""]);});
+ const blob=new Blob(["\ufeff"+lines.map(line=>line.map(cell).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download=`ponto-${from}-a-${to}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function selectedServiceWorkers(){return serviceRecipients.filter(r=>r.selected);}
+function servicePercentValue(){return normalizePayoutPercent(document.getElementById("servicePercent")?.value);}
+// Percentual padrão = o da última noite lançada (noites antigas = 100%). Uma leitura só.
+async function loadDefaultServicePercent(){
+ if(serviceDefaultPercent!==null)return serviceDefaultPercent;
+ try{const snap=await getDocs(query(collection(db,"service_nights"),orderBy("date","desc"),limit(1)));serviceDefaultPercent=snap.empty?100:serviceNightPercent(snap.docs[0].data());serviceDefaultMethod=snap.empty?"equal":serviceNightMethod(snap.docs[0].data());}
+ catch(error){console.warn("RH Città - percentual padrão da taxa:",error);serviceDefaultPercent=100;}
+ return serviceDefaultPercent;
+}
+async function ensureServiceTeam(){
+ if(serviceTeam.length)return serviceTeam;
+ try{const snap=await getDocs(collection(db,"employees"));serviceTeam=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(p=>p.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));}
+ catch(error){console.warn("RH Città - equipe para a taxa:",error);}
+ return serviceTeam;
+}
+function syncServiceMethodChips(){
+ document.querySelectorAll("[data-service-method]").forEach(b=>{const on=b.dataset.serviceMethod===serviceMethod;b.classList.toggle("selected",on);b.setAttribute("aria-pressed",String(on));b.disabled=serviceNightLocked;});
+}
+function serviceRecipientMinutes(uid){return serviceDayMinutes.get(uid)||0;}
+// Parcelas da noite conforme a forma escolhida. Em "por horas", quem não tem horas fica em skipped.
+function computeServiceShares(payout,workers){
+ if(serviceMethod==="hours")return buildHourlyServiceShares(payout,workers.map(w=>({uid:w.uid,name:w.name,minutes:serviceRecipientMinutes(w.uid)})));
+ return {shares:buildDailyServiceShares(payout,workers),skipped:[],totalMinutes:0};
+}
+function serviceHoursReady(workers){return serviceMethod!=="hours"||workers.some(w=>serviceRecipientMinutes(w.uid)>0);}
+function syncServicePercentChips(){
+ syncServiceMethodChips();
+ const value=servicePercentValue();
+ document.querySelectorAll("[data-service-percent]").forEach(b=>{const on=Number(b.dataset.servicePercent)===value;b.classList.toggle("selected",on);b.setAttribute("aria-pressed",String(on));b.disabled=serviceNightLocked;});
+}
+function renderServiceRecipients(){
+ const target=document.getElementById("serviceTeamButtons");if(!target)return;
+ target.innerHTML=serviceRecipients.length?serviceRecipients.map(r=>`<button type="button" class="employee-choice ${r.selected?"selected":""}" data-service-recipient="${escapeHtml(r.uid)}" aria-pressed="${r.selected}" ${serviceNightLocked?"disabled":""}>${r.selected?"✓ ":""}${escapeHtml(r.name)}${serviceMethod==="hours"&&serviceRecipientMinutes(r.uid)>0?` <small>${formatShareHours(serviceRecipientMinutes(r.uid))}</small>`:""}${r.worked?"":' <small>(sem ponto)</small>'}</button>`).join(""):'<p class="muted">Ninguém com ponto fechado nesta data. Se alguém deve receber, adicione abaixo.</p>';
+ const select=document.getElementById("serviceAddPerson");
+ if(select){const have=new Set(serviceRecipients.map(r=>r.uid)),options=serviceTeam.filter(p=>!have.has(p.uid));select.innerHTML='<option value="">Escolher pessoa...</option>'+options.map(p=>`<option value="${escapeHtml(p.uid)}">${escapeHtml(p.fullName||"Freelancer")}</option>`).join("");select.disabled=serviceNightLocked||!options.length;}
+ const button=document.getElementById("saveServiceBtn");if(button)button.disabled=serviceNightLocked||!selectedServiceWorkers().length||!serviceHoursReady(selectedServiceWorkers());
+ const percentInput=document.getElementById("servicePercent");if(percentInput)percentInput.disabled=serviceNightLocked;
+ updateServicePreview();
+}
+function toggleServiceRecipient(uid){
+ if(serviceNightLocked)return;
+ const r=serviceRecipients.find(x=>x.uid===uid);if(!r)return;
+ r.selected=!r.selected;renderServiceRecipients();
+}
+function addServiceRecipient(uid){
+ if(!uid||serviceNightLocked)return;
+ const person=serviceTeam.find(p=>p.uid===uid);if(!person)return;
+ const existing=serviceRecipients.find(r=>r.uid===uid);
+ if(existing)existing.selected=true;
+ else{const added={uid,name:person.fullName||"Freelancer"};serviceAddedRecipients.push(added);serviceRecipients.push({...added,worked:false,selected:true});serviceRecipients.sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));}
+ renderServiceRecipients();
+}
+function renderServiceOpenWarning(date){
+ const box=document.getElementById("serviceOpenWarning");if(!box)return;
+ if(!serviceOpenShifts.length){box.innerHTML="";return;}
+ box.innerHTML=`<div class="status-panel service-open-panel"><span class="status-dot"></span><div><b>${serviceOpenShifts.length===1?"1 pessoa está":serviceOpenShifts.length+" pessoas estão"} com a saída em aberto e fica${serviceOpenShifts.length===1?"":"m"} fora do rateio</b>${serviceOpenShifts.map(x=>`<div class="service-open-row"><span>${escapeHtml(x.name)} • entrou ${escapeHtml(x.entry)}</span><button class="btn btn-outline btn-small" type="button" data-fix-open-exit="${escapeHtml(x.id)}" data-fix-date="${escapeHtml(date)}">Registrar saída</button></div>`).join("")}</div></div>`;
+}
+// Leva ao Ponto do dia já com o formulário de saída aberto para aquela marcação.
+function openExitFix(entryId,date){
+ pendingExitFixId=entryId;navigate("timeclock");
+ const filter=document.getElementById("clockDayFilter");if(filter&&date){filter.value=date;loadTimeClockAdmin();}
+}
+function updateServicePreview(){
+ const amount=Number(document.getElementById("serviceAmount")?.value)||0,percent=servicePercentValue(),workers=selectedServiceWorkers(),preview=document.getElementById("servicePreview"),count=document.getElementById("serviceSelectedCount");
+ syncServicePercentChips();
+ if(!preview)return;if(count)count.textContent=workers.length+` de ${serviceRecipients.length} recebe${workers.length===1?"":"m"}`;
+ const payout=servicePayoutAmount(amount,percent);
+ const saveBtn=document.getElementById("saveServiceBtn");if(saveBtn&&!serviceNightLocked)saveBtn.disabled=!workers.length||!serviceHoursReady(workers);
+ if(amount&&percent&&workers.length&&!serviceHoursReady(workers)){preview.innerHTML='<p class="muted">Ninguém marcado tem horas no ponto nesta data. Use "Igual para todos" ou registre o ponto antes.</p>';return;}
+ if(!amount||!percent||!workers.length||payout<=0){preview.innerHTML=`<p class="muted">${!percent&&amount?"Escolha quanto da taxa vai para a equipe (1 a 100%).":!workers.length&&amount?"Marque pelo menos uma pessoa para receber.":"Informe o valor e o percentual para ver quanto cada um recebe."}</p>`;return;}
+ const {shares,skipped,totalMinutes}=computeServiceShares(payout,workers),share=payout/shares.length,byHours=serviceMethod==="hours";
+ const methodRow=byHours?`<div class="service-total"><span>${shares.length} ${shares.length===1?"pessoa":"pessoas"} • por horas (${formatShareHours(totalMinutes)} no total)</span><b>${money(totalMinutes?payout/(totalMinutes/60):0)}/h</b></div>`:`<div class="service-total"><span>${workers.length} ${workers.length===1?"pessoa":"pessoas"} • divisão igual</span><b>${money(share)} cada</b></div>`;
+ const skippedNote=skipped.length?`<p class="muted service-skipped">Sem horas no ponto, fica${skipped.length===1?"":"m"} fora: ${escapeHtml(skipped.map(x=>x.name).join(", "))}.</p>`:"";
+ preview.innerHTML=`<div class="service-total"><span>Taxa captada na noite (10%)</span><b>${money(amount)}</b></div><div class="service-total"><span>Para a equipe (${percent.toLocaleString("pt-BR")}%)</span><b>${money(payout)}</b></div>${percent<100?`<div class="service-total"><span>Fica com a casa</span><b>${money(amount-payout)}</b></div>`:""}${methodRow}<div class="service-shares">${shares.map(w=>`<div><span>${escapeHtml(w.name)}${byHours?` <small>${formatShareHours(w.minutes)}</small>`:""}</span><b>${money(w.amount)}</b></div>`).join("")}</div>${skippedNote}`;
+}
+async function loadServiceTeamForDate(){
+ const target=document.getElementById("serviceTeamButtons"),date=document.getElementById("serviceDate")?.value;if(!target||!date)return;
+ target.innerHTML='<p class="muted">Consultando registros de trabalho...</p>';serviceDayWorkers=[];serviceDayMinutes=new Map();serviceOpenShifts=[];renderServiceOpenWarning(date);
+ try{
+  const [clockSnap,payrollSnap,existingSnap,defaultPercent]=await Promise.all([getDocs(clockEntriesRangeQuery(date,date)),getDocs(query(collection(db,"payroll_entries"),where("date","==",date))),getDocs(query(collection(db,"service_nights"),where("date","==",date))),loadDefaultServicePercent(),ensureServiceTeam()]);
+  const workers=new Map();
+  const minutes=new Map();
+  clockSnap.docs.forEach(d=>{const x=d.data();if(x.entryAt&&x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId){workers.set(x.employeeId,{uid:x.employeeId,name:x.employeeName||"Freelancer"});minutes.set(x.employeeId,(minutes.get(x.employeeId)||0)+(clockDurationMinutes(x.entryAt,x.exitAt)||0));}});
+  // Quem está com a saída em aberto não entra no rateio: avisa em vez de deixar a pessoa de fora calada.
+  serviceOpenShifts=clockSnap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.entryAt&&!x.exitAt&&clockDateParts(x.entryAt)===date&&x.employeeId&&!workers.has(x.employeeId)).map(x=>({id:x.id,employeeId:x.employeeId,name:x.employeeName||"Freelancer",entry:clockTimeLabel(x.entryAt)}));
+  renderServiceOpenWarning(date);
+  payrollSnap.docs.forEach(d=>{const x=d.data();if(x.date===date&&["approved","paid"].includes(x.status)&&x.uid){workers.set(x.uid,{uid:x.uid,name:x.employeeName||"Freelancer"});if(!minutes.has(x.uid))minutes.set(x.uid,Math.round((Number(x.hours)||0)*60));}});
+  serviceDayMinutes=minutes;
+  serviceDayWorkers=[...workers.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
+  serviceNightExisting=existingSnap.empty?null:{id:existingSnap.docs[0].id,...existingSnap.docs[0].data()};
+  let paidNames=[];
+  if(serviceNightExisting){const uids=new Set([...(serviceNightExisting.participants||[]).map(p=>p.uid),...serviceDayWorkers.map(p=>p.uid)]);const paySnap=await getDocs(query(collection(db,"daily_payments"),where("date","==",date)));paidNames=paySnap.docs.map(d=>d.data()).filter(x=>x.status==="paid"&&uids.has(x.employeeId)).map(x=>x.employeeName||"Freelancer");}
+  serviceNightLocked=paidNames.length>0;
+  serviceRecipients=buildRecipientChoices({workers:serviceDayWorkers,existing:serviceNightExisting,added:serviceAddedRecipients});
+  const percentInput=document.getElementById("servicePercent");
+  if(percentInput&&(serviceNightExisting||!percentInput.value))percentInput.value=serviceNightExisting?serviceNightPercent(serviceNightExisting):defaultPercent;
+  if(serviceNightExisting)serviceMethod=serviceNightMethod(serviceNightExisting);else if(!serviceMethodTouched)serviceMethod=serviceDefaultMethod;
+  const note=document.getElementById("serviceCorrectionNote");
+  if(note)note.innerHTML=!serviceNightExisting?"":serviceNightLocked?`<p class="muted">Taxa desta data já salva (${money(serviceNightCollected(serviceNightExisting))}, ${serviceNightPercent(serviceNightExisting).toLocaleString("pt-BR")}% para a equipe, ${serviceNightMethod(serviceNightExisting)==="hours"?"por horas":"divisão igual"}). Não dá para corrigir porque já foi pago: ${escapeHtml(paidNames.join(", "))}. Para corrigir, desfaça o pagamento em Pagar.</p>`:`<p class="muted">Taxa desta data já salva (${money(serviceNightCollected(serviceNightExisting))}, ${serviceNightPercent(serviceNightExisting).toLocaleString("pt-BR")}% para a equipe, ${serviceNightMethod(serviceNightExisting)==="hours"?"por horas":"divisão igual"}). Ninguém recebeu ainda, então você pode corrigir o valor, o percentual, a forma de dividir e quem recebe. A versão anterior fica no histórico.</p>`;
+  const amountInput=document.getElementById("serviceAmount");if(serviceNightExisting&&amountInput&&!amountInput.value)amountInput.value=Number(serviceNightCollected(serviceNightExisting)).toFixed(2);
+  const button=document.getElementById("saveServiceBtn");if(button){button.textContent=!serviceNightExisting?"Salvar fechamento da noite":serviceNightLocked?"Taxa desta data já paga":"Corrigir taxa desta data";}
+  renderServiceRecipients();
+ }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível consultar quem trabalhou nesta data.</p>';serviceDayWorkers=[];serviceRecipients=[];updateServicePreview();}
+}
+async function saveServiceNight(event){
+ event.preventDefault();const button=document.getElementById("saveServiceBtn"),error=document.getElementById("serviceError"),date=document.getElementById("serviceDate").value,amount=Number(document.getElementById("serviceAmount").value),percent=servicePercentValue(),workers=selectedServiceWorkers();
+ error.textContent="";
+ if(!date||!Number.isFinite(amount)||amount<=0){error.textContent="Informe a data e o valor da taxa captada.";return;}
+ if(!percent){error.textContent="Informe quanto da taxa vai para a equipe (de 1 a 100%).";return;}
+ if(!workers.length){error.textContent="Marque pelo menos uma pessoa para receber a taxa.";return;}
+ if(!serviceHoursReady(workers)){error.textContent="Ninguém marcado tem horas no ponto. Use \"Igual para todos\" ou registre o ponto antes.";return;}
+ const payout=servicePayoutAmount(amount,percent);
+ if(payout<=0){error.textContent="O valor para a equipe ficou zerado. Confira o valor e o percentual.";return;}
+ const correcting=Boolean(serviceNightExisting&&serviceNightExisting.date===date);
+ if(serviceOpenShifts.length&&!confirm("Atenção: "+serviceOpenShifts.map(x=>x.name).join(", ")+(serviceOpenShifts.length===1?" está":" estão")+" com a saída em aberto e vai ficar FORA do rateio.\n\nO melhor é registrar a saída antes. Salvar mesmo assim?"))return;
+ if(serviceMethod==="hours"){const sk=workers.filter(w=>!(serviceRecipientMinutes(w.uid)>0));if(sk.length&&!confirm(sk.map(x=>x.name).join(", ")+(sk.length===1?" não tem":" não têm")+" horas no ponto nesta noite e fica"+(sk.length===1?"":"m")+" FORA da divisão por horas.\n\nSalvar mesmo assim?"))return;}
+ if(correcting&&!confirm("Corrigir a taxa desta data? A versão anterior fica guardada no histórico."))return;
+ button.disabled=true;button.textContent="Salvando...";
+ try{
+  if((await getDoc(doc(db,"payroll_closures",date.slice(0,7)))).exists())throw new Error("Esta competência já foi fechada. O snapshot histórico foi preservado.");
+  const method=serviceMethod==="hours"?"hours":"equal",{shares,skipped}=computeServiceShares(payout,workers),ref=doc(db,"service_nights",correcting&&serviceNightExisting.id?serviceNightExisting.id:date),total=Number(shares.reduce((sum,item)=>sum+item.amount,0).toFixed(2));
+  if(!correcting){
+   const old=await getDocs(query(collection(db,"service_nights"),where("date","==",date)));
+   if(!old.empty)throw new Error("O fechamento da taxa de serviço desta data já existe. Recarregue a data para corrigir.");
+   const payload={date,totalAmount:total,collectedAmount:Number(amount.toFixed(2)),payoutPercent:percent,distributionMethod:method,participantCount:shares.length,participants:shares,createdAt:serverTimestamp(),createdBy:auth.currentUser.uid};
+   await runTransaction(db,async transaction=>{const prior=await transaction.get(ref);if(prior.exists())throw new Error("O fechamento desta data já existe e foi preservado.");transaction.set(ref,payload);shares.forEach(share=>transaction.set(doc(db,"service_shares",serviceShareId(date,share.uid)),serviceSharePayload(date,share)));});
+  }else{
+   const paySnap=await getDocs(query(collection(db,"daily_payments"),where("date","==",date)));
+   const prior=(await getDoc(ref)).data()||serviceNightExisting,uids=new Set([...(prior.participants||[]).map(p=>p.uid),...shares.map(p=>p.uid)]);
+   const paid=paySnap.docs.map(d=>d.data()).filter(x=>x.status==="paid"&&uids.has(x.employeeId));
+   if(paid.length)throw new Error("Já foi pago para "+paid.map(x=>x.employeeName||"Freelancer").join(", ")+". Desfaça o pagamento antes de corrigir a taxa.");
+   const history=[...(Array.isArray(prior.history)?prior.history:[]),{totalAmount:Number(prior.totalAmount)||0,collectedAmount:serviceNightCollected(prior),payoutPercent:serviceNightPercent(prior),distributionMethod:serviceNightMethod(prior),participantCount:prior.participantCount||(prior.participants||[]).length,participants:prior.participants||[],changedAt:new Date().toISOString(),changedBy:auth.currentUser.uid}];
+   const keep=new Set(shares.map(p=>p.uid)),batch=writeBatch(db);
+   batch.set(ref,{date,totalAmount:total,collectedAmount:Number(amount.toFixed(2)),payoutPercent:percent,distributionMethod:method,participantCount:shares.length,participants:shares,history,createdAt:prior.createdAt||serverTimestamp(),createdBy:prior.createdBy||auth.currentUser.uid,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});
+   shares.forEach(share=>batch.set(doc(db,"service_shares",serviceShareId(date,share.uid)),serviceSharePayload(date,share)));
+   (prior.participants||[]).forEach(p=>{if(p?.uid&&!keep.has(p.uid))batch.delete(doc(db,"service_shares",serviceShareId(date,p.uid)));});
+   await batch.commit();
+  }
+  document.getElementById("serviceForm").reset();document.getElementById("serviceDate").value=date;document.getElementById("serviceAmount").value="";document.getElementById("servicePercent").value=percent;serviceDefaultPercent=percent;serviceDefaultMethod=method;serviceAddedRecipients=[];updateServicePreview();await loadServiceHistory();
+  await syncGoalRealizedFromService(date.slice(0,7));
+  if(document.getElementById("payList"))loadPayScreen();
+ }catch(err){console.error(err);error.textContent=err.message||"Não foi possível salvar. Verifique as regras do Firestore.";}
+ finally{button.disabled=false;await loadServiceTeamForDate();}
+}
+// Parcela individual da taxa (uma por pessoa e noite): o colaborador lê só a própria
+// em "Meus ganhos", sem enxergar a noite inteira (service_nights continua só do RH).
+function serviceShareId(date,employeeId){return date+"_"+employeeId;}
+function serviceSharePayload(date,share){return {date,employeeId:share.uid,amount:Number(share.amount)||0,createdAt:serverTimestamp()};}
+// Noites salvas antes das parcelas individuais existirem: cria as que faltam.
+async function backfillServiceShares(nights){
+ try{
+  const existing=new Set((await getDocs(collection(db,"service_shares"))).docs.map(d=>d.id));
+  const missing=[];
+  nights.forEach(n=>(n.participants||[]).forEach(p=>{if(n.date&&p?.uid&&!existing.has(serviceShareId(n.date,p.uid)))missing.push([n.date,p]);}));
+  for(let i=0;i<missing.length;i+=400){const batch=writeBatch(db);missing.slice(i,i+400).forEach(([date,p])=>batch.set(doc(db,"service_shares",serviceShareId(date,p.uid)),serviceSharePayload(date,p)));await batch.commit();}
+ }catch(error){console.warn("RH Città - não foi possível criar as parcelas individuais da taxa:",error);}
+}
+async function loadServiceHistory(){
+ const target=document.getElementById("serviceHistory");if(!target)return;
+ try{const snap=await getDocs(collection(db,"service_nights"));const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));backfillServiceShares(rows);
+ target.innerHTML=rows.length?rows.map(n=>`<article class="service-history-card"><div class="service-history-top"><div><b>${dateLabel(n.date)}</b><small>Taxa ${money(serviceNightCollected(n))} • ${serviceNightPercent(n).toLocaleString("pt-BR")}% para ${n.participantCount||n.participants?.length||0} ${(n.participantCount||n.participants?.length||0)===1?"pessoa":"pessoas"} • ${serviceNightMethod(n)==="hours"?"por horas":"igual"}${n.history?.length?` • corrigida ${n.history.length}x`:""}</small></div><strong>${money(n.totalAmount)}</strong></div><div class="service-shares">${(n.participants||[]).map(p=>`<div><span>${escapeHtml(p.name)}${serviceNightMethod(n)==="hours"&&p.minutes?` <small>${formatShareHours(p.minutes)}</small>`:""}</span><b>${money(p.amount)}</b></div>`).join("")}</div>${n.history?.length?`<details class="service-history-old"><summary>Versões anteriores</summary>${n.history.slice().reverse().map(h=>`<p class="muted">Até ${escapeHtml(new Date(h.changedAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}))}: taxa ${money(serviceNightCollected(h))}, ${serviceNightPercent(h).toLocaleString("pt-BR")}% ${serviceNightMethod(h)==="hours"?"por horas":"igual"} = ${money(h.totalAmount)} para ${h.participantCount||0} pessoas (${escapeHtml((h.participants||[]).map(p=>p.name).join(", "))})</p>`).join("")}</details>`:""}</article>`).join(""):'<p class="muted">Nenhum fechamento registrado ainda.</p>';
+ }catch(error){console.error(error);target.innerHTML='<p class="form-error">Não foi possível carregar o histórico.</p>';}
+}
+let holidayYear=Number(todayKey().slice(0,4));
+async function renderHolidayBox(){
+ const list=document.getElementById("holidayList"),label=document.getElementById("holidayYear");if(!list)return;
+ if(label)label.textContent=String(holidayYear);
+ const settings=await loadHolidaySettings();
+ list.innerHTML=holidaysForYear(holidayYear,settings).map(h=>`<li class="holiday-item ${h.removed?"is-removed":""}"><span><b>${dateLabel(h.date)}</b> ${escapeHtml(h.name)}${h.custom?' <small class="muted">(adicionado)</small>':""}${h.removed?' <small class="muted">(não conta)</small>':""}</span><button class="text-button" type="button" data-holiday-toggle="${escapeHtml(h.date)}">${h.removed?"Voltar a contar":"Tirar"}</button></li>`).join("")||'<li class="muted">Nenhum feriado.</li>';
+}
+async function saveHolidaySettings(next,message){
+ const msg=document.getElementById("holidayMessage");
+ try{await setDoc(doc(db,"app_settings","holidays"),{...normalizeHolidaySettings(next),updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});await loadHolidaySettings(true);await renderHolidayBox();if(msg){msg.textContent=message;msg.className="form-error is-success";}}
+ catch(error){console.error(error);if(msg){msg.textContent="Não foi possível salvar os feriados. Verifique a conexão.";msg.className="form-error";}}
+}
+function bindHolidayBox(){
+ const box=document.getElementById("holidayBox");if(!box||box.dataset.bound)return;box.dataset.bound="1";
+ box.querySelectorAll("[data-holiday-year]").forEach(b=>b.addEventListener("click",()=>{holidayYear+=Number(b.dataset.holidayYear);renderHolidayBox();}));
+ document.getElementById("holidayList").addEventListener("click",async event=>{
+  const btn=event.target.closest("[data-holiday-toggle]");if(!btn)return;btn.disabled=true;
+  const date=btn.dataset.holidayToggle,current=await loadHolidaySettings(),custom=current.added.some(h=>h.date===date);
+  const next=custom?{added:current.added.filter(h=>h.date!==date),removed:current.removed}
+   :current.removed.includes(date)?{added:current.added,removed:current.removed.filter(d=>d!==date)}
+   :{added:current.added,removed:current.removed.concat([date])};
+  await saveHolidaySettings(next,"Feriados atualizados.");
+ });
+ document.getElementById("holidayAddForm").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const date=document.getElementById("holidayDate").value,name=document.getElementById("holidayName").value.trim()||"Feriado";
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
+  const current=await loadHolidaySettings();
+  await saveHolidaySettings({added:current.added.filter(h=>h.date!==date).concat([{date,name}]),removed:current.removed.filter(d=>d!==date)},"Feriado adicionado: "+dateLabel(date)+".");
+  holidayYear=Number(date.slice(0,4));await renderHolidayBox();event.target.reset();
+ });
+ renderHolidayBox();
+}
+async function loadPayrollRates(){
+ const target=document.getElementById("payrollRates"),select=document.getElementById("hoursWorker");if(!target&&!select)return;
+ try{
+  const snap=await getDocs(collection(db,"employees"));
+  serviceTeam=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(p=>p.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
+  if(target){target.innerHTML=serviceTeam.length?serviceTeam.map(p=>{const history=Array.isArray(p.hourlyRateHistory)?p.hourlyRateHistory:[],latest=[...history].sort((a,b)=>b.effectiveFrom.localeCompare(a.effectiveFrom))[0];return `<div class="payroll-rate-row"><b>${escapeHtml(p.fullName||"Freelancer")}</b><label>Valor por hora (R$)<input class="payroll-rate-input" type="number" min="0" step="0.01" data-uid="${escapeHtml(p.uid)}" value="${Number(p.hourlyRate)||""}" placeholder="Definir valor"></label><label>Domingo/feriado (R$)<input class="payroll-special-input" type="number" min="0" step="0.01" data-uid="${escapeHtml(p.uid)}" value="${Number(latest?latest.specialRate:p.specialHourlyRate)||""}" placeholder="Igual ao normal"></label><label>Válido a partir de<input class="payroll-rate-date" type="date" data-uid="${escapeHtml(p.uid)}" value="${escapeHtml(latest?.effectiveFrom||p.hourlyRateEffectiveFrom||"")}" required></label><button class="btn btn-dark save-rate-btn" type="button" data-uid="${escapeHtml(p.uid)}">Salvar</button><small class="muted">Histórico: ${history.length?history.sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom)).map(x=>`${dateLabel(x.effectiveFrom)} ${money(x.hourlyRate)}${Number(x.specialRate)>0?" (dom/fer "+money(x.specialRate)+")":""}`).join(" • "):"sem datas anteriores registradas"}</small></div>`;}).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';target.querySelectorAll(".save-rate-btn").forEach(btn=>btn.addEventListener("click",()=>saveHourlyRate(btn.dataset.uid,btn)));}
+  if(select)select.innerHTML='<option value="">Selecione</option>'+serviceTeam.map(p=>`<option value="${escapeHtml(p.uid)}">${escapeHtml(p.fullName||"Freelancer")}</option>`).join("");
+ }catch(error){console.error(error);if(target)target.innerHTML='<p class="form-error">Não foi possível carregar os valores por hora.</p>';}
+}
+async function saveHourlyRate(uid,button){
+ const input=[...document.querySelectorAll(".payroll-rate-input")].find(el=>el.dataset.uid===uid),dateInput=[...document.querySelectorAll(".payroll-rate-date")].find(el=>el.dataset.uid===uid),rate=Number(input?.value),effectiveFrom=dateInput?.value,specialInput=[...document.querySelectorAll(".payroll-special-input")].find(el=>el.dataset.uid===uid),specialText=String(specialInput?.value||"").trim(),special=specialText?Number(specialText):0;
+ if(!input||!Number.isFinite(rate)||rate<=0){alert("Informe um valor por hora maior que zero.");return;}
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom||"")){alert("Informe a data em que este valor-hora começa a valer.");return;}
+ if(specialText&&(!Number.isFinite(special)||special<=0)){alert("O valor de domingo/feriado precisa ser maior que zero (ou deixe em branco para usar o normal).");return;}
+ button.disabled=true;button.textContent="Salvando...";
+ try{const person=serviceTeam.find(p=>p.uid===uid),history=Array.isArray(person?.hourlyRateHistory)?[...person.hourlyRateHistory]:[];if(person?.hourlyRateEffectiveFrom&&Number(person.hourlyRate)>0&&!history.some(item=>item.effectiveFrom===person.hourlyRateEffectiveFrom))history.push({effectiveFrom:person.hourlyRateEffectiveFrom,hourlyRate:Number(person.hourlyRate),...(Number(person.specialHourlyRate)>0?{specialRate:Number(person.specialHourlyRate)}:{})});const specialRate=special>0?Number(special.toFixed(2)):null,entry={effectiveFrom,hourlyRate:Number(rate.toFixed(2)),...(specialRate?{specialRate}:{})};const next=history.filter(item=>item.effectiveFrom!==effectiveFrom).concat([entry]).sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom));await updateDoc(doc(db,"employees",uid),{hourlyRate:entry.hourlyRate,specialHourlyRate:specialRate||deleteField(),hourlyRateEffectiveFrom:effectiveFrom,hourlyRateHistory:next,updatedAt:serverTimestamp()});if(person){person.hourlyRate=entry.hourlyRate;if(specialRate)person.specialHourlyRate=specialRate;else delete person.specialHourlyRate;person.hourlyRateEffectiveFrom=effectiveFrom;person.hourlyRateHistory=next;}await loadPayrollRates();button.textContent="Salvo";}
+ catch(error){console.error(error);alert("Não foi possível salvar o valor. Confira as regras do Firestore.");button.textContent="Tentar novamente";}
+ finally{button.disabled=false;}
+}
+function clockDateParts(value){
+ const date=value?.toDate?value.toDate():value instanceof Date?value:new Date(value);
+ const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
+ const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;
+}
+function bindTimeClockPage(){
+ document.getElementById("reloadTimeClock").addEventListener("click",loadTimeClockAdmin);
+ document.getElementById("clockDayFilter").value=workDayKeyAt();
+ document.getElementById("clockDayFilter").addEventListener("change",loadTimeClockAdmin);
+ document.getElementById("enableClockNotifications").addEventListener("click",enableClockBrowserNotifications);
+ document.getElementById("clockAdminNotice").addEventListener("click",event=>{if(event.target.closest("[data-dismiss-clock-notice]"))event.currentTarget.hidden=true;});
+ document.getElementById("forgotEntryDate").value=workDayKeyAt();syncForgotExitDate(true);
+ document.getElementById("addForgottenShift").addEventListener("click",showForgottenShiftForm);
+ document.getElementById("forgotEntryDate").addEventListener("change",()=>{syncForgotExitDate();suggestForgotNextDay();});
+ document.getElementById("forgotExitDate").addEventListener("change",updateForgotExitShortcuts);
+ document.getElementById("forgotEntryTime").addEventListener("change",suggestForgotNextDay);
+ document.getElementById("forgotExitTime").addEventListener("change",suggestForgotNextDay);
+ document.getElementById("forgotExitSameDay").addEventListener("click",()=>setForgotExitDay(false));
+ document.getElementById("forgotExitNextDay").addEventListener("click",()=>setForgotExitDay(true));
+ document.getElementById("manualClockEntryForm").addEventListener("submit",saveForgottenClockEntry);
+ document.getElementById("cancelForgottenEntry").addEventListener("click",()=>document.getElementById("manualClockEntryForm").hidden=true);
+ document.getElementById("adjustClockEntryForm").addEventListener("submit",saveAdjustedClockEntry);
+ document.getElementById("cancelAdjustedClock").addEventListener("click",()=>document.getElementById("adjustClockEntryForm").hidden=true);
+ document.getElementById("adjustClockExitForm").addEventListener("submit",saveAdjustedClockExit);
+ document.getElementById("cancelAdjustedClockExit").addEventListener("click",()=>document.getElementById("adjustClockExitForm").hidden=true);
+ document.getElementById("generateClockReport").addEventListener("click",loadClockReport);
+ loadClockEntryEmployees();loadTimeClockAdmin();
+}
+function bindPaymentsPage(){
+ bindPayScreen();bindServiceForm();bindPayHistory();
+ document.getElementById("reloadServiceHistory").addEventListener("click",loadServiceHistory);
+ loadServiceHistory();loadPayrollRates();bindHolidayBox();
+}
+function bindServiceForm(){
+ document.getElementById("serviceDate").value=workDayKeyAt();
+ document.getElementById("serviceDate").addEventListener("change",()=>{document.getElementById("serviceAmount").value="";document.getElementById("servicePercent").value="";serviceAddedRecipients=[];serviceMethodTouched=false;loadServiceTeamForDate();});
+ document.getElementById("serviceMethodChips").addEventListener("click",event=>{const b=event.target.closest("[data-service-method]");if(!b||serviceNightLocked)return;serviceMethod=b.dataset.serviceMethod==="hours"?"hours":"equal";serviceMethodTouched=true;renderServiceRecipients();});
+ document.getElementById("servicePercent").addEventListener("input",updateServicePreview);
+ document.getElementById("servicePercentChips").addEventListener("click",event=>{const b=event.target.closest("[data-service-percent]");if(!b||serviceNightLocked)return;document.getElementById("servicePercent").value=b.dataset.servicePercent;updateServicePreview();});
+ document.getElementById("serviceTeamButtons").addEventListener("click",event=>{const b=event.target.closest("[data-service-recipient]");if(b)toggleServiceRecipient(b.dataset.serviceRecipient);});
+ document.getElementById("serviceAddPerson").addEventListener("change",event=>{addServiceRecipient(event.target.value);event.target.value="";});
+ document.getElementById("serviceForm").addEventListener("submit",saveServiceNight);
+ document.getElementById("serviceOpenWarning").addEventListener("click",event=>{const b=event.target.closest("[data-fix-open-exit]");if(b)openExitFix(b.dataset.fixOpenExit,b.dataset.fixDate);});
+ document.getElementById("serviceAmount").addEventListener("input",updateServicePreview);
+ loadServiceTeamForDate();
+}
+
+function feedbackTemplate(){return `<div class="welcome-row"><div><div class="eyebrow">ESCUTA DA EQUIPE</div><h1>Sugestões e reclamações</h1><p class="muted">Mensagens enviadas pelos colaboradores, visíveis somente à administração.</p></div><button class="btn btn-outline" id="refreshFeedback" type="button">Atualizar</button></div><div class="panel"><div id="feedbackList"><p class="muted">Carregando manifestações...</p></div></div>`;}
+async function loadFeedback(){
+ const target=document.getElementById("feedbackList");if(!target)return;
+ try{
+  const snap=await getDocs(collection(db,"employee_feedback"));
+  // Remove identificadores de manifestações antigas para que o canal passe a ser anônimo também no histórico.
+  // Feito em segundo plano: uma falha aqui não pode esconder a lista de mensagens.
+  const legacy=snap.docs.filter(d=>["employeeId","uid","employeeName"].some(key=>Object.prototype.hasOwnProperty.call(d.data(),key)));
+  legacy.forEach(d=>updateDoc(d.ref,{employeeId:deleteField(),uid:deleteField(),employeeName:deleteField()}).catch(e=>console.error(e)));
+  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
+  target.innerHTML=rows.length?rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${escapeHtml(x.type==="complaint"?"Reclamação":x.type==="praise"?"Elogio":"Sugestão")}</b><small>${x.createdAt?.toDate?x.createdAt.toDate().toLocaleString("pt-BR"):"Data não disponível"}</small></div><span class="candidate-stage ${x.status==="resolved"?"stage-green":"stage-amber"}">${x.status==="resolved"?"Concluída":"Pendente"}</span></div><p><b>${escapeHtml(x.subject||"Sem assunto")}</b></p><p>${escapeHtml(x.message||"")}</p><div class="candidate-card-bottom"><label>Status<select data-feedback-status="${escapeHtml(x.id)}"><option value="open" ${x.status!=="resolved"?"selected":""}>Pendente</option><option value="resolved" ${x.status==="resolved"?"selected":""}>Concluída</option></select></label></div></article>`).join(""):'<p class="muted">Nenhuma manifestação recebida.</p>';
+  target.querySelectorAll("[data-feedback-status]").forEach(el=>el.addEventListener("change",async()=>{try{await updateDoc(doc(db,"employee_feedback",el.dataset.feedbackStatus),{status:el.value,reviewedAt:serverTimestamp(),reviewedBy:auth.currentUser.uid});await loadFeedback();}catch(e){alert("Não foi possível atualizar o status.");console.error(e);}}));
+ }catch(e){console.error(e);target.innerHTML='<p class="form-error">Não foi possível carregar as manifestações.</p>';}
+}
+function bindFeedback(){document.getElementById("refreshFeedback").addEventListener("click",loadFeedback);loadFeedback();}
+function pageTemplate(view){
+ const pages={
+  goals:["ACOMPANHAMENTO COLETIVO","Metas coletivas","Painel geral para toda a equipe acompanhar o objetivo do Città.",""],
+  availability:["ESCALA DA EQUIPE","Escala","Organize os turnos dos freelancers aprovados e consulte as indisponibilidades informadas pela equipe.",""],
+  recruitment:["NOVOS CONTATOS","Banco de talentos","Organize pessoas em avaliação, contatos e etapas para futuras contratações.","Este banco será independente da equipe de freelancers já aprovada."],
+  feedback:["ESCUTA DA EQUIPE","Sugestões e reclamações","Canal reservado para ideias, elogios, reclamações e problemas operacionais.",""],
+ };
+ const p=pages[view]||pages.goals;
+ if(view==="availability")return activeAgendaTemplate();
+ if(view==="recruitment")return recruitmentTemplate();
+ if(view==="feedback")return feedbackTemplate();
+ if(view==="timeclock"||view==="payments")return payrollTemplate(view);
+ return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
+}
+function employeesTemplate(){
+ return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Equipe</h1><p class='muted'>Cadastre freelancers ou aprove quem se cadastrou pelo app. Cadastros novos também aparecem em Hoje.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label><label>Valor da hora (R$)<input id='manualEmployeeRate' inputmode='decimal' maxlength='10' required placeholder='Ex.: 15,00'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Equipe cadastrada</h2></div><div class='employee-list-actions'><select id='employeeStatusFilter' aria-label='Filtrar colaboradores'><option value='all'>Todos os cadastros</option><option value='active'>Ativos</option><option value='inactive'>Inativos</option><option value='pending'>Pendentes</option><option value='rejected'>Recusados</option></select><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
+}
+async function saveManualEmployee(event){
+ event.preventDefault();if(!currentAdmin)return;
+ const form=event.currentTarget,button=document.getElementById("saveManualEmployee"),error=document.getElementById("manualEmployeeError");
+ const fullName=document.getElementById("manualEmployeeName").value.trim(),phone=document.getElementById("manualEmployeePhone").value.trim(),email=document.getElementById("manualEmployeeEmail").value.trim().toLowerCase(),admissionDate=document.getElementById("manualEmployeeAdmission").value,birthday=document.getElementById("manualEmployeeBirthday").value.trim(),pixKey=document.getElementById("manualEmployeePix").value.trim(),rate=parseHourlyRate(document.getElementById("manualEmployeeRate").value);
+ if(fullName.length<2||!admissionDate){error.textContent="Informe o nome completo e a data de admissão.";return;}
+ if(!rate){error.textContent="Informe o valor da hora (maior que zero).";return;}
+ if(birthday&&!/^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])$/.test(birthday)){error.textContent="Informe o aniversário no formato DD/MM.";return;}
+ button.disabled=true;button.textContent="Salvando...";
+ try{const ref=doc(collection(db,"employees"));await setDoc(ref,{uid:ref.id,fullName,phone,email,status:"active",birthDate:"",birthday,admissionDate,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(admissionDate)),goalsManualOverride:false,pixKey,...hourlyRateFields(rate,admissionDate),source:"manual",linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();error.textContent="Freelancer cadastrado e ativo.";await loadEmployees();}
+ catch(err){console.error(err);error.textContent="Não foi possível cadastrar. Verifique as permissões do Firestore.";}
+ finally{button.disabled=false;button.textContent="Cadastrar freelancer ativo";}
+}
+let employeeCache=new Map();
+function closeEmployeeEditor(){document.getElementById("employeeEditModal")?.remove();}
+function openEmployeeEditor(employeeId){
+ const p=employeeCache.get(employeeId);if(!p)return;
+ if(p.status==="inactive")getDoc(doc(db,"employee_private",employeeId)).then(snap=>{const reason=snap.exists()?snap.data().deactivationReason:"";const host=document.querySelector("#employeeEditModal .employee-modal");if(reason&&host&&!host.querySelector(".employee-private-note")){const note=document.createElement("p");note.className="muted employee-private-note";note.textContent="Motivo interno do desligamento (só o RH vê): "+reason;host.insertBefore(note,host.querySelector("form"));}}).catch(()=>{});
+ closeEmployeeEditor();
+ const linked=!!p.linkedUid;
+ const modal=document.createElement("div");
+ modal.id="employeeEditModal";modal.className="employee-modal-backdrop";
+ modal.innerHTML=`<section class="employee-modal" role="dialog" aria-modal="true" aria-labelledby="employeeEditTitle">
+  <div class="employee-modal-heading"><div><div class="eyebrow">CADASTRO DO COLABORADOR</div><h2 id="employeeEditTitle">Editar informações</h2><p class="muted">${escapeHtml(p.fullName||"Colaborador")}</p></div><button type="button" class="employee-modal-close" aria-label="Fechar" data-close-employee-edit>×</button></div>
+  <form id="employeeEditForm">
+   <div class="employee-edit-fields">
+    <label>Nome completo<input name="fullName" maxlength="100" required value="${escapeHtml(p.fullName||"")}"></label>
+    <label>Celular / WhatsApp<input name="phone" type="tel" maxlength="25" value="${escapeHtml(p.phone||"")}"></label>
+    <label>E-mail Google<input name="email" type="email" maxlength="120" ${linked?"disabled":""} value="${escapeHtml(p.email||"")}"></label>
+    <label>Data de admissão<input name="admissionDate" type="date" value="${escapeHtml(p.admissionDate||"")}"></label>
+    <label>Aniversário (DD/MM)<input name="birthday" maxlength="5" placeholder="DD/MM" pattern="^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$" value="${escapeHtml(p.birthday||(p.birthDate? p.birthDate.slice(8,10)+"/"+p.birthDate.slice(5,7):""))}"></label>
+    <label>Chave PIX<input name="pixKey" maxlength="120" value="${escapeHtml(p.pixKey||"")}"></label>
+   </div>
+   <fieldset class="employee-roles"><legend>Funções <small>(define as dicas do dia que a pessoa vê)</small></legend>${GAMIFICATION_ROLES.map(r=>`<label><input type="checkbox" name="roles" value="${r.id}" ${normalizeRoles(p.roles).includes(r.id)?"checked":""}> ${r.emoji} ${escapeHtml(r.label)}</label>`).join("")}</fieldset>
+   <div class="employee-goal-access">
+    <label><input type="checkbox" name="goalsManualOverride" ${p.goalsManualOverride===true?"checked":""}> Liberar visualização das metas antes dos 6 meses</label>
+    <small>Após completar 6 meses da admissão, o acesso será automático, mesmo com esta opção desligada.</small>
+   </div>
+   ${linked?'<p class="employee-edit-note">A conta Google deste colaborador já está vinculada. Para evitar perder o acesso, o e-mail fica bloqueado nesta edição.</p>':""}
+   <p class="form-error" id="employeeEditError" role="alert"></p>
+   <div class="employee-modal-actions"><button type="button" class="btn btn-outline" data-close-employee-edit>Cancelar</button><button type="submit" class="btn btn-dark" id="saveEmployeeChanges">Salvar alterações</button></div>
+  </form>
+ </section>`;
+ document.body.appendChild(modal);
+ modal.addEventListener("click",event=>{if(event.target===modal||event.target.closest("[data-close-employee-edit]"))closeEmployeeEditor();});
+ modal.querySelector("#employeeEditForm").addEventListener("submit",event=>saveEmployeeChanges(event,employeeId,linked));
+ modal.querySelector('input[name="fullName"]').focus();
+}
+async function saveEmployeeChanges(event,employeeId,emailLocked){
+ event.preventDefault();if(!currentAdmin)return;
+ const form=event.currentTarget,button=document.getElementById("saveEmployeeChanges"),error=document.getElementById("employeeEditError");
+ const fullName=form.elements.fullName.value.trim(),phone=form.elements.phone.value.trim(),email=emailLocked?employeeCache.get(employeeId)?.email||"":form.elements.email.value.trim().toLowerCase(),admissionDate=form.elements.admissionDate.value,birthday=form.elements.birthday.value.trim(),pixKey=form.elements.pixKey.value.trim(),goalsManualOverride=form.elements.goalsManualOverride.checked;
+ const roles=normalizeRoles([...form.querySelectorAll('input[name="roles"]:checked')].map(i=>i.value));
+ if(fullName.length<2){error.textContent="Informe o nome completo.";return;}
+ if(birthday&&!/^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])$/.test(birthday)){error.textContent="Informe o aniversário no formato DD/MM.";return;}
+ if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){error.textContent="Informe um e-mail válido.";return;}
+ button.disabled=true;button.textContent="Salvando...";
+ try{
+  if(email&&!emailLocked){const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(matches.docs.some(d=>d.id!==employeeId&&d.data().status!=="pending"))throw new Error("Este e-mail já está cadastrado em outro perfil ativo.");}
+  const eligibleDate=calculateGoalsEligibleAt(admissionDate);
+  const goalsEligibleAt=eligibleDate?Timestamp.fromDate(eligibleDate):null;
+  await updateDoc(doc(db,"employees",employeeId),{fullName,phone,email,admissionDate,birthday,pixKey,roles,goalsEligibleAt,goalsManualOverride,goalsOverrideUpdatedAt:serverTimestamp(),goalsOverrideUpdatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
+  closeEmployeeEditor();await loadEmployees();
+ }catch(err){console.error("Erro ao editar colaborador:",err);error.textContent=err.message||"Não foi possível salvar. Confira as permissões do Firestore.";button.disabled=false;button.textContent="Salvar alterações";}
+}
+// Cadastros antigos guardavam o motivo do desligamento no próprio documento do colaborador,
+// que ele consegue ler. Move esses dados para employee_private (somente RH) uma única vez.
+const INTERNAL_EMPLOYEE_FIELDS=["deactivationReason"];
+async function moveInternalEmployeeFields(docs){
+ const legacy=docs.filter(d=>INTERNAL_EMPLOYEE_FIELDS.some(key=>Object.prototype.hasOwnProperty.call(d.data(),key)));
+ for(let i=0;i<legacy.length;i+=200){
+  const batch=writeBatch(db);
+  legacy.slice(i,i+200).forEach(d=>{
+   const data=d.data(),privateData={updatedAt:serverTimestamp()},cleanup={};
+   INTERNAL_EMPLOYEE_FIELDS.forEach(key=>{if(Object.prototype.hasOwnProperty.call(data,key)){privateData[key]=data[key];cleanup[key]=deleteField();}});
+   batch.set(doc(db,"employee_private",d.id),privateData,{merge:true});
+   batch.update(d.ref,cleanup);
+  });
+  await batch.commit();
+ }
+}
+async function loadEmployees(){
+ const target=document.getElementById("employeeList");if(!target)return;target.innerHTML="<p class='muted'>Carregando cadastros...</p>";
+ try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){employeeCache.clear();target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
+  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||((a.fullName||"").localeCompare(b.fullName||"","pt-BR")));
+  employeeCache=new Map(rows.map(p=>[p.id,p]));
+  // Aceite da política de privacidade (LGPD) da versão atual. Falha aqui não impede a lista.
+  let consents=null;
+  try{const cs=await getDocs(query(collection(db,"privacy_consents"),where("version","==",PRIVACY_VERSION)));consents=consentsByUid(cs.docs.map(d=>d.data()));}catch(error){console.warn("RH Città - não foi possível ler os aceites de privacidade:",error);}
+  const consentLabel=p=>{if(!consents||p.status==="rejected")return "";const c=employeeConsent(p,consents);return c?" • <span class='lgpd-ok'>LGPD ✓"+(c.at?" "+escapeHtml(c.at.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})):"")+"</span>":(p.status==="active"?" • <span class='lgpd-pending'>LGPD pendente</span>":"");};
+  const rateInput=document.getElementById("manualEmployeeRate");if(rateInput&&!rateInput.value){const sug=suggestedHourlyRate();if(sug)rateInput.value=String(sug).replace(".",",");}
+  moveInternalEmployeeFields(snap.docs).catch(error=>console.warn("RH Città - não foi possível mover dados internos:",error));
+  const filterValue=document.getElementById("employeeStatusFilter")?.value||"all";
+  const visibleRows=filterValue==="all"?rows:rows.filter(p=>p.status===filterValue);
+  if(!visibleRows.length){target.innerHTML="<p class='muted'>Nenhum cadastro nesta categoria.</p>";return;}
+  target.innerHTML=visibleRows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="inactive"?"Inativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+consentLabel(p)+(normalizeRoles(p.roles).length?" • "+normalizeRoles(p.roles).map(roleLabel).map(escapeHtml).join(", "):"")+(p.status==="active"&&!(Number(p.hourlyRate)>0)?" • <b class='pay-warn'>Sem valor da hora</b>":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="inactive"?"is-inactive":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button>"+(p.status==="active"?"<button class='btn btn-outline deactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Inativar</button>":p.status==="inactive"?"<button class='btn btn-outline reactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Reativar</button>":"")+(p.status==="pending"&&!p.linkedUid?"<button class='text-button employee-delete-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Excluir cadastro</button>":"")+"</div></article>";}).join("");
+  target.querySelectorAll(".edit-employee-btn").forEach(btn=>btn.addEventListener("click",()=>openEmployeeEditor(btn.dataset.employeeId)));
+  target.querySelectorAll(".approve-btn").forEach(btn=>btn.addEventListener("click",()=>approveEmployee(btn.dataset.uid,btn)));
+  target.querySelectorAll(".employee-delete-btn").forEach(btn=>btn.addEventListener("click",()=>deletePendingEmployee(btn.dataset.employeeId)));
+  target.querySelectorAll(".deactivate-employee-btn").forEach(btn=>btn.addEventListener("click",()=>deactivateEmployee(btn.dataset.employeeId,btn)));
+  target.querySelectorAll(".reactivate-employee-btn").forEach(btn=>btn.addEventListener("click",()=>reactivateEmployee(btn.dataset.employeeId,btn)));
+ }catch(error){console.error(error);target.innerHTML="<p class='form-error'>Não foi possível carregar os cadastros. Verifique as regras do Firestore.</p>";}
+}
+async function deactivateEmployee(employeeId,button){
+ if(!currentAdmin||!employeeId)return;
+ const employee=employeeCache.get(employeeId);
+ if(!employee||employee.status!=="active")return;
+ const reason=prompt("Motivo interno do desligamento (opcional):","");if(reason===null)return;
+ const label=employee.fullName||"este colaborador";
+ if(!confirm("Inativar "+label+"? O acesso será bloqueado e as escalas futuras serão canceladas. O histórico será preservado."))return;
+ button.disabled=true;button.textContent="Inativando...";
+ try{
+  const openEntries=await getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId),where("exitAt","==",null)));
+  if(openEntries.docs.some(d=>!d.data().exitAt))throw new Error("Há um registro de ponto em aberto. Encerre-o no painel Ponto pelo celular antes de inativar o colaborador.");
+  const today=todayKey();
+  const shifts=await getDocs(query(collection(db,"shifts"),where("uid","==",employeeId)));
+  const future=shifts.docs.filter(d=>(d.data().date||"")>=today&&d.data().status!=="cancelled");
+  for(let i=0;i<future.length;i+=450){
+   const batch=writeBatch(db);
+   future.slice(i,i+450).forEach(d=>batch.update(d.ref,{status:"cancelled",cancelledAt:serverTimestamp(),cancelledBy:auth.currentUser.uid,cancellationReason:"Desligamento do colaborador",updatedAt:serverTimestamp()}));
+   await batch.commit();
+  }
+  // O motivo é interno: fica em employee_private (só o RH lê), não no cadastro que o freelancer consegue ler.
+  const batch=writeBatch(db);
+  batch.update(doc(db,"employees",employeeId),{status:"inactive",inactiveAt:serverTimestamp(),inactiveDate:today,deactivatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
+  batch.set(doc(db,"employee_private",employeeId),{deactivationReason:reason.trim().slice(0,300),deactivatedAt:serverTimestamp(),deactivatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()},{merge:true});
+  await batch.commit();
+  await loadEmployees();
+  alert("Colaborador inativado. O histórico foi mantido e "+future.length+" escala(s) futura(s) cancelada(s).\n\nAcesse a agenda e clique em \"Sincronizar agora\" para atualizar o Google Calendar.");
+ }catch(error){
+  console.error("Erro ao inativar colaborador:",error);
+  alert(error.message||"Não foi possível concluir a inativação. Algumas escalas futuras podem já ter sido canceladas; o cadastro não será considerado inativo até a confirmação final. Atualize a lista e confira a agenda.");
+  await loadEmployees();
+ }
+}
+async function reactivateEmployee(employeeId,button){
+ if(!currentAdmin||!employeeId)return;
+ const employee=employeeCache.get(employeeId);
+ if(!employee||employee.status!=="inactive")return;
+ if(!confirm("Reativar "+(employee.fullName||"este colaborador")+"? O acesso será liberado novamente. Escalas canceladas não serão restauradas."))return;
+ button.disabled=true;button.textContent="Reativando...";
+ try{
+  await updateDoc(doc(db,"employees",employeeId),{status:"active",reactivatedAt:serverTimestamp(),reactivatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
+  await loadEmployees();
+ }catch(error){
+  console.error("Erro ao reativar colaborador:",error);
+  alert("Não foi possível reativar. Confira a conexão e as permissões do Firestore.");
+  button.disabled=false;button.textContent="Reativar";
+ }
+}
+async function deletePendingEmployee(employeeId){
+ if(!currentAdmin||!employeeId)return;
+ const cached=employeeCache.get(employeeId);
+ if(!cached||cached.status!=="pending"||cached.linkedUid){
+  alert("Somente cadastros pendentes e sem conta vinculada podem ser excluídos.");
+  return;
+ }
+ const label=cached.fullName||"este cadastro";
+ if(!confirm("Excluir definitivamente o cadastro pendente de "+label+" ("+(cached.email||"sem e-mail")+")? Esta ação não pode ser desfeita."))return;
+ try{
+  const employeeRef=doc(db,"employees",employeeId);
+  const latest=await getDoc(employeeRef);
+  if(!latest.exists()||latest.data().status!=="pending"||latest.data().linkedUid){
+   alert("O cadastro foi alterado ou vinculado desde que a lista foi carregada. Atualize a tela e confira novamente.");
+   await loadEmployees();
+   return;
+  }
+  const links=await getDocs(query(collection(db,"employee_auth_links"),where("employeeId","==",employeeId)));
+  if(!links.empty){
+   alert("Este cadastro possui uma conta vinculada e não pode ser excluído por esta ação.");
+   await loadEmployees();
+   return;
+  }
+  await deleteDoc(employeeRef);
+  await loadEmployees();
+ }catch(error){
+  console.error("Erro ao excluir cadastro pendente:",error);
+  alert("Não foi possível excluir o cadastro. Confira as permissões do Firestore.");
+ }
+}
+// Valor-hora mais comum da equipe ativa: sugestão ao aprovar ou cadastrar alguém novo.
+function suggestedHourlyRate(){
+ const counts=new Map();
+ [...employeeCache.values()].filter(p=>p.status==="active"&&Number(p.hourlyRate)>0).forEach(p=>{const r=Number(p.hourlyRate);counts.set(r,(counts.get(r)||0)+1);});
+ return [...counts.entries()].sort((a,b)=>b[1]-a[1]||b[0]-a[0])[0]?.[0]||"";
+}
+function parseHourlyRate(value){const n=Number(String(value??"").trim().replace(/\./g,"").replace(",","."));return Number.isFinite(n)&&n>0?Number(n.toFixed(2)):null;}
+function hourlyRateFields(rate,effectiveFrom){return {hourlyRate:rate,hourlyRateEffectiveFrom:effectiveFrom,hourlyRateHistory:[{effectiveFrom,hourlyRate:rate}]};}
+// Aprovar já pede o valor da hora: sem ele, os dias da pessoa ficam travados no Pagar.
+async function approveEmployee(uid,button){
+ if(!currentAdmin||!uid)return;
+ const person=employeeCache.get(uid)||{};
+ const suggestion=suggestedHourlyRate();
+ const answer=prompt("Aprovar "+(person.fullName||"este cadastro")+".\n\nValor da hora (R$):",suggestion?String(suggestion).replace(".",","):"");
+ if(answer===null)return;
+ const rate=parseHourlyRate(answer);
+ if(!rate){alert("Informe um valor da hora maior que zero (ex.: 15 ou 15,50).");return;}
+ button.disabled=true;button.textContent="Aprovando...";
+ try{
+  const admissionDate=person.admissionDate||todayKey();
+  const patch={status:"active",approvedAt:serverTimestamp(),approvedBy:auth.currentUser.uid,updatedAt:serverTimestamp(),...hourlyRateFields(rate,admissionDate)};
+  if(!person.admissionDate){patch.admissionDate=admissionDate;if(!person.goalsEligibleAt)patch.goalsEligibleAt=Timestamp.fromDate(calculateGoalsEligibleAt(admissionDate));if(person.goalsManualOverride===undefined)patch.goalsManualOverride=false;}
+  await updateDoc(doc(db,"employees",uid),patch);
+  await loadEmployees();
+ }catch(error){
+  console.error("RH Città - erro ao aprovar cadastro:",error);
+  button.disabled=false;button.textContent="Tentar novamente";
+  alert("Não foi possível aprovar. Confira se as novas regras do Firestore foram publicadas.");
+ }
+}
+function navigate(view){
+ if(view==="payroll")view="payments";
+ if(!viewNames[view])return;
+ if(view!=="timeclock"){if(timeClockAdminUnsubscribe){timeClockAdminUnsubscribe();timeClockAdminUnsubscribe=null;}timeClockAdminKnownIds=null;}
+ const content=document.getElementById("appContent");
+ document.getElementById("breadcrumbCurrent").textContent=viewNames[view];
+ document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
+ closeMenu();window.scrollTo({top:0,behavior:"smooth"});
+ if(view==="dashboard"){bindDashboard();
+ }else if(view==="painel"){content.innerHTML=painelTemplate();bindPainel();
+ }else if(view==="employees"){
+  content.innerHTML=employeesTemplate();
+  document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);
+  document.getElementById("employeeStatusFilter").addEventListener("change",loadEmployees);
+  document.getElementById("manualEmployeeForm").addEventListener("submit",saveManualEmployee);
+  loadEmployees();
+ }else if(view==="goals"){
+  content.innerHTML=goalsTemplate();
+  document.getElementById("goalForm").addEventListener("submit",saveGoal);
+  document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
+  document.getElementById("goalRealizedManual").addEventListener("change",refreshGoalRealizedAuto);
+  loadGoalForMonth();loadGoalHistory();bindTipsAdmin();bindTeamMessageAdmin();syncGoalRealizedFromService(currentMonthKey());
+ }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("shiftList").addEventListener("click",event=>{handleWhatsappClick(event);const e=event.target.closest("[data-edit-shift]");if(e)startShiftEdit(e.dataset.editShift);const c=event.target.closest("[data-cancel-shift]");if(c)cancelShift(c.dataset.cancelShift);});document.getElementById("shiftDate").addEventListener("change",updateShiftSelectionUI);document.getElementById("repeatLastWeek").addEventListener("click",repeatLastWeekShifts);shiftMode="day";shiftMonthKey="";shiftMonthDates=new Set();document.querySelectorAll("[data-shift-mode]").forEach(b=>b.addEventListener("click",()=>{if(editingShiftId)stopShiftEdit();setShiftMode(b.dataset.shiftMode);}));document.getElementById("shiftMonthField").addEventListener("click",handleShiftMonthClick);document.getElementById("cancelShiftEdit").addEventListener("click",()=>{stopShiftEdit();document.getElementById("shiftError").textContent="";});document.getElementById("shiftNotify").addEventListener("click",handleWhatsappClick);document.getElementById("monthNotice").addEventListener("click",handleMonthNoticeClick);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
+ }else if(view==="checklists"){renderChecklistAdmin(content);
+ }else if(view==="academia"){renderAcademyPage(content);
+ }else if(view==="compras"){renderShoppingAdmin(content);
+ }else if(view==="reservations"){renderReservationsPage(content);
+ }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
+ }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();
+ }else if(view==="timeclock"||view==="payments"){content.innerHTML=pageTemplate(view);mountPayrollTabs(view);if(view==="timeclock")bindTimeClockPage();else bindPaymentsPage();
+ }else{content.innerHTML=pageTemplate(view);}
+}
+window.rhCittaOpenScaleForDate = function(date, role, employeeIds=[]){
+ navigate("availability");
+ const dateInput=document.getElementById("shiftDate");
+ if(dateInput)dateInput.value=date||todayKey();
+ const roleInput=document.getElementById("shiftRole");
+ if(roleInput)roleInput.value=role||"";
+ selectedShiftEmployees.clear();
+ (employeeIds||[]).forEach(uid=>selectedShiftEmployees.add(uid));
+ updateShiftSelectionUI();
+ const error=document.getElementById("shiftError");
+ if(error)error.textContent=employeeIds.length
+  ? employeeIds.length+" freelancer(s) selecionado(s) para "+(role||"a escala")+". Confira e confirme a convocação."
+  : "Data selecionada na visão de Reservas.";
+};
+function handleNavigation(event){const target=event.target.closest("[data-view]");if(target){event.preventDefault();navigate(target.dataset.view);}}
+function closeMenu(){document.getElementById("sidebar")?.classList.remove("open");document.getElementById("mobileOverlay")?.classList.remove("show");}
+// Volta do login por redirecionamento (iPhone com app instalado): mostra o erro, se houver.
+if(iosAppRedirectLogin){getRedirectResult(auth).catch(error=>{console.error("RH Città - erro no login Google (redirecionamento):",error);renderLogin(authError(error));});}
+onAuthStateChanged(auth,user=>{if(!user){currentAdmin=false;renderLogin();return;}checkAccess(user);});
+></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label><label>Valor da hora (R$)<input id='manualEmployeeRate' inputmode='decimal' maxlength='10' required placeholder='Ex.: 15,00'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Equipe cadastrada</h2></div><div class='employee-list-actions'><select id='employeeStatusFilter' aria-label='Filtrar colaboradores'><option value='all'>Todos os cadastros</option><option value='active'>Ativos</option><option value='inactive'>Inativos</option><option value='pending'>Pendentes</option><option value='rejected'>Recusados</option></select><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
+}
+async function saveManualEmployee(event){
+ event.preventDefault();if(!currentAdmin)return;
+ const form=event.currentTarget,button=document.getElementById("saveManualEmployee"),error=document.getElementById("manualEmployeeError");
+ const fullName=document.getElementById("manualEmployeeName").value.trim(),phone=document.getElementById("manualEmployeePhone").value.trim(),email=document.getElementById("manualEmployeeEmail").value.trim().toLowerCase(),admissionDate=document.getElementById("manualEmployeeAdmission").value,birthday=document.getElementById("manualEmployeeBirthday").value.trim(),pixKey=document.getElementById("manualEmployeePix").value.trim(),rate=parseHourlyRate(document.getElementById("manualEmployeeRate").value);
+ if(fullName.length<2||!admissionDate){error.textContent="Informe o nome completo e a data de admissão.";return;}
+ if(!rate){error.textContent="Informe o valor da hora (maior que zero).";return;}
+ if(birthday&&!/^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])$/.test(birthday)){error.textContent="Informe o aniversário no formato DD/MM.";return;}
+ button.disabled=true;button.textContent="Salvando...";
+ try{const ref=doc(collection(db,"employees"));await setDoc(ref,{uid:ref.id,fullName,phone,email,status:"active",birthDate:"",birthday,admissionDate,goalsEligibleAt:Timestamp.fromDate(calculateGoalsEligibleAt(admissionDate)),goalsManualOverride:false,pixKey,...hourlyRateFields(rate,admissionDate),source:"manual",linkedUid:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:auth.currentUser.uid});form.reset();error.textContent="Freelancer cadastrado e ativo.";await loadEmployees();}
+ catch(err){console.error(err);error.textContent="Não foi possível cadastrar. Verifique as permissões do Firestore.";}
+ finally{button.disabled=false;button.textContent="Cadastrar freelancer ativo";}
+}
+let employeeCache=new Map();
+function closeEmployeeEditor(){document.getElementById("employeeEditModal")?.remove();}
+function openEmployeeEditor(employeeId){
+ const p=employeeCache.get(employeeId);if(!p)return;
+ if(p.status==="inactive")getDoc(doc(db,"employee_private",employeeId)).then(snap=>{const reason=snap.exists()?snap.data().deactivationReason:"";const host=document.querySelector("#employeeEditModal .employee-modal");if(reason&&host&&!host.querySelector(".employee-private-note")){const note=document.createElement("p");note.className="muted employee-private-note";note.textContent="Motivo interno do desligamento (só o RH vê): "+reason;host.insertBefore(note,host.querySelector("form"));}}).catch(()=>{});
+ closeEmployeeEditor();
+ const linked=!!p.linkedUid;
+ const modal=document.createElement("div");
+ modal.id="employeeEditModal";modal.className="employee-modal-backdrop";
+ modal.innerHTML=`<section class="employee-modal" role="dialog" aria-modal="true" aria-labelledby="employeeEditTitle">
+  <div class="employee-modal-heading"><div><div class="eyebrow">CADASTRO DO COLABORADOR</div><h2 id="employeeEditTitle">Editar informações</h2><p class="muted">${escapeHtml(p.fullName||"Colaborador")}</p></div><button type="button" class="employee-modal-close" aria-label="Fechar" data-close-employee-edit>×</button></div>
+  <form id="employeeEditForm">
+   <div class="employee-edit-fields">
+    <label>Nome completo<input name="fullName" maxlength="100" required value="${escapeHtml(p.fullName||"")}"></label>
+    <label>Celular / WhatsApp<input name="phone" type="tel" maxlength="25" value="${escapeHtml(p.phone||"")}"></label>
+    <label>E-mail Google<input name="email" type="email" maxlength="120" ${linked?"disabled":""} value="${escapeHtml(p.email||"")}"></label>
+    <label>Data de admissão<input name="admissionDate" type="date" value="${escapeHtml(p.admissionDate||"")}"></label>
+    <label>Aniversário (DD/MM)<input name="birthday" maxlength="5" placeholder="DD/MM" pattern="^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$" value="${escapeHtml(p.birthday||(p.birthDate? p.birthDate.slice(8,10)+"/"+p.birthDate.slice(5,7):""))}"></label>
+    <label>Chave PIX<input name="pixKey" maxlength="120" value="${escapeHtml(p.pixKey||"")}"></label>
+   </div>
+   <fieldset class="employee-roles"><legend>Funções <small>(define as dicas do dia que a pessoa vê)</small></legend>${GAMIFICATION_ROLES.map(r=>`<label><input type="checkbox" name="roles" value="${r.id}" ${normalizeRoles(p.roles).includes(r.id)?"checked":""}> ${r.emoji} ${escapeHtml(r.label)}</label>`).join("")}</fieldset>
+   <div class="employee-goal-access">
+    <label><input type="checkbox" name="goalsManualOverride" ${p.goalsManualOverride===true?"checked":""}> Liberar visualização das metas antes dos 6 meses</label>
+    <small>Após completar 6 meses da admissão, o acesso será automático, mesmo com esta opção desligada.</small>
+   </div>
+   ${linked?'<p class="employee-edit-note">A conta Google deste colaborador já está vinculada. Para evitar perder o acesso, o e-mail fica bloqueado nesta edição.</p>':""}
+   <p class="form-error" id="employeeEditError" role="alert"></p>
+   <div class="employee-modal-actions"><button type="button" class="btn btn-outline" data-close-employee-edit>Cancelar</button><button type="submit" class="btn btn-dark" id="saveEmployeeChanges">Salvar alterações</button></div>
+  </form>
+ </section>`;
+ document.body.appendChild(modal);
+ modal.addEventListener("click",event=>{if(event.target===modal||event.target.closest("[data-close-employee-edit]"))closeEmployeeEditor();});
+ modal.querySelector("#employeeEditForm").addEventListener("submit",event=>saveEmployeeChanges(event,employeeId,linked));
+ modal.querySelector('input[name="fullName"]').focus();
+}
+async function saveEmployeeChanges(event,employeeId,emailLocked){
+ event.preventDefault();if(!currentAdmin)return;
+ const form=event.currentTarget,button=document.getElementById("saveEmployeeChanges"),error=document.getElementById("employeeEditError");
+ const fullName=form.elements.fullName.value.trim(),phone=form.elements.phone.value.trim(),email=emailLocked?employeeCache.get(employeeId)?.email||"":form.elements.email.value.trim().toLowerCase(),admissionDate=form.elements.admissionDate.value,birthday=form.elements.birthday.value.trim(),pixKey=form.elements.pixKey.value.trim(),goalsManualOverride=form.elements.goalsManualOverride.checked;
+ const roles=normalizeRoles([...form.querySelectorAll('input[name="roles"]:checked')].map(i=>i.value));
+ if(fullName.length<2){error.textContent="Informe o nome completo.";return;}
+ if(birthday&&!/^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])$/.test(birthday)){error.textContent="Informe o aniversário no formato DD/MM.";return;}
+ if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){error.textContent="Informe um e-mail válido.";return;}
+ button.disabled=true;button.textContent="Salvando...";
+ try{
+  if(email&&!emailLocked){const matches=await getDocs(query(collection(db,"employees"),where("email","==",email)));if(matches.docs.some(d=>d.id!==employeeId&&d.data().status!=="pending"))throw new Error("Este e-mail já está cadastrado em outro perfil ativo.");}
+  const eligibleDate=calculateGoalsEligibleAt(admissionDate);
+  const goalsEligibleAt=eligibleDate?Timestamp.fromDate(eligibleDate):null;
+  await updateDoc(doc(db,"employees",employeeId),{fullName,phone,email,admissionDate,birthday,pixKey,roles,goalsEligibleAt,goalsManualOverride,goalsOverrideUpdatedAt:serverTimestamp(),goalsOverrideUpdatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
+  closeEmployeeEditor();await loadEmployees();
+ }catch(err){console.error("Erro ao editar colaborador:",err);error.textContent=err.message||"Não foi possível salvar. Confira as permissões do Firestore.";button.disabled=false;button.textContent="Salvar alterações";}
+}
+// Cadastros antigos guardavam o motivo do desligamento no próprio documento do colaborador,
+// que ele consegue ler. Move esses dados para employee_private (somente RH) uma única vez.
+const INTERNAL_EMPLOYEE_FIELDS=["deactivationReason"];
+async function moveInternalEmployeeFields(docs){
+ const legacy=docs.filter(d=>INTERNAL_EMPLOYEE_FIELDS.some(key=>Object.prototype.hasOwnProperty.call(d.data(),key)));
+ for(let i=0;i<legacy.length;i+=200){
+  const batch=writeBatch(db);
+  legacy.slice(i,i+200).forEach(d=>{
+   const data=d.data(),privateData={updatedAt:serverTimestamp()},cleanup={};
+   INTERNAL_EMPLOYEE_FIELDS.forEach(key=>{if(Object.prototype.hasOwnProperty.call(data,key)){privateData[key]=data[key];cleanup[key]=deleteField();}});
+   batch.set(doc(db,"employee_private",d.id),privateData,{merge:true});
+   batch.update(d.ref,cleanup);
+  });
+  await batch.commit();
+ }
+}
+async function loadEmployees(){
+ const target=document.getElementById("employeeList");if(!target)return;target.innerHTML="<p class='muted'>Carregando cadastros...</p>";
+ try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){employeeCache.clear();target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
+  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||((a.fullName||"").localeCompare(b.fullName||"","pt-BR")));
+  employeeCache=new Map(rows.map(p=>[p.id,p]));
+  // Aceite da política de privacidade (LGPD) da versão atual. Falha aqui não impede a lista.
+  let consents=null;
+  try{const cs=await getDocs(query(collection(db,"privacy_consents"),where("version","==",PRIVACY_VERSION)));consents=consentsByUid(cs.docs.map(d=>d.data()));}catch(error){console.warn("RH Città - não foi possível ler os aceites de privacidade:",error);}
+  const consentLabel=p=>{if(!consents||p.status==="rejected")return "";const c=employeeConsent(p,consents);return c?" • <span class='lgpd-ok'>LGPD ✓"+(c.at?" "+escapeHtml(c.at.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})):"")+"</span>":(p.status==="active"?" • <span class='lgpd-pending'>LGPD pendente</span>":"");};
+  const rateInput=document.getElementById("manualEmployeeRate");if(rateInput&&!rateInput.value){const sug=suggestedHourlyRate();if(sug)rateInput.value=String(sug).replace(".",",");}
+  moveInternalEmployeeFields(snap.docs).catch(error=>console.warn("RH Città - não foi possível mover dados internos:",error));
+  const filterValue=document.getElementById("employeeStatusFilter")?.value||"all";
+  const visibleRows=filterValue==="all"?rows:rows.filter(p=>p.status===filterValue);
+  if(!visibleRows.length){target.innerHTML="<p class='muted'>Nenhum cadastro nesta categoria.</p>";return;}
+  target.innerHTML=visibleRows.map(p=>{const status=p.status==="active"?"Ativo":p.status==="inactive"?"Inativo":p.status==="rejected"?"Recusado":"Aguardando aprovação",birthday=p.birthday||(p.birthDate?new Date(p.birthDate+"T12:00:00").toLocaleDateString("pt-BR"):"Não informado"),admission=p.admissionDate?new Date(p.admissionDate+"T12:00:00").toLocaleDateString("pt-BR"):"Admissão não informada",source=p.source==="manual"?"Cadastro manual":p.source==="public_link"?"Link de inscrição":"Cadastro pelo aplicativo";return "<article class='employee-row'><div class='employee-info'><b>"+escapeHtml(p.fullName||"Sem nome")+"</b><small>"+escapeHtml(p.phone||"Telefone não informado")+" • "+escapeHtml(admission)+" • "+escapeHtml(birthday)+"</small><small>"+escapeHtml(p.email||"E-mail não informado")+" • "+source+(p.linkedUid?" • Conta Google vinculada":"")+consentLabel(p)+(normalizeRoles(p.roles).length?" • "+normalizeRoles(p.roles).map(roleLabel).map(escapeHtml).join(", "):"")+(p.status==="active"&&!(Number(p.hourlyRate)>0)?" • <b class='pay-warn'>Sem valor da hora</b>":"")+"</small></div><div class='employee-actions'><span class='employee-status "+(p.status==="active"?"is-active":p.status==="inactive"?"is-inactive":p.status==="rejected"?"is-rejected":"")+"'>"+status+"</span>"+(p.status==="pending"?"<button class='btn btn-dark approve-btn' data-uid='"+escapeHtml(p.id)+"'>Aprovar</button>":"")+"<button class='btn btn-outline edit-employee-btn' data-employee-id='"+escapeHtml(p.id)+"'>Editar</button>"+(p.status==="active"?"<button class='btn btn-outline deactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Inativar</button>":p.status==="inactive"?"<button class='btn btn-outline reactivate-employee-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Reativar</button>":"")+(p.status==="pending"&&!p.linkedUid?"<button class='text-button employee-delete-btn' data-employee-id='"+escapeHtml(p.id)+"' type='button'>Excluir cadastro</button>":"")+"</div></article>";}).join("");
+  target.querySelectorAll(".edit-employee-btn").forEach(btn=>btn.addEventListener("click",()=>openEmployeeEditor(btn.dataset.employeeId)));
+  target.querySelectorAll(".approve-btn").forEach(btn=>btn.addEventListener("click",()=>approveEmployee(btn.dataset.uid,btn)));
+  target.querySelectorAll(".employee-delete-btn").forEach(btn=>btn.addEventListener("click",()=>deletePendingEmployee(btn.dataset.employeeId)));
+  target.querySelectorAll(".deactivate-employee-btn").forEach(btn=>btn.addEventListener("click",()=>deactivateEmployee(btn.dataset.employeeId,btn)));
+  target.querySelectorAll(".reactivate-employee-btn").forEach(btn=>btn.addEventListener("click",()=>reactivateEmployee(btn.dataset.employeeId,btn)));
+ }catch(error){console.error(error);target.innerHTML="<p class='form-error'>Não foi possível carregar os cadastros. Verifique as regras do Firestore.</p>";}
+}
+async function deactivateEmployee(employeeId,button){
+ if(!currentAdmin||!employeeId)return;
+ const employee=employeeCache.get(employeeId);
+ if(!employee||employee.status!=="active")return;
+ const reason=prompt("Motivo interno do desligamento (opcional):","");if(reason===null)return;
+ const label=employee.fullName||"este colaborador";
+ if(!confirm("Inativar "+label+"? O acesso será bloqueado e as escalas futuras serão canceladas. O histórico será preservado."))return;
+ button.disabled=true;button.textContent="Inativando...";
+ try{
+  const openEntries=await getDocs(query(collection(db,"time_entries"),where("employeeId","==",employeeId),where("exitAt","==",null)));
+  if(openEntries.docs.some(d=>!d.data().exitAt))throw new Error("Há um registro de ponto em aberto. Encerre-o no painel Ponto pelo celular antes de inativar o colaborador.");
+  const today=todayKey();
+  const shifts=await getDocs(query(collection(db,"shifts"),where("uid","==",employeeId)));
+  const future=shifts.docs.filter(d=>(d.data().date||"")>=today&&d.data().status!=="cancelled");
+  for(let i=0;i<future.length;i+=450){
+   const batch=writeBatch(db);
+   future.slice(i,i+450).forEach(d=>batch.update(d.ref,{status:"cancelled",cancelledAt:serverTimestamp(),cancelledBy:auth.currentUser.uid,cancellationReason:"Desligamento do colaborador",updatedAt:serverTimestamp()}));
+   await batch.commit();
+  }
+  // O motivo é interno: fica em employee_private (só o RH lê), não no cadastro que o freelancer consegue ler.
+  const batch=writeBatch(db);
+  batch.update(doc(db,"employees",employeeId),{status:"inactive",inactiveAt:serverTimestamp(),inactiveDate:today,deactivatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
+  batch.set(doc(db,"employee_private",employeeId),{deactivationReason:reason.trim().slice(0,300),deactivatedAt:serverTimestamp(),deactivatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()},{merge:true});
+  await batch.commit();
+  await loadEmployees();
+  alert("Colaborador inativado. O histórico foi mantido e "+future.length+" escala(s) futura(s) cancelada(s).\n\nAcesse a agenda e clique em \"Sincronizar agora\" para atualizar o Google Calendar.");
+ }catch(error){
+  console.error("Erro ao inativar colaborador:",error);
+  alert(error.message||"Não foi possível concluir a inativação. Algumas escalas futuras podem já ter sido canceladas; o cadastro não será considerado inativo até a confirmação final. Atualize a lista e confira a agenda.");
+  await loadEmployees();
+ }
+}
+async function reactivateEmployee(employeeId,button){
+ if(!currentAdmin||!employeeId)return;
+ const employee=employeeCache.get(employeeId);
+ if(!employee||employee.status!=="inactive")return;
+ if(!confirm("Reativar "+(employee.fullName||"este colaborador")+"? O acesso será liberado novamente. Escalas canceladas não serão restauradas."))return;
+ button.disabled=true;button.textContent="Reativando...";
+ try{
+  await updateDoc(doc(db,"employees",employeeId),{status:"active",reactivatedAt:serverTimestamp(),reactivatedBy:auth.currentUser.uid,updatedAt:serverTimestamp()});
+  await loadEmployees();
+ }catch(error){
+  console.error("Erro ao reativar colaborador:",error);
+  alert("Não foi possível reativar. Confira a conexão e as permissões do Firestore.");
+  button.disabled=false;button.textContent="Reativar";
+ }
+}
+async function deletePendingEmployee(employeeId){
+ if(!currentAdmin||!employeeId)return;
+ const cached=employeeCache.get(employeeId);
+ if(!cached||cached.status!=="pending"||cached.linkedUid){
+  alert("Somente cadastros pendentes e sem conta vinculada podem ser excluídos.");
+  return;
+ }
+ const label=cached.fullName||"este cadastro";
+ if(!confirm("Excluir definitivamente o cadastro pendente de "+label+" ("+(cached.email||"sem e-mail")+")? Esta ação não pode ser desfeita."))return;
+ try{
+  const employeeRef=doc(db,"employees",employeeId);
+  const latest=await getDoc(employeeRef);
+  if(!latest.exists()||latest.data().status!=="pending"||latest.data().linkedUid){
+   alert("O cadastro foi alterado ou vinculado desde que a lista foi carregada. Atualize a tela e confira novamente.");
+   await loadEmployees();
+   return;
+  }
+  const links=await getDocs(query(collection(db,"employee_auth_links"),where("employeeId","==",employeeId)));
+  if(!links.empty){
+   alert("Este cadastro possui uma conta vinculada e não pode ser excluído por esta ação.");
+   await loadEmployees();
+   return;
+  }
+  await deleteDoc(employeeRef);
+  await loadEmployees();
+ }catch(error){
+  console.error("Erro ao excluir cadastro pendente:",error);
+  alert("Não foi possível excluir o cadastro. Confira as permissões do Firestore.");
+ }
+}
+// Valor-hora mais comum da equipe ativa: sugestão ao aprovar ou cadastrar alguém novo.
+function suggestedHourlyRate(){
+ const counts=new Map();
+ [...employeeCache.values()].filter(p=>p.status==="active"&&Number(p.hourlyRate)>0).forEach(p=>{const r=Number(p.hourlyRate);counts.set(r,(counts.get(r)||0)+1);});
+ return [...counts.entries()].sort((a,b)=>b[1]-a[1]||b[0]-a[0])[0]?.[0]||"";
+}
+function parseHourlyRate(value){const n=Number(String(value??"").trim().replace(/\./g,"").replace(",","."));return Number.isFinite(n)&&n>0?Number(n.toFixed(2)):null;}
+function hourlyRateFields(rate,effectiveFrom){return {hourlyRate:rate,hourlyRateEffectiveFrom:effectiveFrom,hourlyRateHistory:[{effectiveFrom,hourlyRate:rate}]};}
+// Aprovar já pede o valor da hora: sem ele, os dias da pessoa ficam travados no Pagar.
+async function approveEmployee(uid,button){
+ if(!currentAdmin||!uid)return;
+ const person=employeeCache.get(uid)||{};
+ const suggestion=suggestedHourlyRate();
+ const answer=prompt("Aprovar "+(person.fullName||"este cadastro")+".\n\nValor da hora (R$):",suggestion?String(suggestion).replace(".",","):"");
+ if(answer===null)return;
+ const rate=parseHourlyRate(answer);
+ if(!rate){alert("Informe um valor da hora maior que zero (ex.: 15 ou 15,50).");return;}
+ button.disabled=true;button.textContent="Aprovando...";
+ try{
+  const admissionDate=person.admissionDate||todayKey();
+  const patch={status:"active",approvedAt:serverTimestamp(),approvedBy:auth.currentUser.uid,updatedAt:serverTimestamp(),...hourlyRateFields(rate,admissionDate)};
+  if(!person.admissionDate){patch.admissionDate=admissionDate;if(!person.goalsEligibleAt)patch.goalsEligibleAt=Timestamp.fromDate(calculateGoalsEligibleAt(admissionDate));if(person.goalsManualOverride===undefined)patch.goalsManualOverride=false;}
+  await updateDoc(doc(db,"employees",uid),patch);
+  await loadEmployees();
+ }catch(error){
+  console.error("RH Città - erro ao aprovar cadastro:",error);
+  button.disabled=false;button.textContent="Tentar novamente";
+  alert("Não foi possível aprovar. Confira se as novas regras do Firestore foram publicadas.");
+ }
+}
+function navigate(view){
+ if(view==="payroll")view="payments";
+ if(!viewNames[view])return;
+ if(view!=="timeclock"){if(timeClockAdminUnsubscribe){timeClockAdminUnsubscribe();timeClockAdminUnsubscribe=null;}timeClockAdminKnownIds=null;}
+ const content=document.getElementById("appContent");
+ document.getElementById("breadcrumbCurrent").textContent=viewNames[view];
+ document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
+ closeMenu();window.scrollTo({top:0,behavior:"smooth"});
+ if(view==="dashboard"){bindDashboard();
+ }else if(view==="painel"){content.innerHTML=painelTemplate();bindPainel();
+ }else if(view==="employees"){
+  content.innerHTML=employeesTemplate();
+  document.getElementById("reloadEmployees").addEventListener("click",loadEmployees);
+  document.getElementById("employeeStatusFilter").addEventListener("change",loadEmployees);
+  document.getElementById("manualEmployeeForm").addEventListener("submit",saveManualEmployee);
+  loadEmployees();
+ }else if(view==="goals"){
+  content.innerHTML=goalsTemplate();
+  document.getElementById("goalForm").addEventListener("submit",saveGoal);
+  document.getElementById("goalMonth").addEventListener("change",loadGoalForMonth);
+  document.getElementById("goalRealizedManual").addEventListener("change",refreshGoalRealizedAuto);
+  loadGoalForMonth();loadGoalHistory();bindTipsAdmin();bindTeamMessageAdmin();syncGoalRealizedFromService(currentMonthKey());
+ }else if(view==="availability"){content.innerHTML=pageTemplate(view);document.getElementById("shiftForm").addEventListener("submit",saveShift);document.getElementById("shiftEmployeeButtons").addEventListener("click",event=>{const choice=event.target.closest(".employee-choice");if(!choice)return;const uid=choice.dataset.employeeId;if(selectedShiftEmployees.has(uid))selectedShiftEmployees.delete(uid);else selectedShiftEmployees.add(uid);updateShiftSelectionUI();document.getElementById("shiftError").textContent="";});document.getElementById("selectAllShiftEmployees").addEventListener("click",()=>{document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>selectedShiftEmployees.add(button.dataset.employeeId));updateShiftSelectionUI();});document.getElementById("clearShiftEmployees").addEventListener("click",()=>{selectedShiftEmployees.clear();updateShiftSelectionUI();});document.getElementById("refreshAgenda").addEventListener("click",loadActiveAgenda);document.getElementById("shiftList").addEventListener("click",event=>{handleWhatsappClick(event);const e=event.target.closest("[data-edit-shift]");if(e)startShiftEdit(e.dataset.editShift);const c=event.target.closest("[data-cancel-shift]");if(c)cancelShift(c.dataset.cancelShift);});document.getElementById("shiftDate").addEventListener("change",updateShiftSelectionUI);document.getElementById("repeatLastWeek").addEventListener("click",repeatLastWeekShifts);shiftMode="day";shiftMonthKey="";shiftMonthDates=new Set();document.querySelectorAll("[data-shift-mode]").forEach(b=>b.addEventListener("click",()=>{if(editingShiftId)stopShiftEdit();setShiftMode(b.dataset.shiftMode);}));document.getElementById("shiftMonthField").addEventListener("click",handleShiftMonthClick);document.getElementById("cancelShiftEdit").addEventListener("click",()=>{stopShiftEdit();document.getElementById("shiftError").textContent="";});document.getElementById("shiftNotify").addEventListener("click",handleWhatsappClick);document.getElementById("monthNotice").addEventListener("click",handleMonthNoticeClick);document.getElementById("unavailableList").addEventListener("click",event=>{const button=event.target.closest("[data-remove-availability]");if(button)removeAvailability(button.dataset.removeAvailability);});document.getElementById("connectGoogleCalendar").addEventListener("click",connectGoogleCalendar);document.getElementById("syncGoogleCalendar").addEventListener("click",syncGoogleCalendar);loadActiveAgenda();
+ }else if(view==="checklists"){renderChecklistAdmin(content);
+ }else if(view==="academia"){renderAcademyPage(content);
+ }else if(view==="compras"){renderShoppingAdmin(content);
+ }else if(view==="reservations"){renderReservationsPage(content);
+ }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
+ }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();
+ }else if(view==="timeclock"||view==="payments"){content.innerHTML=pageTemplate(view);mountPayrollTabs(view);if(view==="timeclock")bindTimeClockPage();else bindPaymentsPage();
+ }else{content.innerHTML=pageTemplate(view);}
+}
+window.rhCittaOpenScaleForDate = function(date, role, employeeIds=[]){
+ navigate("availability");
+ const dateInput=document.getElementById("shiftDate");
+ if(dateInput)dateInput.value=date||todayKey();
+ const roleInput=document.getElementById("shiftRole");
+ if(roleInput)roleInput.value=role||"";
+ selectedShiftEmployees.clear();
+ (employeeIds||[]).forEach(uid=>selectedShiftEmployees.add(uid));
+ updateShiftSelectionUI();
+ const error=document.getElementById("shiftError");
+ if(error)error.textContent=employeeIds.length
+  ? employeeIds.length+" freelancer(s) selecionado(s) para "+(role||"a escala")+". Confira e confirme a convocação."
+  : "Data selecionada na visão de Reservas.";
+};
+function handleNavigation(event){const target=event.target.closest("[data-view]");if(target){event.preventDefault();navigate(target.dataset.view);}}
+function closeMenu(){document.getElementById("sidebar")?.classList.remove("open");document.getElementById("mobileOverlay")?.classList.remove("show");}
+// Volta do login por redirecionamento (iPhone com app instalado): mostra o erro, se houver.
+if(iosAppRedirectLogin){getRedirectResult(auth).catch(error=>{console.error("RH Città - erro no login Google (redirecionamento):",error);renderLogin(authError(error));});}
+onAuthStateChanged(auth,user=>{if(!user){currentAdmin=false;renderLogin();return;}checkAccess(user);});
+
  return String(year).padStart(4,"0")+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
 }
 function renderShiftCalendar(){
