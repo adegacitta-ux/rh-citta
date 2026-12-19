@@ -426,16 +426,19 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         <div class="emp-card employee-agenda-unified">
           <h3>Calendário da equipe</h3>
           <div id="myCalendar"></div>
-          <div class="employee-agenda-section"><h3>Detalhes das escalas</h3><div id="myShifts"><p class="muted">Carregando…</p></div></div>
-          <div class="employee-agenda-section">
+          <div class="employee-agenda-section employee-unavailability-action" id="employeeUnavailabilitySection">
             <h3>Não posso trabalhar</h3>
-            <p class="muted">Toque em uma data futura no calendário acima para avisar o RH.</p>
+            <p class="muted" id="unavailableInstruction">Toque em uma data futura no calendário para avisar o RH.</p>
             <form id="unavailableForm" class="emp-form" hidden>
               <input id="unavailableDate" type="hidden" required>
               <input id="unavailableReason" maxlength="120" placeholder="Motivo (opcional)" aria-label="Motivo (opcional)">
               <button class="btn btn-dark emp-btn" id="unavailableSubmit" type="submit" disabled>Selecione uma data</button>
               <p class="form-error" id="unavailableError" role="alert"></p>
             </form>
+          </div>
+          <div class="employee-agenda-section"><h3>Detalhes das escalas</h3><div id="myShifts"><p class="muted">Carregando…</p></div></div>
+          <div class="employee-agenda-section">
+            <h3>Minhas indisponibilidades</h3>
             <div id="myUnavailable"><p class="muted">Carregando…</p></div>
           </div>
         </div>
@@ -2818,7 +2821,13 @@ function bindShiftCalendar(){
   const day=event.target.closest("[data-cal-date]");
   if(day){
    const date=day.dataset.calDate;
-   if(date>=todayKey()){availabilitySelectedDate=date;renderShiftCalendar();const error=document.getElementById("unavailableError");if(error)error.textContent="";}
+   if(date>=todayKey()){
+    availabilitySelectedDate=date;renderShiftCalendar();
+    const error=document.getElementById("unavailableError");if(error)error.textContent="";
+    const instruction=document.getElementById("unavailableInstruction");
+    if(instruction)instruction.textContent="Data selecionada: "+new Date(date+"T12:00:00").toLocaleDateString("pt-BR")+". Informe ao RH se não poderá trabalhar.";
+    document.getElementById("employeeUnavailabilitySection")?.scrollIntoView({behavior:"smooth",block:"nearest"});
+   }
    const row=document.querySelector('#myShifts [data-shift-date="'+CSS.escape(date)+'"]');
    if(row){row.scrollIntoView({behavior:"smooth",block:"center"});row.classList.add("is-flash");setTimeout(()=>row.classList.remove("is-flash"),1200);}
   }
