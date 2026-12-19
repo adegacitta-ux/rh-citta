@@ -16,7 +16,7 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { GoogleAuth } from "google-auth-library";
 import { CALENDAR_ID, eventIdFor, eventSummary, isCalendarManagedReservation, reservationCalendarEvent, reservationChanged, becameCancelled, becameConfirmed,
-  calendarCountsByDate, countChanges, plusDays, TIME_ZONE } from "./agenda.mjs";
+  calendarCountsByDate, addRhManualReservations, countChanges, plusDays, TIME_ZONE } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
 import { updateReservationDescription } from "./reservas-diarias.mjs";
@@ -179,7 +179,9 @@ export const lotacaoDaAgenda = onSchedule({ schedule: "every 15 minutes", timeZo
     events.push(...(res.data.items || []));
     pageToken = res.data.nextPageToken || "";
   } while (pageToken);
-  const counts = calendarCountsByDate(events, today, last);
+  // Manuais do RH: lidas do Firestore (na agenda são linhas do RESERVAS, descontadas acima).
+  const manualSnap = await db.collection("reservations").where("date", ">=", today).where("date", "<=", last).get();
+  const counts = addRhManualReservations(calendarCountsByDate(events, today, last), manualSnap.docs.map(d => d.data()), today, last);
   const snap = await db.collection("reservation_calendar_counts").where("date", ">=", today).get();
   const existing = {};
   snap.docs.forEach(d => { existing[d.id] = { people: Number(d.data().people) || 0, reservations: Number(d.data().reservations) || 0 }; });

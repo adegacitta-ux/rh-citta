@@ -174,6 +174,23 @@ export function calendarCountsByDate(events, from, to) {
   }
   return counts;
 }
+// Reservas manuais do RH viram linhas no evento RESERVAS, que a contagem acima desconta (para não
+// contar site duas vezes). Elas não estão em reservation_counts (só o site está), então entram aqui,
+// lidas do Firestore. Canceladas, liberadas ou recusadas não ocupam lugar.
+export function addRhManualReservations(counts, reservations, from, to) {
+  const result = { ...counts };
+  for (const item of reservations || []) {
+    if (!item || item.source !== "rh_manual" || ["cancelled", "released", "rejected"].includes(item.status)) continue;
+    if (!isValidCalendarDate(item.date) || item.date < from || item.date > to) continue;
+    const people = Number(item.people);
+    if (!Number.isInteger(people) || people <= 0) continue;
+    const day = result[item.date] ? { ...result[item.date] } : { people: 0, reservations: 0 };
+    day.people += people;
+    day.reservations += 1;
+    result[item.date] = day;
+  }
+  return result;
+}
 // Quais documentos gravar: datas novas/alteradas e datas que ficaram sem reserva (vão para 0).
 export function countChanges(counts, existing) {
   const changes = [];

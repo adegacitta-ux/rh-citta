@@ -39,7 +39,8 @@ demora um pouco para liberar as APIs recém-ligadas).
 - `lotacaoDaAgenda` (a cada 15 min, Cloud Scheduler): lê a agenda de hoje até a antecedência
   configurada, soma as pessoas das reservas digitadas à mão (mesma leitura da tela Reservas:
   "Total RH: N pessoas" se houver, senão a soma de "N pessoas" da descrição ou do título; sem quantidade = 0;
-  linhas escritas pelo RH são descontadas) e grava
+  linhas escritas pelo RH são descontadas; as reservas manuais do RH entram lidas do Firestore, porque
+  não estão em `reservation_counts`) e grava
   `reservation_calendar_counts/{data}` `{date, people, reservations, updatedAt}`. Eventos criados
   pelo site ficam de fora (já estão em `reservation_counts`).
 - A regra de `reservations` só aceita pedido novo se **site + agenda** couber na lotação da noite.
