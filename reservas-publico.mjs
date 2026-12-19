@@ -2,7 +2,7 @@
 // Configuração em reservation_public/config (qualquer pessoa lê; só o RH grava).
 // Ocupação em reservation_counts/{AAAA-MM-DD} = { date, people, lastReservationId } (só números, sem dados de cliente).
 
-export const PUBLIC_RESERVATION_URL = "https://adegacitta-ux.github.io/rh-citta/reservar.html";
+export const PUBLIC_RESERVATION_URL = "https://rh.cittaboteco.com.br/reservar.html";
 export const DELIVERY_URL = "https://cittabotecodevinhos.saipos.com/home";
 export const ADDRESS_URL = "https://maps.app.goo.gl/cRDLGqDh521WbKmFA";
 export const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];

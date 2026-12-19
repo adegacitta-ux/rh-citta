@@ -17,7 +17,7 @@ Regra do projeto: **sem merge automático** — o merge só acontece com OK do R
 ## Etapa 1 — Auditoria
 
 ### Como o sistema é hoje
-- **Hospedagem:** GitHub Pages, site estático em `https://adegacitta-ux.github.io/rh-citta/` (publica a `main`). Sem build, sem CI.
+- **Hospedagem:** Firebase Hosting em `https://rh.cittaboteco.com.br/` (publica a `main`). O endereço antigo do GitHub Pages redireciona para lá (`novo-endereco.js`).
 - **HTML principal:** `index.html` (casca mínima; o `app.js` desenha todas as telas). Cadastro público separado em `cadastro/index.html`.
 - **JavaScript:** `app.js` (~300 KB, telas do admin e do colaborador), módulos `*.mjs` (payroll, clock, taxa, dashboard, gamification, escala-mes, whatsapp), `reservations.js`, `cadastro/cadastro.js`. Versões por `?v=` no `index.html`/imports.
 - **CSS:** `styles.css` (~86 KB). Fontes DM Sans e Playfair Display do Google Fonts.

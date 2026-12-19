@@ -29,6 +29,19 @@ no endereço `rh.cittaboteco.com.br`. Nenhum dado muda de lugar: Firestore, Func
 9. Depois da troca validada: trocar `PUBLIC_RESERVATION_URL` em `reservas-publico.mjs` e os links da documentação,
    e então decidir quando desligar o GitHub Pages. Até lá, manter `adegacitta-ux.github.io/__/auth`.
 
+## Virada (feita no código por `novo-endereco.js`)
+- Todas as páginas carregam `novo-endereco.js` como primeiro script. Ele só age no endereço antigo
+  `adegacitta-ux.github.io/rh-citta/`:
+  - no navegador (app, reservas, cadastro, privacidade) vai direto para a mesma página em `rh.cittaboteco.com.br`,
+    mantendo `?` e `#`;
+  - no app instalado na tela inicial **não** redireciona: mostra um aviso fixo no topo com o botão "Abrir"
+    (sair do app instalado no meio do turno abriria o navegador). Cada pessoa reinstala o app pelo endereço novo.
+- `PUBLIC_RESERVATION_URL` passou a ser `https://rh.cittaboteco.com.br/reservar.html`. Quem ainda tiver o link
+  antigo cai no redirecionamento.
+- O GitHub Pages continua publicando a `main` (é ele que serve o redirecionamento e o aviso).
+- Para desfazer a virada sem mexer no domínio: remover a linha `novo-endereco.js` das 4 páginas e voltar
+  `PUBLIC_RESERVATION_URL` (reverter o PR).
+
 ## Fora deste PR
 - App Check continua desligado (`APP_CHECK_ENABLED = false` em `firebase.js`). Ao religar, cadastrar também
   `rh.cittaboteco.com.br` na chave do reCAPTCHA Enterprise.

@@ -3,8 +3,8 @@
 Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 
 ## Acesso
-- Aplicação: https://adegacitta-ux.github.io/rh-citta/
-- Cadastro público no Banco de Talentos: https://adegacitta-ux.github.io/rh-citta/cadastro/
+- Aplicação: https://rh.cittaboteco.com.br/ (o endereço antigo adegacitta-ux.github.io/rh-citta/ redireciona para cá)
+- Cadastro público no Banco de Talentos: https://rh.cittaboteco.com.br/cadastro/
 - Repositório: https://github.com/adegacitta-ux/rh-citta
 
 ## Módulos
