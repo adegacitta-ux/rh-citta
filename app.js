@@ -423,7 +423,6 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
 
       <section class="emp-view" data-emp-view="agenda" id="employeeAgendaPanel" hidden>
         <h2 class="emp-title">Agenda</h2>
-        <div class="shift-prompt-slot" data-shift-prompt="agenda" hidden></div>
         <div class="emp-card employee-agenda-unified">
           <h3>Calendário da equipe</h3>
           <div id="myCalendar"></div>
@@ -431,7 +430,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
           <div class="employee-agenda-section">
             <h3>Não posso trabalhar</h3>
             <p class="muted">Toque em uma data futura no calendário acima para avisar o RH.</p>
-            <form id="unavailableForm" class="emp-form">
+            <form id="unavailableForm" class="emp-form" hidden>
               <input id="unavailableDate" type="hidden" required>
               <input id="unavailableReason" maxlength="120" placeholder="Motivo (opcional)" aria-label="Motivo (opcional)">
               <button class="btn btn-dark emp-btn" id="unavailableSubmit" type="submit" disabled>Selecione uma data</button>
@@ -2785,6 +2784,13 @@ async function confirmAllShifts(user,employeeId){
 }
 // Calendário do mês em "Minhas escalas": dias escalados coloridos pela resposta; tocar no dia leva à escala na lista.
 const shiftCalendarState={shifts:[],today:"",month:""};
+function buildShiftCalendar(shifts,month,today){
+ const todayMonth=(today||todayKey()).slice(0,7);
+ const requested=/^\d{4}-\d{2}$/.test(month||"")?month:todayMonth;
+ const min=todayMonth,max=addMonths(todayMonth,5);
+ const monthKey=requested<min?min:requested>max?max:requested;
+ return {monthKey};
+}
 function availabilityDateKey(year,month,day){
  return String(year).padStart(4,"0")+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
 }
@@ -2806,9 +2812,10 @@ function renderShiftCalendar(){
  const monthLabel=new Date(parts[0],parts[1]-1,1,12).toLocaleDateString("pt-BR",{month:"long",year:"numeric"});
  const pending=shifts.filter(s=>s.date>=today&&s.date.startsWith(cal.monthKey)&&s.status!=="cancelled"&&(!s.responseStatus||s.responseStatus==="pending")).length;
  target.innerHTML='<div class="emp-cal"><div class="emp-cal-head"><button type="button" class="cal-nav" data-cal-move="-1" '+(cal.monthKey<=todayMonth?'disabled':'')+' aria-label="Mês anterior">‹</button><b>'+monthLabel+'</b><button type="button" class="cal-nav" data-cal-move="1" '+(cal.monthKey>=addMonths(todayMonth,5)?'disabled':'')+' aria-label="Próximo mês">›</button></div><div class="emp-cal-grid">'+WEEKDAY_SHORT.map(w=>'<span class="cal-wd">'+w.slice(0,1)+'</span>').join("")+cells.join("")+'</div><div class="emp-cal-legend"><span class="is-confirmed">Escala confirmada</span><span class="is-pending">Aguardando resposta</span><span class="is-declined">Não vou</span><span class="is-unavailable">Não posso trabalhar</span></div><p class="emp-cal-count">Toque em qualquer dia futuro para avisar indisponibilidade.'+(pending?' '+pending+' convocação(ões) aguardando resposta.':'')+'</p></div>';
- const dateInput=document.getElementById("unavailableDate"),submit=document.getElementById("unavailableSubmit");
+ const dateInput=document.getElementById("unavailableDate"),submit=document.getElementById("unavailableSubmit"),form=document.getElementById("unavailableForm");
  if(dateInput)dateInput.value=availabilitySelectedDate;
- if(submit){submit.disabled=!availabilitySelectedDate;submit.textContent=availabilitySelectedDate?"Avisar RH":"Selecione uma data no calendário";}
+ if(form)form.hidden=!availabilitySelectedDate;
+ if(submit){submit.disabled=!availabilitySelectedDate;submit.textContent="Avisar RH";}
 }
 function bindShiftCalendar(){
  const target=document.getElementById("myCalendar");if(!target||target.dataset.bound)return;target.dataset.bound="1";
@@ -2852,7 +2859,6 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
  if(badge){const pending=future.filter(s=>!s.responseStatus||s.responseStatus==="pending").length;badge.hidden=!!shiftsError||!pending;badge.textContent=pending?String(pending):"";}
  renderShiftPrompt(shiftsError?[]:pendingShiftPrompt(future,today));
  availabilityCalendarDates=new Set(requests.map(u=>u.date));
- if(!availabilityCalendarMonth)availabilityCalendarMonth=today.slice(0,7);
  renderShiftCalendar();
  unavailableTarget.innerHTML=availabilityError?'<p class="form-error">Não foi possível carregar suas indisponibilidades. As escalas continuam disponíveis.</p>':requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${clockShortDateLabel(new Date(u.date+"T12:00:00"))}</b><small>${escapeHtml(u.reason||"Folga avisada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted emp-list-empty">Nenhuma folga avisada.</p>';
 }
