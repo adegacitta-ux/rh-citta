@@ -1843,3 +1843,21 @@ button.gm-stage{cursor:pointer}
     white-space: normal;
   }
 }
+
+/* Calendário visual de indisponibilidade do colaborador */
+.availability-calendar{border:1px solid #e6e2ef;border-radius:14px;padding:12px;background:#fff}
+.availability-calendar-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;text-transform:capitalize}
+.availability-calendar-head button{width:40px;height:40px;border:1px solid #e5e1ed;border-radius:10px;background:#faf9fc;color:#6543c5;font-size:25px;line-height:1}
+.availability-weekdays,.availability-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.availability-weekdays span{text-align:center;color:#858b98;font-size:11px;font-weight:700;padding:5px 0}
+.availability-day{position:relative;min-width:0;min-height:42px;border:1px solid transparent;border-radius:10px;background:#f7f6fa;color:#303541;font:600 14px "DM Sans",Arial,sans-serif}
+.availability-day.is-empty{background:transparent}
+.availability-day.is-past{opacity:.3}
+.availability-day.is-marked{background:#f9eee9;border-color:#e8c9bd;color:#713c36}
+.availability-day.is-selected{background:#6543c5;border-color:#6543c5;color:#fff}
+.availability-day i,.availability-legend i{display:inline-block;width:6px;height:6px;border-radius:50%;background:#b56d52;vertical-align:middle;margin-left:3px}
+.availability-day.is-selected i{background:#fff}
+.availability-legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;color:#777f8c;font-size:11px}
+.availability-legend i{margin:0 5px 0 0}
+.availability-legend i.is-selected{width:9px;height:9px;background:#6543c5}
+@media(max-width:420px){.availability-calendar{padding:9px}.availability-weekdays,.availability-days{gap:3px}.availability-day{min-height:39px;border-radius:8px}}

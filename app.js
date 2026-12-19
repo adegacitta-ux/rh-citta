@@ -428,9 +428,10 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         <div class="emp-card">
           <h3>Não posso trabalhar</h3>
           <form id="unavailableForm" class="emp-form">
-            <input id="unavailableDate" type="date" required min="${todayKey()}" aria-label="Dia em que não posso trabalhar">
+            <div class="availability-calendar" id="availabilityCalendar" aria-label="Selecione o dia em que não pode trabalhar"></div>
+            <input id="unavailableDate" type="hidden" required>
             <input id="unavailableReason" maxlength="120" placeholder="Motivo (opcional)" aria-label="Motivo (opcional)">
-            <button class="btn btn-dark emp-btn" type="submit">Avisar</button>
+            <button class="btn btn-dark emp-btn" id="unavailableSubmit" type="submit" disabled>Selecione uma data</button>
             <p class="form-error" id="unavailableError" role="alert"></p>
           </form>
           <div id="myUnavailable"><p class="muted">Carregando…</p></div>
@@ -2680,7 +2681,7 @@ function renderShiftMonthNotify(people,{start,end,role,confirmed=false}){
 async function submitUnavailable(event,user,employeeId=user.uid){
  event.preventDefault();const form=event.currentTarget,err=document.getElementById("unavailableError"),date=form.unavailableDate.value,reason=form.unavailableReason.value.trim();
  if(!date){err.textContent="Informe a data.";return;}
- try{const id=employeeId+"_"+date;await setDoc(doc(db,"availability",id),{uid:employeeId,date,reason,status:"reported",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});sendAbsenceNotice(employeeId,"off_added",date,id,reason);form.reset();err.textContent="Folga avisada ao RH.";await loadEmployeeAgenda(user,employeeId);}
+ try{const id=employeeId+"_"+date;await setDoc(doc(db,"availability",id),{uid:employeeId,date,reason,status:"reported",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});sendAbsenceNotice(employeeId,"off_added",date,id,reason);form.reset();availabilitySelectedDate="";err.textContent="Folga avisada ao RH.";await loadEmployeeAgenda(user,employeeId);}
  catch(error){console.error(error);err.textContent="Não foi possível registrar. Tente novamente.";}
 }
 async function removeAvailability(id,user=null){
@@ -2797,6 +2798,35 @@ function bindShiftCalendar(){
   if(day){const row=document.querySelector('#myShifts [data-shift-date="'+CSS.escape(day.dataset.calDate)+'"]');if(row){row.scrollIntoView({behavior:"smooth",block:"center"});row.classList.add("is-flash");setTimeout(()=>row.classList.remove("is-flash"),1200);}}
  });
 }
+let availabilityCalendarMonth=todayKey().slice(0,7);
+let availabilitySelectedDate="";
+let availabilityCalendarDates=new Set();
+function availabilityDateKey(year,month,day){return String(year).padStart(4,"0")+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");}
+function renderAvailabilityCalendar(){
+ const target=document.getElementById("availabilityCalendar");if(!target)return;
+ const [year,month]=availabilityCalendarMonth.split("-").map(Number);
+ const first=new Date(year,month-1,1,12),offset=first.getDay(),days=new Date(year,month,0,12).getDate();
+ const today=todayKey(),monthLabel=first.toLocaleDateString("pt-BR",{month:"long",year:"numeric"});
+ const cells=[];
+ for(let i=0;i<offset;i++)cells.push('<span class="availability-day is-empty" aria-hidden="true"></span>');
+ for(let day=1;day<=days;day++){
+  const date=availabilityDateKey(year,month,day),past=date<today,marked=availabilityCalendarDates.has(date),selected=date===availabilitySelectedDate;
+  cells.push('<button type="button" class="availability-day'+(past?' is-past':'')+(marked?' is-marked':'')+(selected?' is-selected':'')+'" data-availability-date="'+date+'"'+(past?' disabled':'')+' aria-pressed="'+(selected?'true':'false')+'" aria-label="'+day+(marked?', indisponibilidade já avisada':'')+'">'+day+(marked?'<i aria-hidden="true"></i>':'')+'</button>');
+ }
+ target.innerHTML='<div class="availability-calendar-head"><button type="button" data-availability-month="-1" aria-label="Mês anterior">‹</button><b>'+monthLabel+'</b><button type="button" data-availability-month="1" aria-label="Próximo mês">›</button></div><div class="availability-weekdays">'+["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"].map(d=>'<span>'+d+'</span>').join("")+'</div><div class="availability-days">'+cells.join("")+'</div><div class="availability-legend"><span><i class="is-marked"></i> Já avisado</span><span><i class="is-selected"></i> Selecionado</span></div>';
+ const dateInput=document.getElementById("unavailableDate"),submit=document.getElementById("unavailableSubmit");
+ if(dateInput)dateInput.value=availabilitySelectedDate;
+ if(submit){submit.disabled=!availabilitySelectedDate;submit.textContent=availabilitySelectedDate?"Avisar RH":"Selecione uma data";}
+}
+function bindAvailabilityCalendar(){
+ const target=document.getElementById("availabilityCalendar");if(!target||target.dataset.bound)return;target.dataset.bound="1";
+ target.addEventListener("click",event=>{
+  const monthButton=event.target.closest("[data-availability-month]");
+  if(monthButton){const [y,m]=availabilityCalendarMonth.split("-").map(Number);const next=new Date(y,m-1+Number(monthButton.dataset.availabilityMonth),1,12);availabilityCalendarMonth=availabilityDateKey(next.getFullYear(),next.getMonth()+1,1).slice(0,7);renderAvailabilityCalendar();return;}
+  const dayButton=event.target.closest("[data-availability-date]");
+  if(dayButton&&!dayButton.disabled){availabilitySelectedDate=dayButton.dataset.availabilityDate;renderAvailabilityCalendar();const error=document.getElementById("unavailableError");if(error)error.textContent="";}
+ });
+}
 async function loadEmployeeAgenda(user,employeeId=user.uid){
  const shiftsTarget=document.getElementById("myShifts"),unavailableTarget=document.getElementById("myUnavailable");if(!shiftsTarget||!unavailableTarget)return;
  try{
@@ -2820,6 +2850,9 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
   if(badge){const pending=future.filter(s=>!s.responseStatus||s.responseStatus==="pending").length;badge.hidden=!pending;badge.textContent=pending?String(pending):"";}
   renderShiftPrompt(pendingShiftPrompt(future,today));
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
+  availabilityCalendarDates=new Set(requests.map(u=>u.date));
+  if(!availabilityCalendarMonth)availabilityCalendarMonth=today.slice(0,7);
+  bindAvailabilityCalendar();renderAvailabilityCalendar();
   unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${clockShortDateLabel(new Date(u.date+"T12:00:00"))}</b><small>${escapeHtml(u.reason||"Folga avisada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted emp-list-empty">Nenhuma folga avisada.</p>';
  }catch(error){console.error(error);shiftsTarget.innerHTML='<p class="form-error">Não foi possível carregar sua agenda.</p>';}
 }
