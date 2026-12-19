@@ -150,3 +150,10 @@ test("remover a linha digitada mantém as linhas escritas pelo RH no evento", ()
   const manual = removeManualGuestLine(manualDescription(event), { name: "Paulo", people: 12 });
   assert.equal(mergeManualDescription(manual, event), "João - 6 pessoas");
 });
+
+test("removeManualGuestLine remove a linha escolhida quando há nomes repetidos", () => {
+  const text = "Ana - 4 pessoas (varanda)\nAna - 4 pessoas (salão)\nAna - 4 pessoas (salão)\nBia - 2 pessoas";
+  assert.equal(removeManualGuestLine(text, { name: "Ana", people: 4, note: "salão" }), "Ana - 4 pessoas (varanda)\nAna - 4 pessoas (salão)\nBia - 2 pessoas");
+  assert.equal(removeManualGuestLine(text, { name: "Ana", people: 4, note: "varanda" }), "Ana - 4 pessoas (salão)\nAna - 4 pessoas (salão)\nBia - 2 pessoas");
+  assert.throws(() => removeManualGuestLine(text, { name: "Ana", people: 4, note: "salão" }, 2), /Importar/);
+});

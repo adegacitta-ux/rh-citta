@@ -848,7 +848,8 @@ async function removeReservationGuest(id, guestIndex) {
   const guest = guests[guestIndex];
   if (!guest || !Number.isInteger(guest.people)) throw new Error("Não foi possível identificar este grupo.");
   if (!confirm("Remover " + (guest.name || "este grupo") + " - " + guest.people + " pessoas do evento RESERVAS no Google Agenda? As outras linhas ficam como estão.")) return;
-  const result = await patchManualPart(item, clean => removeManualGuestLine(clean, guest));
+  const occurrence = guests.slice(0, guestIndex).filter(entry => entry.name === guest.name && entry.people === guest.people && (entry.note || "") === (guest.note || "")).length;
+  const result = await patchManualPart(item, clean => removeManualGuestLine(clean, guest, occurrence));
   const event = { ...result.fresh, description: result.updated && result.updated.description != null ? result.updated.description : mergeManualDescription(result.manualText, result.fresh) };
   const people = manualPeople(event);
   const guestTables = Array.isArray(item.guestTables) ? item.guestTables.filter((_, index) => index !== guestIndex) : [];
