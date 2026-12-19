@@ -2825,32 +2825,33 @@ let availabilitySelectedDate="";
 let availabilityCalendarDates=new Set();
 async function loadEmployeeAgenda(user,employeeId=user.uid){
  const shiftsTarget=document.getElementById("myShifts"),unavailableTarget=document.getElementById("myUnavailable");if(!shiftsTarget||!unavailableTarget)return;
+ const today=todayKey();
+ let allShifts=[],requests=[];
+ let shiftsError=null,availabilityError=null;
  try{
-  const [shifts,unavailable]=await Promise.all([
-   getDocs(query(collection(db,"shifts"),where("uid","==",employeeId))),
-   getDocs(query(collection(db,"availability"),where("uid","==",employeeId)))
-  ]);
-  const today=todayKey();
-  const allShifts=shifts.docs.map(d=>({id:d.id,...d.data()}));
-  employeeShiftStatus.clear();allShifts.forEach(s=>employeeShiftStatus.set(s.id,{date:s.date,responseStatus:s.responseStatus}));
-  const future=allShifts.filter(s=>(s.date||"")>=today&&s.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
-  shiftCalendarState.shifts=allShifts;shiftCalendarState.today=today;
-  if(!shiftCalendarState.month)shiftCalendarState.month=today.slice(0,7);
-  renderShiftCalendar();
-  shiftsTarget.innerHTML=future.length?future.map(s=>{
-   const view=shiftResponseView(s.responseStatus,s.autoConfirmed===true);
-   const buttons=`<div class="shift-response-actions">${view.actions.map(a=>`<button type="button" class="btn ${a.primary?"btn-dark":"btn-outline"}" data-respond-shift="${escapeHtml(s.id)}" data-response="${a.response}">${a.label}</button>`).join("")}</div>`;
-   return `<article class="agenda-row employee-shift-row${view.answered?" is-answered":""}" data-shift-date="${escapeHtml(s.date)}"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${view.cls}">${view.label}</span></div>${view.answered?`<details class="shift-change"><summary>${view.changeLabel}</summary>${buttons}</details>`:buttons}</article>`;
-  }).join(""):'<p class="muted">Nenhuma escala marcada.</p>';
-  const badge=document.getElementById("employeeAgendaBadge");
-  if(badge){const pending=future.filter(s=>!s.responseStatus||s.responseStatus==="pending").length;badge.hidden=!pending;badge.textContent=pending?String(pending):"";}
-  renderShiftPrompt(pendingShiftPrompt(future,today));
-  const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
-  availabilityCalendarDates=new Set(requests.map(u=>u.date));
-  if(!availabilityCalendarMonth)availabilityCalendarMonth=today.slice(0,7);
-  renderShiftCalendar();
-  unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${clockShortDateLabel(new Date(u.date+"T12:00:00"))}</b><small>${escapeHtml(u.reason||"Folga avisada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted emp-list-empty">Nenhuma folga avisada.</p>';
- }catch(error){console.error(error);shiftsTarget.innerHTML='<p class="form-error">Não foi possível carregar sua agenda.</p>';}
+  const shifts=await getDocs(query(collection(db,"shifts"),where("uid","==",employeeId)));
+  allShifts=shifts.docs.map(d=>({id:d.id,...d.data()}));
+ }catch(error){shiftsError=error;console.error("RH Città - falha ao carregar escalas:",error);}
+ try{
+  const unavailable=await getDocs(query(collection(db,"availability"),where("uid","==",employeeId)));
+  requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
+ }catch(error){availabilityError=error;console.error("RH Città - falha ao carregar indisponibilidades:",error);}
+ employeeShiftStatus.clear();allShifts.forEach(s=>employeeShiftStatus.set(s.id,{date:s.date,responseStatus:s.responseStatus}));
+ const future=allShifts.filter(s=>(s.date||"")>=today&&s.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
+ shiftCalendarState.shifts=allShifts;shiftCalendarState.today=today;
+ if(!shiftCalendarState.month)shiftCalendarState.month=today.slice(0,7);
+ shiftsTarget.innerHTML=shiftsError?'<p class="form-error">Não foi possível carregar as escalas. Tente atualizar a Agenda.</p>':future.length?future.map(s=>{
+  const view=shiftResponseView(s.responseStatus,s.autoConfirmed===true);
+  const buttons=`<div class="shift-response-actions">${view.actions.map(a=>`<button type="button" class="btn ${a.primary?"btn-dark":"btn-outline"}" data-respond-shift="${escapeHtml(s.id)}" data-response="${a.response}">${a.label}</button>`).join("")}</div>`;
+  return `<article class="agenda-row employee-shift-row${view.answered?" is-answered":""}" data-shift-date="${escapeHtml(s.date)}"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${view.cls}">${view.label}</span></div>${view.answered?`<details class="shift-change"><summary>${view.changeLabel}</summary>${buttons}</details>`:buttons}</article>`;
+ }).join(""):'<p class="muted">Nenhuma escala marcada.</p>';
+ const badge=document.getElementById("employeeAgendaBadge");
+ if(badge){const pending=future.filter(s=>!s.responseStatus||s.responseStatus==="pending").length;badge.hidden=!!shiftsError||!pending;badge.textContent=pending?String(pending):"";}
+ renderShiftPrompt(shiftsError?[]:pendingShiftPrompt(future,today));
+ availabilityCalendarDates=new Set(requests.map(u=>u.date));
+ if(!availabilityCalendarMonth)availabilityCalendarMonth=today.slice(0,7);
+ renderShiftCalendar();
+ unavailableTarget.innerHTML=availabilityError?'<p class="form-error">Não foi possível carregar suas indisponibilidades. As escalas continuam disponíveis.</p>':requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${clockShortDateLabel(new Date(u.date+"T12:00:00"))}</b><small>${escapeHtml(u.reason||"Folga avisada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted emp-list-empty">Nenhuma folga avisada.</p>';
 }
 
 
