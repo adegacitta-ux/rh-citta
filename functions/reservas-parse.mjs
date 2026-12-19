@@ -1,0 +1,127 @@
+// Separa o texto de uma reserva do Google Calendar em uma linha por grupo.
+// Ex.: "CAROL - 16 PESSOAS (PARTE SUPERIOR) Carlos e Catarina - 16 pessoas (área descoberta) Sueli - 2 pessoas"
+// → [{ name: "CAROL", people: 16, note: "PARTE SUPERIOR" }, { name: "Carlos e Catarina", people: 16, note: "área descoberta" }, ...]
+const ENTRY = /([^\n]*?)[\s\-–—:,;|]*(\d{1,3})\s*(?:pessoas?|pax|adultos?|clientes?)\b[\s.,;]*(?:\(([^)]*)\))?/giu;
+
+function clean(text) {
+  return String(text || "").replace(/\s+/g, " ").replace(/^[\s\-–—:,;|•*]+|[\s\-–—:,;|•*]+$/g, "").trim();
+}
+
+export function parseReservationGuests(text) {
+  // Descrições do Google Agenda podem vir com HTML (<br>, <b>...).
+  const source = String(text || "")
+    .replace(/\r/g, "")
+    .replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+  const entries = [];
+  let last = 0;
+  let match;
+  ENTRY.lastIndex = 0;
+  while ((match = ENTRY.exec(source))) {
+    const people = Number(match[2]);
+    if (!people) continue;
+    entries.push({ name: clean(match[1]), people, note: clean(match[3]) });
+    last = ENTRY.lastIndex;
+  }
+  if (!entries.length) return [];
+  const rest = clean(source.slice(last));
+  if (rest) entries.push({ name: rest, people: null, note: "" });
+  return entries;
+}
+
+
+/** Projeta cada grupo de um evento em uma linha independente para o app do colaborador. */
+export function reservationStaffItems(reservation) {
+  const guests = parseReservationGuests(withoutTotalLine(reservation.description || ""));
+  if (guests.length) {
+    return guests.filter(guest => guest.name || guest.people).map((guest, index) => ({
+      id: String(reservation.id) + ":grupo:" + index,
+      reservationId: String(reservation.id),
+      name: String(guest.name || reservation.name || "Reserva").slice(0, 80),
+      people: Number.isInteger(guest.people) && guest.people > 0 ? guest.people : null,
+      tableNumber: String(reservation.guestTables?.[index]?.tableNumber || (guests.length === 1 ? reservation.tableNumber : "") || "").trim().slice(0, 20)
+    }));
+  }
+  return [{
+    id: String(reservation.id), reservationId: String(reservation.id),
+    name: String(reservation.name || "Reserva").slice(0, 80),
+    people: Number.isInteger(Number(reservation.people)) && Number(reservation.people) > 0 ? Number(reservation.people) : null,
+    tableNumber: String(reservation.tableNumber || "").trim().slice(0, 20)
+  }];
+}
+
+// ---- Evento diário RESERVAS: separar o que a equipe digitou do que o RH escreveu ----
+// O RH (Cloud Function) acrescenta uma linha por reserva do site/manual no evento RESERVAS e guarda
+// essas linhas em extendedProperties.private.rhCittaReservationLines ({ idDaReserva: "linha" }).
+// Essas reservas já existem no Firestore; ao ler o evento, elas precisam ser descontadas,
+// senão contam duas vezes (lotação, total do dia, lista da equipe).
+// Este arquivo tem uma cópia idêntica em functions/reservas-parse.mjs (teste garante).
+
+const TOTAL_RH = /^\s*Total RH:\s*(\d{1,3})\s+pessoas\s*$/im;
+
+/** Linhas que o RH escreveu no evento (texto exato), lidas da propriedade privada. */
+export function rhSyncedLines(event) {
+  const raw = event && event.extendedProperties && event.extendedProperties.private
+    && event.extendedProperties.private.rhCittaReservationLines;
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? Object.values(parsed).filter(line => typeof line === "string" && line.trim()) : [];
+  } catch {
+    return [];
+  }
+}
+
+// Descrição em linhas de texto puro (a agenda pode devolver HTML depois de uma edição manual).
+function descriptionLines(description) {
+  return String(description || "")
+    .replace(/\r/g, "")
+    .replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&")
+    .split("\n");
+}
+
+/** Só o que a equipe digitou no evento: tira as linhas escritas pelo RH. */
+export function manualDescription(event) {
+  const synced = new Set(rhSyncedLines(event).map(line => line.trim()));
+  const lines = descriptionLines(event && event.description);
+  return lines.filter(line => !synced.has(line.trim())).join("\n").replace(/^\n+|\n+$/g, "");
+}
+
+/** O evento só tem linhas do RH (nada digitado pela equipe)? */
+export function onlyRhLines(event) {
+  return rhSyncedLines(event).length > 0 && !manualDescription(event).trim();
+}
+
+/** Total digitado pela equipe numa linha "Total RH: N pessoas" (vale sobre a soma das linhas). */
+export function explicitTotal(text) {
+  const match = String(text || "").match(TOTAL_RH);
+  return match ? Number(match[1]) : null;
+}
+
+/** Tira a linha "Total RH: N pessoas" (não é um grupo de clientes). */
+export function withoutTotalLine(text) {
+  return String(text || "").split(/\r?\n/).filter(line => !TOTAL_RH.test(line)).join("\n").replace(/^\n+|\n+$/g, "");
+}
+
+/** Pessoas que a equipe digitou no evento: "Total RH" se houver; senão a soma de "N pessoas". */
+export function manualPeople(event) {
+  const text = manualDescription(event);
+  const total = explicitTotal(text);
+  if (total !== null) return total;
+  const pattern = /(\d{1,3})\s*(?:pessoas?|pax|adultos?|clientes?)/gi;
+  const collect = value => [...String(value || "").matchAll(pattern)].map(match => Number(match[1]));
+  const fromDescription = collect(text);
+  // Título só vale quando o evento não tem nenhuma linha do RH (ex.: "Reserva Ana - 4 pessoas").
+  const counts = fromDescription.length || rhSyncedLines(event).length ? fromDescription : collect(event && event.summary);
+  return counts.length ? counts.reduce((sum, value) => sum + value, 0) : null;
+}
+
+/** Nova descrição do evento: parte digitada (editada no RH) + as linhas do RH que estão no evento agora. */
+export function mergeManualDescription(manualText, event) {
+  const current = new Set(descriptionLines(event && event.description).map(line => line.trim()));
+  const keep = rhSyncedLines(event).filter(line => current.has(line.trim()));
+  return [String(manualText || "").replace(/^\n+|\n+$/g, ""), ...keep].filter(Boolean).join("\n");
+}

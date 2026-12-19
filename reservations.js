@@ -1,5 +1,5 @@
 import { auth, db } from "./firebase.js";
-import { parseReservationGuests } from "./reservas-parse.mjs?v=20261211-reslista2";
+import { parseReservationGuests, manualDescription, manualPeople, onlyRhLines, mergeManualDescription, withoutTotalLine } from "./reservas-parse.mjs?v=20261219-reservas1";
 import { parsePeopleCount, adjustedSiteReservationCount } from "./reservas-edicao.mjs?v=20261216-edicao1";
 import {
   normalizeConfig, parseTimesText, DEFAULT_FAQ, WEEKDAYS, PUBLIC_RESERVATION_URL, autoReplyText,
@@ -95,23 +95,6 @@ function isSiteEvent(event) {
 function isReservationEvent(event) {
   return /reserva/i.test(reservationText(event)) && !isSiteEvent(event);
 }
-function parsePeople(event) {
-  const description = String(event.description || "");
-  const explicitTotal = description.match(/^Total RH:[ ]*([0-9]{1,3})[ ]+pessoas[ ]*$/im);
-  if (explicitTotal) return Number(explicitTotal[1]);
-  const summary = String(event.summary || "");
-  const pattern = /(\d{1,3})\s*(?:pessoas?|pax|adultos?|clientes?)/gi;
-  function collect(text) {
-    const found = [];
-    let match;
-    while ((match = pattern.exec(text)) !== null) found.push(Number(match[1]));
-    pattern.lastIndex = 0;
-    return found;
-  }
-  const descriptionCounts = collect(description);
-  const counts = descriptionCounts.length ? descriptionCounts : collect(summary);
-  return counts.length ? counts.reduce((sum, value) => sum + value, 0) : null;
-}
 function setStatus(message, isError) {
   const el = document.getElementById("reservationSyncStatus");
   if (!el) return;
@@ -158,27 +141,43 @@ async function calendarGet(path) {
   }
   return data;
 }
-async function calendarPatch(path, body) {
+async function calendarPatch(path, body, extraHeaders = {}) {
   if (!reservationToken) throw new Error("Conecte a agenda de reservas antes de salvar.");
   const response = await fetch("https://www.googleapis.com/calendar/v3" + path, {
     method: "PATCH",
-    headers: { Authorization: "Bearer " + reservationToken, "Content-Type": "application/json" },
+    headers: { Authorization: "Bearer " + reservationToken, "Content-Type": "application/json", ...extraHeaders },
     body: JSON.stringify(body)
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 401) reservationToken = null;
+    if (response.status === 412) throw new Error("O evento RESERVAS mudou enquanto você editava. Toque em Importar e tente de novo.");
     throw new Error(data.error && data.error.message ? data.error.message : "Erro ao atualizar o Google Calendar (" + response.status + ").");
   }
   return data;
 }
-async function updateGoogleReservationPeople(reservation, value) {
-  if (!reservation.googleEventId) return;
+// Reservas do site e manuais do RH: quem escreve na agenda é a Cloud Function (só a linha da reserva).
+// O navegador nunca grava no evento diário RESERVAS em nome delas.
+function isFunctionSynced(reservation) {
+  return Boolean(reservation) && (reservation.source === "site" || reservation.source === "rh_manual");
+}
+function reservationEventPath(reservation) {
+  return "/calendars/" + encodeURIComponent(reservation.googleCalendarId || RESERVATION_CALENDAR_ID) + "/events/" + encodeURIComponent(reservation.googleEventId);
+}
+// Relê o evento, troca só a parte digitada pela equipe e mantém as linhas escritas pelo RH.
+// If-Match: se alguém mudou o evento nesse meio tempo, a agenda recusa em vez de sobrescrever.
+async function patchManualPart(reservation, buildManualText) {
   if (!reservationToken) await requestReservationToken();
-  const original = String(reservation.description || "");
-  const clean = original.replace(/^Total RH:\s*\d{1,3}\s+pessoas\s*\r?\n?/gim, "").trim();
-  const description = (clean ? clean + "\n\n" : "") + "Total RH: " + value + " pessoas";
-  await calendarPatch("/calendars/" + encodeURIComponent(reservation.googleCalendarId || RESERVATION_CALENDAR_ID) + "/events/" + encodeURIComponent(reservation.googleEventId), { description });
+  const path = reservationEventPath(reservation);
+  const fresh = await calendarGet(path);
+  const manualText = buildManualText(withoutTotalLine(manualDescription(fresh)));
+  const description = mergeManualDescription(manualText, fresh);
+  await calendarPatch(path, { description }, fresh.etag ? { "If-Match": fresh.etag } : {});
+  return { fresh, manualText };
+}
+async function updateGoogleReservationPeople(reservation, value) {
+  if (!reservation.googleEventId || isFunctionSynced(reservation)) return;
+  await patchManualPart(reservation, clean => (clean ? clean + "\n\n" : "") + "Total RH: " + value + " pessoas");
 }
 async function deleteGoogleReservationEvent(reservation) {
   if (!reservation.googleEventId) return;
@@ -219,7 +218,7 @@ async function loadSavedData() {
   dayCount = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
   dayCalendarCount = calendarSnap && calendarSnap.exists() ? Number(calendarSnap.data().people) || 0 : 0;
   currentReservations = reservationSnap.docs.map(item => ({ id: item.id, ...item.data() }))
-    .filter(item => item.status !== "cancelled" || (item.source === "rh_manual" && item.calendarSyncStatus !== "synced"))
+    .filter(item => !item.onlyRhLines && (item.status !== "cancelled" || (item.source === "rh_manual" && item.calendarSyncStatus !== "synced")))
     .sort((a, b) => (a.name || "").localeCompare(b.name || "", "pt-BR"));
   daySettings = settingsSnap.exists() ? settingsSnap.data() : { walkIns: 0 };
   if (!Number.isFinite(Number(daySettings.walkIns))) daySettings.walkIns = 0;
@@ -235,11 +234,13 @@ async function saveImportedEvent(event, date) {
   const ref = doc(db, "reservations", event.id);
   const old = await getDoc(ref);
   const previous = old.exists() ? old.data() : {};
-  const parsedPeople = parsePeople(event);
+  // Só o que a equipe digitou: as linhas do RH (site/manuais) já são reservas próprias no Firestore.
+  const parsedPeople = manualPeople(event);
   const people = previous.peopleOverride === true ? previous.people : parsedPeople;
   await setDoc(ref, {
     googleEventId: event.id, googleCalendarId: RESERVATION_CALENDAR_ID, date,
-    name: event.summary || "Reserva sem nome", description: event.description || "",
+    name: event.summary || "Reserva sem nome", description: manualDescription(event),
+    onlyRhLines: onlyRhLines(event),
     people: Number.isFinite(Number(people)) && people !== null ? Number(people) : null,
     peopleParsed: parsedPeople, peopleOverride: previous.peopleOverride === true,
     status: previous.status || "pending",
@@ -321,7 +322,7 @@ async function loadMonthlyData() {
   renderMonthlyView();
 }
 function monthDaySummary(date) {
-  const records = monthlyReservations.filter(item => item.date === date && item.status !== "cancelled");
+  const records = monthlyReservations.filter(item => item.date === date && item.status !== "cancelled" && !item.onlyRhLines);
   const settings = monthlySettings.find(item => item.date === date) || {};
   let booked = 0, missing = 0;
   records.forEach(item => {
@@ -836,9 +837,8 @@ async function deleteReservation(id) {
 async function editReservationGuest(id, guestIndex) {
   const item = currentReservations.find(reservation => reservation.id === id);
   if (!item) throw new Error("Reserva não encontrada. Atualize a lista.");
-  const originalDescription = String(item.description || "");
-  const cleanDescription = originalDescription.replace(/^Total RH:\s*\d{1,3}\s+pessoas\s*\r?\n?/gim, "").trim();
-  const guests = parseReservationGuests(cleanDescription);
+  if (isFunctionSynced(item)) throw new Error("Use o ✎ da reserva para mudar a quantidade.");
+  const guests = parseReservationGuests(withoutTotalLine(item.description));
   const guest = guests[guestIndex];
   if (!guest || !Number.isInteger(guest.people)) throw new Error("Não foi possível identificar este grupo.");
   const valueText = prompt("Quantidade de pessoas para " + (guest.name || "este grupo") + ":", String(guest.people));
@@ -850,13 +850,19 @@ async function editReservationGuest(id, guestIndex) {
   }
   guests[guestIndex] = { ...guest, people: value };
   const total = guests.reduce((sum, entry) => sum + (Number.isInteger(entry.people) ? entry.people : 0), 0);
-  const description = guests.map(entry => {
+  let description = guests.map(entry => {
     if (!Number.isInteger(entry.people)) return entry.name || "";
     return (entry.name ? entry.name + " - " : "") + entry.people + " pessoas" + (entry.note ? " (" + entry.note + ")" : "");
   }).filter(Boolean).join("\n");
   if (item.googleEventId) {
-    if (!reservationToken) await requestReservationToken();
-    await calendarPatch("/calendars/" + encodeURIComponent(item.googleCalendarId || RESERVATION_CALENDAR_ID) + "/events/" + encodeURIComponent(item.googleEventId), { description });
+    // Monta a partir do evento atual (não da cópia salva) e confere se o grupo ainda é o mesmo.
+    const result = await patchManualPart(item, clean => {
+      const fresh = parseReservationGuests(clean);
+      const same = fresh.length === guests.length && fresh[guestIndex] && fresh[guestIndex].name === guest.name;
+      if (!same) throw new Error("A agenda mudou desde a última importação. Toque em Importar e tente de novo.");
+      return description;
+    });
+    description = result.manualText;
   }
   const guestTables = guests.map((entry, index) => ({
     name: entry.name, people: entry.people, note: entry.note,
@@ -871,7 +877,7 @@ async function editReservationGuest(id, guestIndex) {
 async function editReservationGuestTable(id, guestIndex) {
   const item = currentReservations.find(reservation => reservation.id === id);
   if (!item) throw new Error("Reserva não encontrada. Atualize a lista.");
-  const guests = parseReservationGuests(String(item.description || "").replace(/^Total RH:\\s*\\d{1,3}\\s+pessoas\\s*\\r?\\n?/gim, "").trim());
+  const guests = parseReservationGuests(withoutTotalLine(item.description));
   const guest = guests[guestIndex];
   if (!guest) throw new Error("Não foi possível identificar este grupo.");
   const current = String(item.guestTables?.[guestIndex]?.tableNumber || (guests.length === 1 ? item.tableNumber : "") || "");

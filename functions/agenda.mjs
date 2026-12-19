@@ -1,6 +1,8 @@
 // Monta o evento da agenda do Google para uma reserva feita pela página pública (reservar.html).
 // Puro (sem Google nem Firebase) para testar com `node --test`.
 
+import { manualPeople, onlyRhLines } from "./reservas-parse.mjs";
+
 export const CALENDAR_ID = "adegacitta@gmail.com";
 export const TIME_ZONE = "America/Sao_Paulo";
 export const EVENT_HOURS = 2;
@@ -130,16 +132,14 @@ export function isSiteEvent(event) {
   // Site reservations already occupy reservation_counts; RH manual reservations must count here.
   return !meta.rhCittaSource || meta.rhCittaSource === "site";
 }
+// O evento diário RESERVAS também recebe linhas escritas pelo RH (reservas do site e manuais, que já
+// estão no Firestore): só conta o que a equipe digitou. Evento só com linhas do RH não conta.
 export function isCalendarReservation(event) {
-  if (!event || event.status === "cancelled" || isSiteEvent(event)) return false;
+  if (!event || event.status === "cancelled" || isSiteEvent(event) || onlyRhLines(event)) return false;
   return /reserva/i.test((event.summary || "") + "\n" + (event.description || ""));
 }
 export function peopleInEvent(event) {
-  const pattern = /(\d{1,3})\s*(?:pessoas?|pax|adultos?|clientes?)/gi;
-  const collect = text => [...String(text || "").matchAll(pattern)].map(m => Number(m[1]));
-  const fromDescription = collect(event.description);
-  const counts = fromDescription.length ? fromDescription : collect(event.summary);
-  return counts.reduce((sum, value) => sum + value, 0);
+  return manualPeople(event) || 0;
 }
 function plusDays(date, days) {
   const [y, m, d] = date.split("-").map(Number);
