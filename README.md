@@ -52,7 +52,7 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 - `sw.js` guarda só arquivos públicos (nunca Firestore, login ou APIs do Google). Ao alterar o `sw.js`, troque `SW_VERSION`.
 
 ## Tecnologia
-- HTML, CSS e JavaScript ES modules, hospedados no GitHub Pages.
+- HTML, CSS e JavaScript ES modules, hospedados no GitHub Pages e, em migração, no Firebase Hosting (`rh.cittaboteco.com.br`, ver `docs/DOMINIO-PROPRIO.md`).
 - Firebase Authentication (Google) e Cloud Firestore.
 - Google Calendar API via OAuth do navegador.
 - Firestore Rules em `firestore.rules`.
@@ -66,6 +66,7 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 3. Índice do ponto (uma vez): Firebase Console > Firestore Database > Índices > Criar índice composto em `time_entries` com `employeeId` (crescente) e `entryAt` (decrescente). Está descrito em `firestore.indexes.json`. Sem ele o ponto continua funcionando, só lê mais documentos.
 4. Confira o projeto Firebase `rh-citta` e a região `southamerica-east1`.
 5. O GitHub Pages publica o conteúdo estático após a atualização da branch configurada.
+6. O workflow "Publicar RH no Firebase Hosting" publica os mesmos arquivos no Firebase Hosting (só Hosting; regras e Functions continuam manuais).
 
 ## Segurança e limites conhecidos
 - A autorização administrativa é controlada por documentos `admins/{uid}` com `active: true`; não crie administradores pelo cliente.

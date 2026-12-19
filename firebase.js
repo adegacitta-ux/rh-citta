@@ -5,11 +5,13 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebas
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { authSettings } from "./auth-domain.mjs";
 
 // iPhone/iPad com o app aberto pelo ícone da tela inicial: a janela (popup) do login do Google fica
 // preta e não volta. Ali o login é por redirecionamento, com a página de retorno no próprio domínio
-// do app (repositório adegacitta-ux.github.io, pasta __/auth, cópia dos arquivos do Firebase).
-// Mesmo domínio = o iPhone não bloqueia o retorno do login. Nos demais aparelhos nada muda.
+// do app. No GitHub Pages ela vem do repositório adegacitta-ux.github.io (pasta __/auth, cópia dos
+// arquivos do Firebase); no domínio próprio (rh.cittaboteco.com.br, Firebase Hosting) o próprio
+// Hosting a serve. Mesmo domínio = o iPhone não bloqueia o retorno do login. Regra em auth-domain.mjs.
 function isIOSInstalledApp() {
   if (typeof navigator === "undefined" || typeof window === "undefined") return false;
   const ua = navigator.userAgent || "";
@@ -18,11 +20,12 @@ function isIOSInstalledApp() {
   try { standalone = standalone || window.matchMedia("(display-mode: standalone)").matches; } catch (e) {}
   return ios && standalone;
 }
-export const iosAppRedirectLogin = isIOSInstalledApp() && typeof location !== "undefined" && location.hostname === "adegacitta-ux.github.io";
+const AUTH = authSettings(typeof location !== "undefined" ? location.hostname : "", isIOSInstalledApp());
+export const iosAppRedirectLogin = AUTH.iosAppRedirectLogin;
 
 const firebaseConfig = {
   apiKey: "AIzaSyBhb7aZ0czjamI3R1xX7BcHPMUCZMxJY80",
-  authDomain: iosAppRedirectLogin ? "adegacitta-ux.github.io" : "rh-citta.firebaseapp.com",
+  authDomain: AUTH.authDomain,
   projectId: "rh-citta",
   storageBucket: "rh-citta.firebasestorage.app",
   messagingSenderId: "530429354017",
