@@ -38,7 +38,7 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 - **Ponto e pagamentos:** conferência e correção do ponto, relatório por período (com planilha CSV), tela Pagar (horas × valor da hora + taxa de serviço), rateio igualitário da taxa (corrigível até alguém receber) e bônus da meta.
 - **Metas coletivas:** lançamento mensal, histórico, publicação do percentual e regra de elegibilidade após seis meses, com liberação manual administrativa.
 - **Sugestões e reclamações:** canal anônimo da equipe (nome e e-mail não são gravados com a mensagem), com consulta restrita à administração.
-- **Painel inicial:** indicadores de equipe, captação, metas, indisponibilidades, aniversários e pendências, além do botão **Exportar dados (backup)**, que baixa um .json com todas as coleções (use de vez em quando, pois cada documento conta como uma leitura).
+- **Painel inicial:** indicadores de equipe, captação, metas, indisponibilidades, aniversários e pendências, além do botão **Exportar dados (backup)**, que baixa um .json com todas as coleções, inclusive as da Academia e as configurações (use de vez em quando, pois cada documento conta como uma leitura).
 
 ### Avisos de novas reservas
 - A lista de pedidos do site é atualizada em tempo real no painel de Reservas.
