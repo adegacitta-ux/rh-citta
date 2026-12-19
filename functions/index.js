@@ -16,7 +16,8 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { GoogleAuth } from "google-auth-library";
 import { CALENDAR_ID, eventIdFor, eventSummary, isCalendarManagedReservation, reservationCalendarEvent, reservationChanged, becameCancelled, becameConfirmed,
-  calendarCountsByDate, addRhManualReservations, countChanges, plusDays, TIME_ZONE } from "./agenda.mjs";
+  calendarCountsByDate, addRhManualReservations, countChanges, plusDays, TIME_ZONE,
+  importedReservationFields, isImportableEvent, vanishedImportedIds } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
 import { updateReservationDescription } from "./reservas-diarias.mjs";
@@ -182,6 +183,33 @@ export const lotacaoDaAgenda = onSchedule({ schedule: "every 15 minutes", timeZo
   // Manuais do RH: lidas do Firestore (na agenda são linhas do RESERVAS, descontadas acima).
   const manualSnap = await db.collection("reservations").where("date", ">=", today).where("date", "<=", last).get();
   const counts = addRhManualReservations(calendarCountsByDate(events, today, last), manualSnap.docs.map(d => d.data()), today, last);
+
+  // Importar automático: o mesmo que o botão Importar da tela Reservas, só quando o evento mudou.
+  const existingById = new Map(manualSnap.docs.map(d => [d.id, d.data()]));
+  const importWrites = [];
+  for (const ev of events) {
+    if (!isImportableEvent(ev)) continue;
+    let previous = existingById.get(ev.id);
+    if (!previous) {
+      const snapOne = await db.doc("reservations/" + ev.id).get(); // pode estar com data fora da janela
+      previous = snapOne.exists ? snapOne.data() : null;
+    }
+    if (previous && previous.source != null) continue; // nunca sobrescreve reserva do site/manual
+    const fields = importedReservationFields(ev, previous);
+    if (!fields || fields.date < today || fields.date > last) continue;
+    importWrites.push({ id: ev.id, data: { ...fields, updatedAt: FieldValue.serverTimestamp(), ...(previous ? {} : { createdAt: FieldValue.serverTimestamp() }) } });
+  }
+  const vanished = vanishedImportedIds(manualSnap.docs.map(d => ({ id: d.id, ...d.data() })), events);
+  const ops = [
+    ...importWrites.map(w => batch => batch.set(db.doc("reservations/" + w.id), w.data, { merge: true })),
+    ...vanished.map(id => batch => batch.update(db.doc("reservations/" + id), { status: "cancelled", updatedAt: FieldValue.serverTimestamp() }))
+  ];
+  for (let i = 0; i < ops.length; i += 400) {
+    const batch = db.batch();
+    ops.slice(i, i + 400).forEach(op => op(batch));
+    await batch.commit();
+  }
+  if (importWrites.length || vanished.length) logger.info("Importar automático", { atualizadas: importWrites.length, removidas: vanished.length });
   const snap = await db.collection("reservation_calendar_counts").where("date", ">=", today).get();
   const existing = {};
   snap.docs.forEach(d => { existing[d.id] = { people: Number(d.data().people) || 0, reservations: Number(d.data().reservations) || 0 }; });

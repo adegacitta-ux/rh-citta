@@ -81,3 +81,14 @@ A página pública e o cadastro manual do RH permitem informar se a equipe preci
 
 Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) e, na tela Reservas, use
 **Importar mês** nos meses com reservas para limpar as cópias antigas já importadas.
+
+## Importar automático e Remover
+
+- A cada 15 minutos, `lotacaoDaAgenda` também faz o **Importar**: para cada evento com "reserva" que não foi
+  criado pelo RH, grava `reservations/{id do evento}` com só a parte digitada pela equipe. Só grava quando o
+  evento mudou (`sourceUpdatedAt`), mantém quantidade corrigida (`peopleOverride`), mesas e chegada.
+  Evento apagado na agenda: a cópia importada vira `cancelled`. Reservas do site e manuais nunca são tocadas.
+  O botão **Importar** continua existindo para atualizar na hora.
+- Reserva digitada na agenda: cada nome tem **Remover**, que apaga só aquela linha do evento RESERVAS no Google
+  (relê o evento, mantém as linhas do RH, `If-Match`). Linha com vários grupos juntos é recusada: apagar no Google.
+  Sem nomes reconhecidos, o botão é **Ocultar no RH** (o Google não muda); se o evento mudar depois, ele volta.
