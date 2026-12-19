@@ -130,3 +130,23 @@ test("functions/reservas-parse.mjs é cópia idêntica (o deploy só envia a pas
   const copy = readFileSync(new URL("./functions/reservas-parse.mjs", import.meta.url), "utf8");
   assert.equal(copy, root, "Copie reservas-parse.mjs para functions/ depois de alterar");
 });
+
+import { removeManualGuestLine } from "./reservas-parse.mjs";
+
+test("removeManualGuestLine tira só a linha daquele grupo digitado", () => {
+  const text = "Giulia e Angela não vem\n\nMag - 18 pessoas\nRonaldo - 20 pessoas 18h\nLuiz - 2 pessoas";
+  assert.equal(removeManualGuestLine(text, { name: "Ronaldo", people: 20 }), "Giulia e Angela não vem\n\nMag - 18 pessoas\nLuiz - 2 pessoas");
+  assert.equal(removeManualGuestLine("JOÃO - 10 pessoas", { name: "JOÃO", people: 10 }), "");
+});
+
+test("removeManualGuestLine recusa linha com vários grupos ou grupo que sumiu", () => {
+  assert.throws(() => removeManualGuestLine("CAROL - 16 PESSOAS (SUPERIOR) Sueli - 2 pessoas", { name: "Sueli", people: 2 }), /outros grupos/);
+  assert.throws(() => removeManualGuestLine("Mag - 18 pessoas", { name: "Mag", people: 20 }), /Importar/);
+});
+
+test("remover a linha digitada mantém as linhas escritas pelo RH no evento", () => {
+  const lines = { manB: "João - 6 pessoas" };
+  const event = { description: "Paulo - 12 pessoas\nJoão - 6 pessoas", extendedProperties: { private: { rhCittaReservationLines: JSON.stringify(lines) } } };
+  const manual = removeManualGuestLine(manualDescription(event), { name: "Paulo", people: 12 });
+  assert.equal(mergeManualDescription(manual, event), "João - 6 pessoas");
+});

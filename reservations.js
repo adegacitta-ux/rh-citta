@@ -1,5 +1,5 @@
 import { auth, db } from "./firebase.js";
-import { parseReservationGuests, manualDescription, manualPeople, onlyRhLines, mergeManualDescription, withoutTotalLine } from "./reservas-parse.mjs?v=20261219-reservas1";
+import { parseReservationGuests, manualDescription, manualPeople, onlyRhLines, mergeManualDescription, withoutTotalLine, removeManualGuestLine } from "./reservas-parse.mjs?v=20261219-remover1";
 import { parsePeopleCount, adjustedSiteReservationCount } from "./reservas-edicao.mjs?v=20261216-edicao1";
 import {
   normalizeConfig, parseTimesText, DEFAULT_FAQ, WEEKDAYS, PUBLIC_RESERVATION_URL, autoReplyText,
@@ -172,8 +172,8 @@ async function patchManualPart(reservation, buildManualText) {
   const fresh = await calendarGet(path);
   const manualText = buildManualText(withoutTotalLine(manualDescription(fresh)));
   const description = mergeManualDescription(manualText, fresh);
-  await calendarPatch(path, { description }, fresh.etag ? { "If-Match": fresh.etag } : {});
-  return { fresh, manualText };
+  const updated = await calendarPatch(path, { description }, fresh.etag ? { "If-Match": fresh.etag } : {});
+  return { fresh, manualText, updated };
 }
 async function updateGoogleReservationPeople(reservation, value) {
   if (!reservation.googleEventId || isFunctionSynced(reservation)) return;
@@ -243,7 +243,8 @@ async function saveImportedEvent(event, date) {
     onlyRhLines: onlyRhLines(event),
     people: Number.isFinite(Number(people)) && people !== null ? Number(people) : null,
     peopleParsed: parsedPeople, peopleOverride: previous.peopleOverride === true,
-    status: previous.status || "pending",
+    // Excluída no RH só some do RH. Se o evento mudou na agenda depois disso (equipe digitou de novo), volta.
+    status: previous.status === "cancelled" && event.updated && event.updated !== previous.sourceUpdatedAt ? "pending" : (previous.status || "pending"),
     actualPeople: previous.actualPeople == null ? null : previous.actualPeople,
     allDay: Boolean(event.start && event.start.date), sourceUpdatedAt: event.updated || null,
     updatedAt: serverTimestamp(), createdAt: previous.createdAt || serverTimestamp()
@@ -486,7 +487,8 @@ function renderReservationData() {
           const guestTable = String(item.guestTables?.[guestIndex]?.tableNumber || (guests.length === 1 ? item.tableNumber : "") || "").trim();
           return '<li><span><b>' + escapeHtml(guest.name || "Sem nome") + '</b>' + (guest.note ? '<small>' + escapeHtml(guest.note) + '</small>' : '') +
             '<small class="reservation-guest-table">🪑 Mesa: <b>' + (guestTable ? escapeHtml(guestTable) : 'A definir') + '</b></small>' +
-            '<button class="btn btn-outline btn-small" type="button" data-edit-guest-table="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '">Definir mesa</button></span>' +
+            '<button class="btn btn-outline btn-small" type="button" data-edit-guest-table="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '">Definir mesa</button>' +
+            (!cancelled && guest.people && !isFunctionSynced(item) && item.googleEventId ? '<button class="btn btn-outline btn-small reservation-delete-button" type="button" data-remove-guest="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '" aria-label="Remover ' + escapeHtml(guest.name || "grupo") + ' da agenda" title="Remover da agenda">Remover</button>' : '') + '</span>' +
             '<span class="rv-guest-end">' + (isToday && !cancelled && guest.name ? reminderButton({ name: guest.name, people: guest.people, phone: phoneInText(guest.name + " " + guest.note) }) : '') +
             (guest.people ? '<button class="reservation-guest-people" type="button" data-edit-guest="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '" aria-label="Editar quantidade de ' + escapeHtml(guest.name || "grupo") + '" title="Toque para editar">' + guest.people + '</button>' : '') + '</span></li>';
         }).join("") + '</ul>'
@@ -502,8 +504,9 @@ function renderReservationData() {
         : !cancelled
           ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-edit-rh-reservation="' + escapeHtml(item.id) + '">Editar</button><button class="btn btn-outline btn-small" type="button" data-retry-rh-sync="' + escapeHtml(item.id) + '">Tentar sincronizar</button><button class="btn btn-outline btn-small" type="button" data-cancel-rh-reservation="' + escapeHtml(item.id) + '">Cancelar</button><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>'
           : "") : "";
-    const genericDelete = !cancelled && item.source !== "site" && item.source !== "rh_manual"
-      ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>'
+    // Vindas da agenda: com grupos, cada nome tem "Remover" (apaga a linha no Google). Sem grupos, só dá para ocultar no RH.
+    const genericDelete = !cancelled && item.source !== "site" && item.source !== "rh_manual" && !guests.length
+      ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Ocultar no RH">Ocultar no RH</button></div>'
       : "";
     return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
       '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + peopleControl + (guests.length ? "" : tableControl) + manualActions + genericDelete +
@@ -813,7 +816,10 @@ async function retryRhReservationSync(id, button) {
 async function deleteReservation(id) {
   const item = findSiteReservation(id) || currentReservations.find(reservation => reservation.id === id);
   if (!item) throw new Error("Reserva não encontrada. Atualize a lista.");
-  if (!confirm("Excluir a reserva de " + (item.name || "cliente") + "? A linha será removida da descrição do evento RESERVAS no Google Agenda.")) return;
+  const fromCalendar = !isFunctionSynced(item);
+  if (!confirm(fromCalendar
+    ? "Ocultar \"" + (item.name || "Reserva") + "\" no RH? O Google Agenda não muda. Para apagar da agenda, use Remover em cada nome ou apague no Google."
+    : "Excluir a reserva de " + (item.name || "cliente") + "? A linha será removida da descrição do evento RESERVAS no Google Agenda.")) return;
 
   if (item.source === "site" && item.date) {
     await runTransaction(db, async tx => {
@@ -832,7 +838,29 @@ async function deleteReservation(id) {
     });
   }
   await Promise.all([loadSavedData(), loadPendingSite(), loadMonthlyData()]);
-  setStatus("Reserva cancelada. Somente a linha dela será removida do evento RESERVAS.", false);
+  setStatus(fromCalendar ? "Ocultada no RH. O Google Agenda não foi alterado." : "Reserva cancelada. Somente a linha dela será removida do evento RESERVAS.", false);
+}
+// Remove do evento RESERVAS a linha de um grupo digitado pela equipe (reservas vindas da agenda).
+async function removeReservationGuest(id, guestIndex) {
+  const item = currentReservations.find(reservation => reservation.id === id);
+  if (!item || !item.googleEventId || isFunctionSynced(item)) throw new Error("Reserva não encontrada. Atualize a lista.");
+  const guests = parseReservationGuests(withoutTotalLine(item.description));
+  const guest = guests[guestIndex];
+  if (!guest || !Number.isInteger(guest.people)) throw new Error("Não foi possível identificar este grupo.");
+  if (!confirm("Remover " + (guest.name || "este grupo") + " - " + guest.people + " pessoas do evento RESERVAS no Google Agenda? As outras linhas ficam como estão.")) return;
+  const result = await patchManualPart(item, clean => removeManualGuestLine(clean, guest));
+  const event = { ...result.fresh, description: result.updated && result.updated.description != null ? result.updated.description : mergeManualDescription(result.manualText, result.fresh) };
+  const people = manualPeople(event);
+  const guestTables = Array.isArray(item.guestTables) ? item.guestTables.filter((_, index) => index !== guestIndex) : [];
+  const nothingLeft = !result.manualText.trim();
+  await updateDoc(doc(db, "reservations", id), {
+    description: result.manualText, people: Number.isFinite(Number(people)) && people !== null ? Number(people) : null,
+    peopleParsed: people, peopleOverride: false, guestTables, onlyRhLines: onlyRhLines(event),
+    ...(nothingLeft ? { status: "cancelled" } : {}),
+    sourceUpdatedAt: (result.updated && result.updated.updated) || null, updatedAt: serverTimestamp()
+  });
+  await Promise.all([loadSavedData(), loadMonthlyData()]);
+  setStatus((guest.name || "Grupo") + " removido do evento RESERVAS no Google Agenda.", false);
 }
 async function editReservationGuest(id, guestIndex) {
   const item = currentReservations.find(reservation => reservation.id === id);
@@ -1037,6 +1065,7 @@ export async function renderReservationsPage(container) {
     const editGuestTable = event.target.closest("[data-edit-guest-table]");
     const editPeople = event.target.closest("[data-edit-people]");
     const deleteReservationBtn = event.target.closest("[data-delete-reservation]");
+    const removeGuest = event.target.closest("[data-remove-guest]");
     const save = event.target.closest("[data-save-reservation]");
     const cancel = event.target.closest("[data-cancel-site-reservation]");
     const confirmBtn = event.target.closest("[data-confirm-site-reservation]");
@@ -1047,6 +1076,7 @@ export async function renderReservationsPage(container) {
     const retryRh = event.target.closest("[data-retry-rh-sync]");
     try {
       if (deleteReservationBtn) await deleteReservation(deleteReservationBtn.dataset.deleteReservation);
+      if (removeGuest) { removeGuest.disabled = true; await removeReservationGuest(removeGuest.dataset.removeGuest, Number(removeGuest.dataset.guestIndex)); }
       if (editGuest) await editReservationGuest(editGuest.dataset.editGuest, Number(editGuest.dataset.guestIndex));
       if (editGuestTable) await editReservationGuestTable(editGuestTable.dataset.editGuestTable, Number(editGuestTable.dataset.guestIndex));
       if (editPeople) { const editor = document.querySelector('[data-people-editor="' + CSS.escape(editPeople.dataset.editPeople) + '"]'); if (editor) { editor.hidden = !editor.hidden; if (!editor.hidden) editor.querySelector("input")?.focus(); } }

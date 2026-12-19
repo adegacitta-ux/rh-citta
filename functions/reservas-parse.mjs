@@ -125,3 +125,21 @@ export function mergeManualDescription(manualText, event) {
   const keep = rhSyncedLines(event).filter(line => current.has(line.trim()));
   return [String(manualText || "").replace(/^\n+|\n+$/g, ""), ...keep].filter(Boolean).join("\n");
 }
+
+/**
+ * Tira do texto digitado pela equipe a linha de um grupo (mesmo nome e quantidade).
+ * Só remove linha que tem um único grupo; se a linha tiver vários, quem decide é a equipe na agenda.
+ * Retorna o texto novo ou lança erro com a explicação.
+ */
+export function removeManualGuestLine(text, guest) {
+  const lines = String(text || "").split("\n");
+  const groupsIn = line => parseReservationGuests(line).filter(entry => Number.isInteger(entry.people));
+  const matches = lines
+    .map((line, index) => ({ index, groups: groupsIn(line) }))
+    .filter(item => item.groups.some(entry => entry.name === guest.name && entry.people === guest.people));
+  if (!matches.length) throw new Error("Não encontrei " + (guest.name || "esse grupo") + " no evento RESERVAS. Toque em Importar e tente de novo.");
+  const target = matches[0];
+  if (target.groups.length > 1) throw new Error("A linha de " + (guest.name || "esse grupo") + " tem outros grupos junto. Remova direto no Google Agenda.");
+  lines.splice(target.index, 1);
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
+}
