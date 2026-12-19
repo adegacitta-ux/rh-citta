@@ -48,7 +48,7 @@ import { reservationStaffItems } from "./reservas-parse.mjs";
 test("projeta cada grupo do evento com sua própria mesa para o app do colaborador", () => {
   const reservation = {
     id: "evento-1", name: "RESERVAS", people: 54, tableNumber: "3",
-    description: "Paulo - 12 pessoas\\nThaina - 20 pessoas\\nAndreia - 12 pessoas\\nGabrielle - 10 pessoas",
+    description: "Paulo - 12 pessoas\nThaina - 20 pessoas\nAndreia - 12 pessoas\nGabrielle - 10 pessoas",
     guestTables: [{ tableNumber: "3" }, { tableNumber: "4" }, { tableNumber: "5" }, { tableNumber: "6" }]
   };
   assert.deepEqual(reservationStaffItems(reservation).map(item => [item.name, item.people, item.tableNumber]), [
@@ -57,7 +57,7 @@ test("projeta cada grupo do evento com sua própria mesa para o app do colaborad
 });
 
 test("não replica a mesa geral para vários grupos sem mesa individual", () => {
-  const items = reservationStaffItems({ id: "evento-2", name: "RESERVAS", people: 30, tableNumber: "3", description: "Paulo - 12 pessoas\\nThaina - 18 pessoas" });
+  const items = reservationStaffItems({ id: "evento-2", name: "RESERVAS", people: 30, tableNumber: "3", description: "Paulo - 12 pessoas\nThaina - 18 pessoas" });
   assert.deepEqual(items.map(item => item.tableNumber), ["", ""]);
 });
 
