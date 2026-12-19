@@ -169,3 +169,50 @@ test("lotação: reservas manuais do RH entram pelo Firestore (site fica no cont
   });
   assert.deepEqual(fromCalendar, { "2027-01-20": { people: 20, reservations: 1 } });
 });
+
+import { importedReservationFields, isImportableEvent, vanishedImportedIds, eventDateSP } from "./agenda.mjs";
+
+const daily = (over = {}) => ({ id: "evt1", summary: "RESERVAS", status: "confirmed", updated: "2026-12-19T13:00:00Z",
+  start: { date: "2027-01-03" }, end: { date: "2027-01-04" }, description: "JOÃO - 10 pessoas\nAna - 4 pessoas", ...over });
+
+test("importar automático: grava só a parte digitada e pula evento sem mudança", () => {
+  const fields = importedReservationFields(daily(), null);
+  assert.equal(fields.date, "2027-01-03");
+  assert.equal(fields.people, 14);
+  assert.equal(fields.status, "pending");
+  assert.equal(fields.sourceUpdatedAt, "2026-12-19T13:00:00Z");
+  assert.equal(importedReservationFields(daily(), { ...fields }), null);
+  const withRh = daily({ updated: "2026-12-19T14:00:00Z", description: "Ana - 4 pessoas\nMaria - 10 pessoas",
+    extendedProperties: { private: { rhCittaReservationLines: JSON.stringify({ s1: "Maria - 10 pessoas" }) } } });
+  assert.equal(importedReservationFields(withRh, fields).description, "Ana - 4 pessoas");
+  assert.equal(importedReservationFields(withRh, fields).people, 4);
+});
+
+test("importar automático: mantém quantidade corrigida, mesa e oculta só volta se o evento mudou", () => {
+  const prev = { sourceUpdatedAt: "2026-12-19T13:00:00Z", peopleOverride: true, people: 30, status: "cancelled", actualPeople: 12 };
+  assert.equal(importedReservationFields(daily(), prev), null);
+  const changed = importedReservationFields(daily({ updated: "2026-12-19T15:00:00Z" }), prev);
+  assert.equal(changed.people, 30);
+  assert.equal(changed.status, "pending");
+  assert.equal(changed.actualPeople, 12);
+  assert.equal("guestTables" in changed, false);
+});
+
+test("importar automático: só eventos de reserva digitados (nunca os criados pelo RH)", () => {
+  assert.equal(isImportableEvent(daily()), true);
+  assert.equal(isImportableEvent(daily({ summary: "Aniversário", description: "bolo" })), false);
+  assert.equal(isImportableEvent(daily({ extendedProperties: { private: { rhCittaReservationId: "r1" } } })), false);
+  assert.equal(isImportableEvent(daily({ status: "cancelled" })), false);
+  assert.equal(eventDateSP({ start: { dateTime: "2027-01-03T23:30:00-03:00" } }), "2027-01-03");
+});
+
+test("importar automático: importada cujo evento sumiu da agenda é cancelada; site/manual nunca", () => {
+  const existing = [
+    { id: "evt1", googleEventId: "evt1", status: "pending" },
+    { id: "evtGone", googleEventId: "evtGone", status: "pending" },
+    { id: "evtOld", googleEventId: "evtOld", status: "cancelled" },
+    { id: "site1", source: "site", googleEventId: "evtX", status: "confirmed" },
+    { id: "man1", source: "rh_manual", googleEventId: "evtX", status: "confirmed" }
+  ];
+  assert.deepEqual(vanishedImportedIds(existing, [daily()]), ["evtGone"]);
+});

@@ -1,7 +1,7 @@
 // Monta o evento da agenda do Google para uma reserva feita pela página pública (reservar.html).
 // Puro (sem Google nem Firebase) para testar com `node --test`.
 
-import { manualPeople, onlyRhLines } from "./reservas-parse.mjs";
+import { manualDescription, manualPeople, onlyRhLines } from "./reservas-parse.mjs";
 
 export const CALENDAR_ID = "adegacitta@gmail.com";
 export const TIME_ZONE = "America/Sao_Paulo";
@@ -204,3 +204,44 @@ export function countChanges(counts, existing) {
   return changes.sort((a, b) => a.date.localeCompare(b.date));
 }
 export { plusDays };
+
+// ---- Importar automático (a cada 15 min, junto com a lotação) ----
+// Mesma regra do botão Importar da tela Reservas (reservations.js): evento com "reserva" no texto,
+// que não foi criado pelo RH; guarda só a parte digitada pela equipe. Só grava quando o evento mudou.
+export function eventDateSP(event) {
+  if (event && event.start && event.start.date) return event.start.date;
+  if (event && event.start && event.start.dateTime) return new Date(event.start.dateTime).toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+  return "";
+}
+export function isImportableEvent(event) {
+  if (!event || !event.id || event.status === "cancelled" || isSiteEvent(event)) return false;
+  const meta = event.extendedProperties && event.extendedProperties.private;
+  if (meta && meta.rhCittaReservationId) return false;
+  return /reserva/i.test((event.summary || "") + "\n" + (event.description || "")) && isValidCalendarDate(eventDateSP(event));
+}
+/** Campos do documento reservations/{event.id}; null quando nada mudou desde a última importação. */
+export function importedReservationFields(event, previous) {
+  const old = previous || null;
+  if (old && old.sourceUpdatedAt && old.sourceUpdatedAt === event.updated && old.source == null) return null;
+  const parsed = manualPeople(event);
+  const people = old && old.peopleOverride === true ? old.people : parsed;
+  // Ocultada no RH volta só se o evento mudou no Google depois disso.
+  const status = old && old.status === "cancelled" && event.updated && event.updated !== old.sourceUpdatedAt
+    ? "pending" : ((old && old.status) || "pending");
+  return {
+    googleEventId: event.id, googleCalendarId: CALENDAR_ID, date: eventDateSP(event),
+    name: event.summary || "Reserva sem nome", description: manualDescription(event),
+    onlyRhLines: onlyRhLines(event),
+    people: Number.isFinite(Number(people)) && people !== null ? Number(people) : null,
+    peopleParsed: parsed, peopleOverride: Boolean(old && old.peopleOverride === true),
+    status, actualPeople: old && old.actualPeople != null ? old.actualPeople : null,
+    allDay: Boolean(event.start && event.start.date), sourceUpdatedAt: event.updated || null
+  };
+}
+/** Importadas (sem source) cujo evento sumiu da agenda: ficam canceladas. */
+export function vanishedImportedIds(existing, events) {
+  const alive = new Set((events || []).filter(isImportableEvent).map(event => event.id));
+  return (existing || [])
+    .filter(item => item && item.source == null && item.googleEventId && item.status !== "cancelled" && !alive.has(item.id))
+    .map(item => item.id);
+}
