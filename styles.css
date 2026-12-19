@@ -1861,3 +1861,10 @@ button.gm-stage{cursor:pointer}
 .availability-legend i{margin:0 5px 0 0}
 .availability-legend i.is-selected{width:9px;height:9px;background:#6543c5}
 @media(max-width:420px){.availability-calendar{padding:9px}.availability-weekdays,.availability-days{gap:3px}.availability-day{min-height:39px;border-radius:8px}}
+
+/* Indicadores combinados no calendário único da agenda do colaborador */
+.emp-app .cal-day.is-unavailable{border:2px solid #b56d52;background:#fbf0eb;color:#713c36}
+.emp-app .cal-day.is-selected{outline:3px solid #6543c5;outline-offset:1px}
+.emp-app .cal-day .cal-off-dot{display:block;width:5px;height:5px;margin:1px auto 0;border-radius:50%;background:#b56d52}
+.emp-app .emp-cal-legend .is-unavailable{color:#9b563e}
+.emp-app .emp-cal-legend .is-unavailable:before{content:"";display:inline-block;width:8px;height:8px;border:2px solid #b56d52;border-radius:50%;margin-right:5px;vertical-align:middle}

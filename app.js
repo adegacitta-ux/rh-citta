@@ -428,7 +428,6 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         <div class="emp-card">
           <h3>Não posso trabalhar</h3>
           <form id="unavailableForm" class="emp-form">
-            <div class="availability-calendar" id="availabilityCalendar" aria-label="Selecione o dia em que não pode trabalhar"></div>
             <input id="unavailableDate" type="hidden" required>
             <input id="unavailableReason" maxlength="120" placeholder="Motivo (opcional)" aria-label="Motivo (opcional)">
             <button class="btn btn-dark emp-btn" id="unavailableSubmit" type="submit" disabled>Selecione uma data</button>
@@ -2786,47 +2785,39 @@ function renderShiftCalendar(){
  const {shifts,today}=shiftCalendarState,todayMonth=today.slice(0,7);
  const cal=buildShiftCalendar(shifts,shiftCalendarState.month,today);
  const labels={pending:"aguardando resposta",confirmed:"confirmado",declined:"não vai",past:"já passou"};
- const cells=cal.cells.map(c=>c?`<button type="button" class="cal-day${c.status?" has-shift is-"+c.status:""}${c.isToday?" is-today":""}${c.isPast?" is-past":""}" data-cal-date="${c.date}" ${c.status&&!c.isPast?"":"disabled"} aria-label="${c.day}${c.status?", "+labels[c.status]:""}">${c.day}</button>`:'<span class="cal-day is-empty"></span>').join("");
- target.innerHTML=`<div class="emp-cal"><div class="emp-cal-head"><button type="button" class="cal-nav" data-cal-move="-1" ${cal.monthKey<=todayMonth?"disabled":""} aria-label="Mês anterior">‹</button><b>${cal.label}</b><button type="button" class="cal-nav" data-cal-move="1" ${cal.monthKey>=addMonths(todayMonth,5)?"disabled":""} aria-label="Próximo mês">›</button></div><div class="emp-cal-grid">${WEEKDAY_SHORT.map(w=>`<span class="cal-wd">${w.slice(0,1)}</span>`).join("")}${cells}</div><div class="emp-cal-legend"><span class="is-confirmed">Confirmado</span><span class="is-pending">Responder</span><span class="is-declined">Não vou</span></div><p class="emp-cal-count">${cal.count?cal.count+(cal.count===1?" dia de trabalho":" dias de trabalho")+(cal.monthKey===todayMonth?" pela frente":"")+" neste mês":"Nenhum dia de trabalho pela frente neste mês"}</p></div>`;
+ const first=cal.monthKey+"-01",parts=cal.monthKey.split("-").map(Number),offset=new Date(parts[0],parts[1]-1,1,12).getDay(),days=new Date(parts[0],parts[1],0,12).getDate();
+ const shiftByDate=new Map(shifts.filter(s=>s.status!=="cancelled").map(s=>[s.date,s]));
+ const cells=[];
+ for(let n=0;n<offset;n++)cells.push('<span class="cal-day is-empty"></span>');
+ for(let day=1;day<=days;day++){
+  const date=availabilityDateKey(parts[0],parts[1],day),shift=shiftByDate.get(date),status=shift?shiftResponseView(shift.responseStatus,shift.autoConfirmed===true):null;
+  const off=availabilityCalendarDates.has(date),selected=date===availabilitySelectedDate,past=date<today;
+  const classes='cal-day'+(status?' has-shift is-'+(shift.responseStatus==="declined"?"declined":shift.responseStatus==="confirmed"||shift.autoConfirmed?"confirmed":"pending"):'')+(off?' is-unavailable':'')+(selected?' is-selected':'')+(date===today?' is-today':'')+(past?' is-past':'');
+  cells.push('<button type="button" class="'+classes+'" data-cal-date="'+date+'" aria-pressed="'+(selected?'true':'false')+'" aria-label="'+day+(status?', escala '+(labels[shift.responseStatus]||'confirmada'):'')+(off?', indisponibilidade avisada':'')+'">'+day+(off?'<i class="cal-off-dot" aria-hidden="true"></i>':'')+'</button>');
+ }
+ const monthLabel=new Date(parts[0],parts[1]-1,1,12).toLocaleDateString("pt-BR",{month:"long",year:"numeric"});
+ const pending=shifts.filter(s=>s.date>=today&&s.date.startsWith(cal.monthKey)&&s.status!=="cancelled"&&(!s.responseStatus||s.responseStatus==="pending")).length;
+ target.innerHTML='<div class="emp-cal"><div class="emp-cal-head"><button type="button" class="cal-nav" data-cal-move="-1" '+(cal.monthKey<=todayMonth?'disabled':'')+' aria-label="Mês anterior">‹</button><b>'+monthLabel+'</b><button type="button" class="cal-nav" data-cal-move="1" '+(cal.monthKey>=addMonths(todayMonth,5)?'disabled':'')+' aria-label="Próximo mês">›</button></div><div class="emp-cal-grid">'+WEEKDAY_SHORT.map(w=>'<span class="cal-wd">'+w.slice(0,1)+'</span>').join("")+cells.join("")+'</div><div class="emp-cal-legend"><span class="is-confirmed">Escala confirmada</span><span class="is-pending">Aguardando resposta</span><span class="is-declined">Não vou</span><span class="is-unavailable">Não posso trabalhar</span></div><p class="emp-cal-count">Toque em qualquer dia futuro para avisar indisponibilidade.'+(pending?' '+pending+' convocação(ões) aguardando resposta.':'')+'</p></div>';
+ const dateInput=document.getElementById("unavailableDate"),submit=document.getElementById("unavailableSubmit");
+ if(dateInput)dateInput.value=availabilitySelectedDate;
+ if(submit){submit.disabled=!availabilitySelectedDate;submit.textContent=availabilitySelectedDate?"Avisar RH":"Selecione uma data no calendário";}
 }
 function bindShiftCalendar(){
- const target=document.getElementById("myCalendar");if(!target)return;
+ const target=document.getElementById("myCalendar");if(!target||target.dataset.bound)return;target.dataset.bound="1";
  target.addEventListener("click",event=>{
   const move=event.target.closest("[data-cal-move]");
   if(move){shiftCalendarState.month=addMonths(shiftCalendarState.month,Number(move.dataset.calMove));renderShiftCalendar();return;}
   const day=event.target.closest("[data-cal-date]");
-  if(day){const row=document.querySelector('#myShifts [data-shift-date="'+CSS.escape(day.dataset.calDate)+'"]');if(row){row.scrollIntoView({behavior:"smooth",block:"center"});row.classList.add("is-flash");setTimeout(()=>row.classList.remove("is-flash"),1200);}}
+  if(day){
+   const date=day.dataset.calDate;
+   if(date>=todayKey()){availabilitySelectedDate=date;renderShiftCalendar();const error=document.getElementById("unavailableError");if(error)error.textContent="";}
+   const row=document.querySelector('#myShifts [data-shift-date="'+CSS.escape(date)+'"]');
+   if(row){row.scrollIntoView({behavior:"smooth",block:"center"});row.classList.add("is-flash");setTimeout(()=>row.classList.remove("is-flash"),1200);}
+  }
  });
 }
-let availabilityCalendarMonth=todayKey().slice(0,7);
 let availabilitySelectedDate="";
 let availabilityCalendarDates=new Set();
-function availabilityDateKey(year,month,day){return String(year).padStart(4,"0")+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");}
-function renderAvailabilityCalendar(){
- const target=document.getElementById("availabilityCalendar");if(!target)return;
- const [year,month]=availabilityCalendarMonth.split("-").map(Number);
- const first=new Date(year,month-1,1,12),offset=first.getDay(),days=new Date(year,month,0,12).getDate();
- const today=todayKey(),monthLabel=first.toLocaleDateString("pt-BR",{month:"long",year:"numeric"});
- const cells=[];
- for(let i=0;i<offset;i++)cells.push('<span class="availability-day is-empty" aria-hidden="true"></span>');
- for(let day=1;day<=days;day++){
-  const date=availabilityDateKey(year,month,day),past=date<today,marked=availabilityCalendarDates.has(date),selected=date===availabilitySelectedDate;
-  cells.push('<button type="button" class="availability-day'+(past?' is-past':'')+(marked?' is-marked':'')+(selected?' is-selected':'')+'" data-availability-date="'+date+'"'+(past?' disabled':'')+' aria-pressed="'+(selected?'true':'false')+'" aria-label="'+day+(marked?', indisponibilidade já avisada':'')+'">'+day+(marked?'<i aria-hidden="true"></i>':'')+'</button>');
- }
- target.innerHTML='<div class="availability-calendar-head"><button type="button" data-availability-month="-1" aria-label="Mês anterior">‹</button><b>'+monthLabel+'</b><button type="button" data-availability-month="1" aria-label="Próximo mês">›</button></div><div class="availability-weekdays">'+["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"].map(d=>'<span>'+d+'</span>').join("")+'</div><div class="availability-days">'+cells.join("")+'</div><div class="availability-legend"><span><i class="is-marked"></i> Já avisado</span><span><i class="is-selected"></i> Selecionado</span></div>';
- const dateInput=document.getElementById("unavailableDate"),submit=document.getElementById("unavailableSubmit");
- if(dateInput)dateInput.value=availabilitySelectedDate;
- if(submit){submit.disabled=!availabilitySelectedDate;submit.textContent=availabilitySelectedDate?"Avisar RH":"Selecione uma data";}
-}
-function bindAvailabilityCalendar(){
- const target=document.getElementById("availabilityCalendar");if(!target||target.dataset.bound)return;target.dataset.bound="1";
- target.addEventListener("click",event=>{
-  const monthButton=event.target.closest("[data-availability-month]");
-  if(monthButton){const [y,m]=availabilityCalendarMonth.split("-").map(Number);const next=new Date(y,m-1+Number(monthButton.dataset.availabilityMonth),1,12);availabilityCalendarMonth=availabilityDateKey(next.getFullYear(),next.getMonth()+1,1).slice(0,7);renderAvailabilityCalendar();return;}
-  const dayButton=event.target.closest("[data-availability-date]");
-  if(dayButton&&!dayButton.disabled){availabilitySelectedDate=dayButton.dataset.availabilityDate;renderAvailabilityCalendar();const error=document.getElementById("unavailableError");if(error)error.textContent="";}
- });
-}
 async function loadEmployeeAgenda(user,employeeId=user.uid){
  const shiftsTarget=document.getElementById("myShifts"),unavailableTarget=document.getElementById("myUnavailable");if(!shiftsTarget||!unavailableTarget)return;
  try{
@@ -2852,7 +2843,7 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
   availabilityCalendarDates=new Set(requests.map(u=>u.date));
   if(!availabilityCalendarMonth)availabilityCalendarMonth=today.slice(0,7);
-  bindAvailabilityCalendar();renderAvailabilityCalendar();
+  renderShiftCalendar();
   unavailableTarget.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${clockShortDateLabel(new Date(u.date+"T12:00:00"))}</b><small>${escapeHtml(u.reason||"Folga avisada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted emp-list-empty">Nenhuma folga avisada.</p>';
  }catch(error){console.error(error);shiftsTarget.innerHTML='<p class="form-error">Não foi possível carregar sua agenda.</p>';}
 }
