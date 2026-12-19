@@ -19,12 +19,20 @@ no endereço `rh.cittaboteco.com.br`. Nenhum dado muda de lugar: Firestore, Func
 4. Firebase Console > Authentication > Configurações > Domínios autorizados: adicionar `rh.cittaboteco.com.br`.
 5. Google Cloud Console (projeto rh-citta) > APIs e serviços > Credenciais > cliente OAuth "Web client":
    adicionar `https://rh.cittaboteco.com.br/__/auth/handler` em URIs de redirecionamento autorizados.
-6. Testar no domínio novo: login Google no computador, no Android e no iPhone com o app instalado na tela inicial;
+6. Google Cloud Console > APIs e serviços > Credenciais > chave de API do navegador (a do `firebase.js`):
+   se ela tiver restrição de sites (referenciadores HTTP), adicionar `https://rh.cittaboteco.com.br/*`.
+   Se o "Web client" OAuth tiver origens JavaScript autorizadas, adicionar `https://rh.cittaboteco.com.br`.
+7. Testar no domínio novo: login Google no computador, no Android e no iPhone com o app instalado na tela inicial;
    ponto, escala e notificações.
-7. Avisar a equipe: abrir o endereço novo, entrar de novo, reinstalar o app e reativar as notificações
+8. Avisar a equipe: abrir o endereço novo, entrar de novo, reinstalar o app e reativar as notificações
    (o navegador trata o domínio novo como outro site).
-8. Depois da troca validada: trocar `PUBLIC_RESERVATION_URL` em `reservas-publico.mjs` e os links da documentação,
+9. Depois da troca validada: trocar `PUBLIC_RESERVATION_URL` em `reservas-publico.mjs` e os links da documentação,
    e então decidir quando desligar o GitHub Pages. Até lá, manter `adegacitta-ux.github.io/__/auth`.
+
+## Fora deste PR
+- App Check continua desligado (`APP_CHECK_ENABLED = false` em `firebase.js`). Ao religar, cadastrar também
+  `rh.cittaboteco.com.br` na chave do reCAPTCHA Enterprise.
+- O link público de reservas (`PUBLIC_RESERVATION_URL`) só muda no passo 9, porque é o link que os clientes recebem.
 
 ## Desfazer
 Remover o domínio no Firebase Hosting e voltar a usar `adegacitta-ux.github.io/rh-citta/`, que continua no ar.
