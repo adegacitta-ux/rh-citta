@@ -80,12 +80,11 @@ async function start() {
   today = saoPauloToday();
   renderFaq();
   $("loadingNote").hidden = true;
-  if (!config.open || config.maxPeoplePerNight < 1 || !config.times.length) { $("closedNote").hidden = false; return; }
+  if (!config.open || config.maxPeoplePerNight < 1) { $("closedNote").hidden = false; return; }
   form.hidden = false;
   const dateInput = $("rvDate");
   dateInput.min = today;
   dateInput.max = addDays(today, config.daysAhead);
-  $("rvTime").innerHTML = '<option value="">Escolha</option>' + config.times.map(t => '<option value="' + t + '">' + t + "</option>").join("");
   $("rvPeople").max = config.maxPeoplePerReservation;
   dateInput.addEventListener("change", updateDateHint);
   $("peopleMinus").addEventListener("click", () => setPeople(-1));
@@ -101,7 +100,7 @@ form.addEventListener("submit", async event => {
   clearError();
   if ($("rvWebsite").value.trim()) return;
   const raw = {
-    name: $("rvName").value, phone: $("rvPhone").value, date: $("rvDate").value, time: $("rvTime").value,
+    name: $("rvName").value, phone: $("rvPhone").value, date: $("rvDate").value,
     people: Number($("rvPeople").value), note: $("rvNote").value,
     accessibilityNeeded: $("rvAccessibility").value === "yes",
     accessibilityNotes: $("rvAccessibilityDetails").value, privacy: $("rvPrivacy").checked
@@ -121,7 +120,7 @@ form.addEventListener("submit", async event => {
       const current = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
       const reservationRef = doc(collection(db, "reservations"));
       tx.set(reservationRef, {
-        source: "site", date: data.date, time: data.time, name: data.name, phone: data.phone,
+        source: "site", date: data.date, name: data.name, phone: data.phone,
         people: data.people, note: data.note, accessibilityNeeded: data.accessibilityNeeded,
         accessibilityNotes: data.accessibilityNotes, status: "pending", privacyAccepted: true,
         createdAt: serverTimestamp(), updatedAt: serverTimestamp()
@@ -135,7 +134,7 @@ form.addEventListener("submit", async event => {
     const hold = holdAnswer(config);
     // A reserva só vale depois que a equipe confirma pelo WhatsApp (pedido do Ronan, 14/12/2026).
     done.innerHTML = '<div class="rv-check">✓</div><h2>Pedido de reserva enviado!</h2><p>Obrigado, ' + escapeHtml(data.name.split(" ")[0]) + '. <b>Este pedido ainda não é uma reserva confirmada.</b> Vamos verificar a disponibilidade, a capacidade do salão e a organização das mesas e entraremos em contato pelo WhatsApp ' + escapeHtml(formatPhoneBR(data.phone)) + ' para confirmar ou combinar outra opção.</p>' +
-      '<dl><dt>Data</dt><dd>' + escapeHtml(formatDateBR(data.date)) + '</dd><dt>Horário</dt><dd>' + escapeHtml(data.time) + '</dd>' +
+      '<dl><dt>Data</dt><dd>' + escapeHtml(formatDateBR(data.date)) + '</dd><dt>Chegada</dt><dd>Entre 17h e 20h</dd>' +
       '<dt>Pessoas</dt><dd>' + data.people + '</dd><dt>WhatsApp</dt><dd>' + escapeHtml(formatPhoneBR(data.phone)) + '</dd>' +
       (data.accessibilityNeeded ? '<dt>Acessibilidade</dt><dd>Sim' + (data.accessibilityNotes ? ' — ' + escapeHtml(data.accessibilityNotes) : '') + '</dd>' : '') + '</dl>' +
       (hold ? '<p class="rv-hint">' + escapeHtml(hold) + '</p>' : '') +
