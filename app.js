@@ -2826,7 +2826,7 @@ function bindShiftCalendar(){
     const error=document.getElementById("unavailableError");if(error)error.textContent="";
     const instruction=document.getElementById("unavailableInstruction");
     if(instruction)instruction.textContent="Data selecionada: "+new Date(date+"T12:00:00").toLocaleDateString("pt-BR")+". Informe ao RH se não poderá trabalhar.";
-    document.getElementById("employeeUnavailabilitySection")?.scrollIntoView({behavior:"smooth",block:"nearest"});
+    document.getElementById("unavailableForm")?.scrollIntoView({behavior:"smooth",block:"center"});
    }
    const row=document.querySelector('#myShifts [data-shift-date="'+CSS.escape(date)+'"]');
    if(row){row.scrollIntoView({behavior:"smooth",block:"center"});row.classList.add("is-flash");setTimeout(()=>row.classList.remove("is-flash"),1200);}

@@ -1868,3 +1868,17 @@ button.gm-stage{cursor:pointer}
 .emp-app .cal-day .cal-off-dot{display:block;width:5px;height:5px;margin:1px auto 0;border-radius:50%;background:#b56d52}
 .emp-app .emp-cal-legend .is-unavailable{color:#9b563e}
 .emp-app .emp-cal-legend .is-unavailable:before{content:"";display:inline-block;width:8px;height:8px;border:2px solid #b56d52;border-radius:50%;margin-right:5px;vertical-align:middle}
+
+
+/* Agenda do colaborador: legenda e formulário adaptados ao celular */
+.emp-app .emp-cal-legend{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;column-gap:12px;row-gap:7px}
+.emp-app .emp-cal-legend span{white-space:normal;flex:0 1 auto;min-width:0}
+.emp-app #employeeUnavailabilitySection{scroll-margin-top:18px;scroll-margin-bottom:120px}
+.emp-app #unavailableForm{padding-bottom:8px}
+.emp-app [data-emp-view="agenda"]{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+.emp-app .employee-agenda-unified{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+@media(max-width:420px){
+ .emp-app .emp-cal-legend{column-gap:9px;row-gap:8px;font-size:12px}
+ .emp-app .emp-cal-legend span{flex:1 1 calc(50% - 9px)}
+ .emp-app .emp-cal-count{line-height:1.45}
+}
