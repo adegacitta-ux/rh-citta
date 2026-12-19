@@ -66,3 +66,67 @@ test("reserva simples mantém sua mesa individual", () => {
   assert.equal(items.length, 1);
   assert.equal(items[0].tableNumber, "8");
 });
+
+// ---- Evento diário RESERVAS com linhas escritas pelo RH (site/manuais) ----
+import { readFileSync } from "node:fs";
+import { manualDescription, manualPeople, onlyRhLines, mergeManualDescription, rhSyncedLines } from "./reservas-parse.mjs";
+
+const rhLines = { siteA: "Maria - 10 pessoas (19:00 · WhatsApp 19999990000)", manB: "João - 6 pessoas" };
+const dailyEvent = (description, lines = rhLines) => ({
+  id: "evtRES", summary: "RESERVAS", description,
+  extendedProperties: { private: { rhCittaReservationLines: JSON.stringify(lines) } }
+});
+const mixed = "Paulo - 12 pessoas (área externa)\nThaina - 8 pessoas\n" + rhLines.siteA + "\n" + rhLines.manB;
+
+test("manualDescription tira só as linhas escritas pelo RH", () => {
+  assert.equal(manualDescription(dailyEvent(mixed)), "Paulo - 12 pessoas (área externa)\nThaina - 8 pessoas");
+  assert.deepEqual(rhSyncedLines(dailyEvent(mixed)), Object.values(rhLines));
+});
+
+test("manualPeople conta só o que a equipe digitou (sem dobrar site e manuais)", () => {
+  assert.equal(manualPeople(dailyEvent(mixed)), 20);
+  assert.equal(manualPeople(dailyEvent("Paulo - 12 pessoas\nTotal RH: 15 pessoas\n" + rhLines.manB)), 15);
+  // Evento sem linhas do RH continua igual ao comportamento antigo (título vale se a descrição não tem número).
+  assert.equal(manualPeople({ summary: "Reserva Ana - 4 pessoas", description: "aniversário" }), 4);
+  assert.equal(manualPeople({ summary: "RESERVAS", description: "Ana - 4 pessoas\nBia - 2 pessoas" }), 6);
+});
+
+test("evento só com linhas do RH não vira reserva da equipe", () => {
+  const event = dailyEvent(rhLines.siteA + "\n" + rhLines.manB);
+  assert.equal(onlyRhLines(event), true);
+  assert.equal(manualPeople(event), null);
+  assert.equal(onlyRhLines(dailyEvent(mixed)), false);
+  assert.equal(onlyRhLines({ summary: "RESERVAS", description: "" }), false);
+});
+
+test("descrição em HTML (editada no Google) também separa as linhas do RH", () => {
+  const html = "<b>Paulo - 12 pessoas</b><br>" + rhLines.manB + "<br>";
+  assert.equal(manualDescription(dailyEvent(html)), "Paulo - 12 pessoas");
+  assert.equal(manualPeople(dailyEvent(html)), 12);
+});
+
+test("mergeManualDescription preserva as linhas do RH ao editar a parte digitada", () => {
+  const merged = mergeManualDescription("Paulo - 14 pessoas\nThaina - 8 pessoas", dailyEvent(mixed));
+  assert.equal(merged, "Paulo - 14 pessoas\nThaina - 8 pessoas\n" + rhLines.siteA + "\n" + rhLines.manB);
+  // Linha do RH que já saiu do evento (reserva cancelada) não volta.
+  const without = dailyEvent("Paulo - 12 pessoas\n" + rhLines.manB);
+  assert.equal(mergeManualDescription("Paulo - 13 pessoas", without), "Paulo - 13 pessoas\n" + rhLines.manB);
+});
+
+test("lista da equipe a partir do evento importado não repete reservas do RH nem mostra pedido pendente", () => {
+  const imported = { id: "evtRES", name: "RESERVAS", description: manualDescription(dailyEvent(mixed)) };
+  const manual = { id: "manB", source: "rh_manual", name: "João", people: 6 };
+  const names = [imported, manual].flatMap(reservationStaffItems).map(item => item.name + " " + item.people);
+  assert.deepEqual(names, ["Paulo 12", "Thaina 8", "João 6"]);
+});
+
+test("linha Total RH não aparece como grupo para a equipe", () => {
+  const items = reservationStaffItems({ id: "e", name: "RESERVAS", description: "Paulo - 12 pessoas\n\nTotal RH: 15 pessoas" });
+  assert.deepEqual(items.map(item => item.name), ["Paulo"]);
+});
+
+test("functions/reservas-parse.mjs é cópia idêntica (o deploy só envia a pasta functions)", () => {
+  const root = readFileSync(new URL("./reservas-parse.mjs", import.meta.url), "utf8");
+  const copy = readFileSync(new URL("./functions/reservas-parse.mjs", import.meta.url), "utf8");
+  assert.equal(copy, root, "Copie reservas-parse.mjs para functions/ depois de alterar");
+});

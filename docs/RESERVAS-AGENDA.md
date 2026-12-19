@@ -32,11 +32,15 @@ demora um pouco para liberar as APIs recém-ligadas).
 - `reservaNaAgenda`: ao criar uma reserva no site ou no RH, procura o evento diário com título exato `RESERVAS` e acrescenta uma linha à descrição. Não usa POST e nunca cria um evento.
 - `reservaCanceladaNaAgenda`: ao editar, substitui a linha daquela reserva; ao cancelar, remove somente essa linha. A sincronização é disparada automaticamente pelo Firestore; **Tentar sincronizar** solicita nova tentativa quando houver erro.
 - O identificador da reserva e a linha sincronizada ficam em `extendedProperties.private.rhCittaReservationLines` no próprio evento, para permitir editar/remover sem afetar as outras reservas.
-- O botão **Importar** da tela Reservas ignora esses eventos (eles já estão no RH),
-  para a mesma reserva não aparecer duas vezes.
+- O botão **Importar** da tela Reservas lê do evento RESERVAS **só o que a equipe digitou**: as linhas
+  escritas pelo RH (listadas em `rhCittaReservationLines`) são descontadas, porque essas reservas já existem
+  no Firestore. Se o evento só tiver linhas do RH, a importação marca `onlyRhLines: true` e ele não aparece
+  nem conta. Assim a mesma reserva não aparece duas vezes (tela Reservas, visão mensal, Reservas do dia da equipe).
 - `lotacaoDaAgenda` (a cada 15 min, Cloud Scheduler): lê a agenda de hoje até a antecedência
   configurada, soma as pessoas das reservas digitadas à mão (mesma leitura da tela Reservas:
-  "N pessoas" na descrição ou no título; sem quantidade = 0) e grava
+  "Total RH: N pessoas" se houver, senão a soma de "N pessoas" da descrição ou do título; sem quantidade = 0;
+  linhas escritas pelo RH são descontadas; as reservas manuais do RH entram lidas do Firestore, porque
+  não estão em `reservation_counts`) e grava
   `reservation_calendar_counts/{data}` `{date, people, reservations, updatedAt}`. Eventos criados
   pelo site ficam de fora (já estão em `reservation_counts`).
 - A regra de `reservations` só aceita pedido novo se **site + agenda** couber na lotação da noite.
@@ -61,3 +65,19 @@ A página pública e o cadastro manual do RH permitem informar se a equipe preci
 - No painel do colaborador, o botão **Reservas do dia** abre a lista atualizada em tempo real. Colaboradores ativos só leem a projeção e não podem alterar mesas.
 - A projeção não contém telefone, observações, acessibilidade nem dados financeiros. As regras do Firestore permitem somente leitura do documento diário para colaboradores ativos; a gravação é feita pelo Admin SDK da Cloud Function.
 - Após publicar a versão, publique também `firestore.rules` e as Cloud Functions pelo procedimento desta página. Para preencher as reservas já existentes, edite/salve uma reserva do dia uma vez após a publicação da função.
+
+
+## Quem escreve no evento RESERVAS
+
+- **Equipe:** digita reservas à mão na descrição (uma linha por grupo, "Nome - N pessoas (obs)").
+- **Cloud Function:** escreve, edita e remove a linha de cada reserva do site e de cada reserva manual do RH.
+- **Navegador (tela Reservas):** só altera a parte digitada pela equipe (✎ de um grupo, quantidade de um evento
+  importado). Antes de gravar, relê o evento, mantém as linhas do RH e usa `If-Match` (ETag): se o evento mudou
+  no meio, a agenda recusa e o RH pede para importar de novo. Em reservas do site e manuais, o ✎ altera só o
+  Firestore; a função reescreve a linha.
+- A lógica de separação fica em `reservas-parse.mjs` (`manualDescription`, `manualPeople`, `onlyRhLines`,
+  `mergeManualDescription`). **`functions/reservas-parse.mjs` é uma cópia idêntica**: o deploy envia só a pasta
+  `functions/`, então a função não pode importar arquivos de fora dela. Um teste falha se as cópias diferirem.
+
+Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) e, na tela Reservas, use
+**Importar mês** nos meses com reservas para limpar as cópias antigas já importadas.

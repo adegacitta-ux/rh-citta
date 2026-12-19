@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eventIdFor, buildEvent, buildManualEvent, addHours, isSiteReservation, isRhManualReservation, isSiteEvent, reservationChanged, isValidCalendarDate, becameCancelled, becameConfirmed, eventSummary, calendarCountsByDate } from "./agenda.mjs";
-import { parseReservationGuests } from "../reservas-parse.mjs";
+import { eventIdFor, buildEvent, buildManualEvent, addHours, isSiteReservation, isRhManualReservation, isSiteEvent, reservationChanged, isValidCalendarDate, becameCancelled, becameConfirmed, eventSummary, calendarCountsByDate, addRhManualReservations } from "./agenda.mjs";
+import { parseReservationGuests } from "./reservas-parse.mjs";
 
 const data = { source: "site", date: "2026-12-19", time: "20:00", name: "Maria (Silva)", phone: "19988887777", people: 4, note: "Aniversário (Ana)", status: "pending" };
 
@@ -139,4 +139,33 @@ test("data manual rejeita datas inexistentes", () => {
   assert.equal(isValidCalendarDate("2026-02-31"), false);
   assert.equal(isValidCalendarDate("2026-13-01"), false);
   assert.equal(isValidCalendarDate("2026-2-01"), false);
+});
+
+test("lotação: evento RESERVAS conta só o que a equipe digitou, não as linhas do RH", () => {
+  const lines = { siteA: "Maria - 10 pessoas (19:00 · WhatsApp 19999990000)", manB: "João - 6 pessoas" };
+  const event = (description) => ({ summary: "RESERVAS", start: { date: "2027-01-20" }, end: { date: "2027-01-21" }, description,
+    extendedProperties: { private: { rhCittaReservationLines: JSON.stringify(lines) } } });
+  const mixed = event("Paulo - 12 pessoas\nThaina - 8 pessoas\n" + lines.siteA + "\n" + lines.manB);
+  assert.deepEqual(calendarCountsByDate([mixed], "2027-01-20", "2027-01-20"), { "2027-01-20": { people: 20, reservations: 1 } });
+  // Só linhas do RH: não conta nada (as reservas já estão no Firestore/contador do site).
+  assert.deepEqual(calendarCountsByDate([event(lines.siteA + "\n" + lines.manB)], "2027-01-20", "2027-01-20"), {});
+  // "Total RH: N pessoas" digitado vale sobre a soma (antes somava as duas coisas).
+  const total = event("Paulo - 12 pessoas\nThaina - 8 pessoas\n\nTotal RH: 25 pessoas\n" + lines.manB);
+  assert.equal(calendarCountsByDate([total], "2027-01-20", "2027-01-20")["2027-01-20"].people, 25);
+});
+
+test("lotação: reservas manuais do RH entram pelo Firestore (site fica no contador próprio)", () => {
+  const fromCalendar = { "2027-01-20": { people: 20, reservations: 1 } };
+  const docs = [
+    { source: "rh_manual", status: "confirmed", date: "2027-01-20", people: 6 },
+    { source: "rh_manual", status: "cancelled", date: "2027-01-20", people: 9 },
+    { source: "site", status: "confirmed", date: "2027-01-20", people: 10 },
+    { source: "rh_manual", date: "2027-01-21", people: 4 },
+    { source: "rh_manual", date: "2027-03-01", people: 5 }
+  ];
+  assert.deepEqual(addRhManualReservations(fromCalendar, docs, "2027-01-20", "2027-01-31"), {
+    "2027-01-20": { people: 26, reservations: 2 },
+    "2027-01-21": { people: 4, reservations: 1 }
+  });
+  assert.deepEqual(fromCalendar, { "2027-01-20": { people: 20, reservations: 1 } });
 });

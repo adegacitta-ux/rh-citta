@@ -1,6 +1,8 @@
 // Monta o evento da agenda do Google para uma reserva feita pela página pública (reservar.html).
 // Puro (sem Google nem Firebase) para testar com `node --test`.
 
+import { manualPeople, onlyRhLines } from "./reservas-parse.mjs";
+
 export const CALENDAR_ID = "adegacitta@gmail.com";
 export const TIME_ZONE = "America/Sao_Paulo";
 export const EVENT_HOURS = 2;
@@ -130,16 +132,14 @@ export function isSiteEvent(event) {
   // Site reservations already occupy reservation_counts; RH manual reservations must count here.
   return !meta.rhCittaSource || meta.rhCittaSource === "site";
 }
+// O evento diário RESERVAS também recebe linhas escritas pelo RH (reservas do site e manuais, que já
+// estão no Firestore): só conta o que a equipe digitou. Evento só com linhas do RH não conta.
 export function isCalendarReservation(event) {
-  if (!event || event.status === "cancelled" || isSiteEvent(event)) return false;
+  if (!event || event.status === "cancelled" || isSiteEvent(event) || onlyRhLines(event)) return false;
   return /reserva/i.test((event.summary || "") + "\n" + (event.description || ""));
 }
 export function peopleInEvent(event) {
-  const pattern = /(\d{1,3})\s*(?:pessoas?|pax|adultos?|clientes?)/gi;
-  const collect = text => [...String(text || "").matchAll(pattern)].map(m => Number(m[1]));
-  const fromDescription = collect(event.description);
-  const counts = fromDescription.length ? fromDescription : collect(event.summary);
-  return counts.reduce((sum, value) => sum + value, 0);
+  return manualPeople(event) || 0;
 }
 function plusDays(date, days) {
   const [y, m, d] = date.split("-").map(Number);
@@ -173,6 +173,23 @@ export function calendarCountsByDate(events, from, to) {
     }
   }
   return counts;
+}
+// Reservas manuais do RH viram linhas no evento RESERVAS, que a contagem acima desconta (para não
+// contar site duas vezes). Elas não estão em reservation_counts (só o site está), então entram aqui,
+// lidas do Firestore. Canceladas, liberadas ou recusadas não ocupam lugar.
+export function addRhManualReservations(counts, reservations, from, to) {
+  const result = { ...counts };
+  for (const item of reservations || []) {
+    if (!item || item.source !== "rh_manual" || ["cancelled", "released", "rejected"].includes(item.status)) continue;
+    if (!isValidCalendarDate(item.date) || item.date < from || item.date > to) continue;
+    const people = Number(item.people);
+    if (!Number.isInteger(people) || people <= 0) continue;
+    const day = result[item.date] ? { ...result[item.date] } : { people: 0, reservations: 0 };
+    day.people += people;
+    day.reservations += 1;
+    result[item.date] = day;
+  }
+  return result;
 }
 // Quais documentos gravar: datas novas/alteradas e datas que ficaram sem reserva (vão para 0).
 export function countChanges(counts, existing) {

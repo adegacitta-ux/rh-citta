@@ -8,6 +8,7 @@ on:
       - "functions/reservas-diarias.mjs"
       - "functions/reservas-diarias.test.mjs"
       - "functions/agenda.test.mjs"
+      - "functions/reservas-parse.mjs"
       - "reservas-parse.mjs"
       - "reservas-publico.mjs"
       - "reservas-publico.test.mjs"
@@ -23,6 +24,7 @@ on:
     paths:
       - "functions/agenda.mjs"
       - "functions/agenda.test.mjs"
+      - "functions/reservas-parse.mjs"
       - "reservas-parse.mjs"
       - "reservas-publico.mjs"
       - "reservas-publico.test.mjs"
