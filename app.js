@@ -2784,13 +2784,6 @@ async function confirmAllShifts(user,employeeId){
 }
 // Calendário do mês em "Minhas escalas": dias escalados coloridos pela resposta; tocar no dia leva à escala na lista.
 const shiftCalendarState={shifts:[],today:"",month:""};
-function buildShiftCalendar(shifts,month,today){
- const todayMonth=(today||todayKey()).slice(0,7);
- const requested=/^\d{4}-\d{2}$/.test(month||"")?month:todayMonth;
- const min=todayMonth,max=addMonths(todayMonth,5);
- const monthKey=requested<min?min:requested>max?max:requested;
- return {monthKey};
-}
 function availabilityDateKey(year,month,day){
  return String(year).padStart(4,"0")+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
 }
