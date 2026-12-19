@@ -44,3 +44,7 @@ O teste real no Galaxy A15 (PWA instalado, navegação Android por três botões
 ## Segundo ajuste de altura no Galaxy A15
 
 Após o primeiro ajuste, o menu voltou a ficar visível, mas o teste físico mostrou que ainda estava muito próximo da barra de navegação Android. O recuo mínimo inferior foi aumentado de 32 px para 52 px. O espaço reservado no conteúdo e a posição da folha “Mais” foram ampliados em 20 px para acompanhar o menu. Atualizar em conjunto a versão do CSS e o cache do service worker (`20261217-nav4`). Validar novamente no PWA instalado do Galaxy A15, conferindo distância confortável da barra do sistema, botões clicáveis e conteúdo final acessível.
+
+## Menu encostado na borda (19/12/2026)
+
+A revisão de design mostrou que o recuo fixo de 52 px valia para todos os aparelhos: no navegador e no iPhone sobrava uma faixa abaixo do menu, com o conteúdo passando por baixo dele. Agora o menu fica em `bottom: 0` e a folga do Galaxy A15 vira preenchimento branco dentro do próprio menu (`padding-bottom: max(58px, …)`), aplicada só quando o app está instalado no Android (classe `.is-android-app`, decidida por `nav-inferior.mjs`). A altura útil dos botões no A15 continua a mesma; nos outros aparelhos vale só a `safe-area-inset-bottom`. Os rótulos inativos passaram de #9aa1ad para #5f6673 (contraste ~5,9:1) e de 10,5 px para 11 px. Validar de novo no PWA do Galaxy A15 e no iPhone instalado.
