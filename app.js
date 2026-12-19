@@ -167,7 +167,7 @@ function authError(error){
     "auth/popup-closed-by-user":"A janela de login foi fechada antes de concluir. Tente novamente.",
     "auth/cancelled-popup-request":"Já existe uma janela de login aberta. Conclua ou feche e tente de novo.",
     "auth/popup-blocked":"O navegador bloqueou a janela de login. Permita pop-ups para este site e tente novamente.",
-    "auth/unauthorized-domain":"Este domínio não está autorizado no Firebase Authentication. Adicione adegacitta-ux.github.io em Domínios autorizados.",
+    "auth/unauthorized-domain":`Este domínio não está autorizado no Firebase Authentication. Adicione ${location.hostname} em Domínios autorizados.`,
     "auth/operation-not-allowed":"O provedor Google não está ativado no Firebase Authentication.",
     "auth/network-request-failed":"Falha de rede. Verifique a conexão e tente novamente.",
     "auth/too-many-requests":"Muitas tentativas. Aguarde um pouco antes de tentar de novo."

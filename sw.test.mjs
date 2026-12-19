@@ -87,3 +87,14 @@ test("manifest tem o necessário para instalar", () => {
   }
   for (const i of m.icons) assert.ok(fs.existsSync(new URL("./" + i.src, import.meta.url)), i.src);
 });
+
+test("no domínio próprio (raiz do site) as mesmas regras valem, e /__/auth nunca é guardado", () => {
+  const ROOT = "https://rh.cittaboteco.com.br/";
+  for (const p of ["", "index.html", "app.js?v=1", "reservar.html", "icons/icon-192.png"]) {
+    assert.equal(cachePolicy(req(ROOT + p), ROOT), "app", p);
+  }
+  for (const p of ["sw.js", "__/auth/handler?apiKey=x", "__/auth/iframe", "__/firebase/init.json"]) {
+    assert.equal(cachePolicy(req(ROOT + p), ROOT), null, p);
+  }
+  assert.equal(cachePolicy(req("https://adegacitta-ux.github.io/rh-citta/app.js"), ROOT), null);
+});
