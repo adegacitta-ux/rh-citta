@@ -424,18 +424,23 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <section class="emp-view" data-emp-view="agenda" id="employeeAgendaPanel" hidden>
         <h2 class="emp-title">Agenda</h2>
         <div class="shift-prompt-slot" data-shift-prompt="agenda" hidden></div>
-        <div class="emp-card"><h3>Minhas escalas</h3><div id="myCalendar"></div><div id="myShifts"><p class="muted">Carregando…</p></div></div>
-        <div class="emp-card">
-          <h3>Não posso trabalhar</h3>
-          <form id="unavailableForm" class="emp-form">
-            <input id="unavailableDate" type="hidden" required>
-            <input id="unavailableReason" maxlength="120" placeholder="Motivo (opcional)" aria-label="Motivo (opcional)">
-            <button class="btn btn-dark emp-btn" id="unavailableSubmit" type="submit" disabled>Selecione uma data</button>
-            <p class="form-error" id="unavailableError" role="alert"></p>
-          </form>
-          <div id="myUnavailable"><p class="muted">Carregando…</p></div>
+        <div class="emp-card employee-agenda-unified">
+          <h3>Calendário da equipe</h3>
+          <div id="myCalendar"></div>
+          <div class="employee-agenda-section"><h3>Detalhes das escalas</h3><div id="myShifts"><p class="muted">Carregando…</p></div></div>
+          <div class="employee-agenda-section">
+            <h3>Não posso trabalhar</h3>
+            <p class="muted">Toque em uma data futura no calendário acima para avisar o RH.</p>
+            <form id="unavailableForm" class="emp-form">
+              <input id="unavailableDate" type="hidden" required>
+              <input id="unavailableReason" maxlength="120" placeholder="Motivo (opcional)" aria-label="Motivo (opcional)">
+              <button class="btn btn-dark emp-btn" id="unavailableSubmit" type="submit" disabled>Selecione uma data</button>
+              <p class="form-error" id="unavailableError" role="alert"></p>
+            </form>
+            <div id="myUnavailable"><p class="muted">Carregando…</p></div>
+          </div>
         </div>
-        ${employeeHelp("Como funciona a agenda",["No calendário, os dias de trabalho aparecem coloridos: verde confirmado, amarelo aguardando sua resposta, vermelho não vai. Toque no dia para ver a escala.","Quando houver dias sem resposta, aparece no topo o botão Vou em todos: um toque confirma todos. Se não puder algum dia, toque em Não vou nesse dia.","Em Minhas escalas, você também pode tocar em Vou ou Não vou em cada convocação. Depois de responder, fica só o status; se mudar de ideia, toque em Mudar resposta.","Em Não posso trabalhar, informe o dia em que você não estará disponível. Se mudar de ideia, toque em Já posso trabalhar."])}
+        ${employeeHelp("Como funciona a agenda",["Tudo fica em um único calendário: verde para escala confirmada, amarelo aguardando resposta, vermelho para Não vou e marcador de indisponibilidade quando você avisou que não pode trabalhar.","Toque em uma data futura para selecionar o dia e avisar o RH se não puder trabalhar. As escalas e suas respostas aparecem logo abaixo do calendário.","Quando houver dias sem resposta, aparece no topo o botão Vou em todos. Você também pode responder Vou ou Não vou nos detalhes de cada escala.","Se mudar de ideia sobre uma indisponibilidade, toque em Já posso trabalhar na lista abaixo."])}
       </section>
 
       <section class="emp-view" data-emp-view="meta" hidden>
