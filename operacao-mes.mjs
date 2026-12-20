@@ -1,0 +1,121 @@
+// Calendário único da operação (visão mensal de Reservas, 20/12/2026).
+// Junta, por dia, o que hoje fica em telas separadas: reservas (público previsto),
+// equipe escalada (com a resposta Vou / Não posso) e indisponibilidades avisadas.
+// Só leitura: não grava nada, não muda regras de reservas, escala ou agenda Google.
+
+// Mesmas referências de dimensionamento da visão diária (pessoas por profissional).
+export const STAFF_ROLES = [
+  { key: "waiters", label: "Garçons", short: "G", healthy: 20, match: /gar[çc]o[mn]|gar[çc]onete|sal[aã]o|atendimento/i },
+  { key: "bar", label: "Bar", short: "B", healthy: 30, match: /\bbar|barman|bartender|drinks?/i },
+  { key: "kitchen", label: "Cozinha", short: "C", healthy: 30, match: /cozinha|cozinheir/i },
+  { key: "fryer", label: "Fritadeira", short: "F", healthy: 25, match: /fritadeira|fritura/i }
+];
+
+export function staffRoleKey(role) {
+  const text = String(role || "");
+  // Fritadeira antes de cozinha: "cozinha (fritadeira)" conta como fritadeira.
+  for (const key of ["fryer", "kitchen", "bar", "waiters"]) {
+    if (STAFF_ROLES.find(item => item.key === key).match.test(text)) return key;
+  }
+  return "other";
+}
+
+function positivePeople(value) {
+  const people = Number(value);
+  return Number.isFinite(people) && people > 0 ? people : 0;
+}
+
+// Mesmo critério da visão diária para quantas pessoas uma reserva conta.
+export function reservationPeopleForDay(item) {
+  if (!item || item.status === "released" || item.status === "cancelled") return 0;
+  if (item.status === "arrived" && item.actualPeople != null && Number.isFinite(Number(item.actualPeople))) return Number(item.actualPeople);
+  return positivePeople(item.people);
+}
+
+export function dayReservationSummary(reservations, settings) {
+  const records = (reservations || []).filter(item => item.status !== "cancelled" && !item.onlyRhLines);
+  let people = 0, missing = 0, pending = 0;
+  records.forEach(item => {
+    if (!positivePeople(item.people)) missing++;
+    else people += reservationPeopleForDay(item);
+    if (item.source === "site" && item.status === "pending") pending++;
+  });
+  const walkIns = Math.max(0, Number(settings && settings.walkIns) || 0);
+  return { reservations: records.length, booked: people, walkIns, people: people + walkIns, missing, pending };
+}
+
+export function staffNeeded(people) {
+  const total = Math.max(0, Number(people) || 0);
+  const byRole = STAFF_ROLES.map(role => ({ key: role.key, label: role.label, short: role.short, needed: total > 0 ? Math.ceil(total / role.healthy) : 0 }));
+  return { byRole, total: byRole.reduce((sum, role) => sum + role.needed, 0) };
+}
+
+// Escala do dia: quem vai (confirmado ou aguardando) e quem respondeu Não posso.
+export function dayTeamSummary(shifts, names) {
+  const list = (shifts || []).filter(item => item.status !== "cancelled");
+  const label = uid => (names && names[uid]) || "Freelancer";
+  const people = list.map(item => ({
+    uid: item.uid,
+    name: label(item.uid),
+    role: item.role || "",
+    roleKey: staffRoleKey(item.role),
+    response: item.responseStatus === "confirmed" || item.responseStatus === "declined" ? item.responseStatus : "pending"
+  })).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const active = people.filter(item => item.response !== "declined");
+  const byRole = STAFF_ROLES.map(role => ({ key: role.key, label: role.label, short: role.short, count: active.filter(item => item.roleKey === role.key).length }));
+  return {
+    people,
+    scheduled: active.length,
+    confirmed: active.filter(item => item.response === "confirmed").length,
+    pending: active.filter(item => item.response === "pending").length,
+    declined: people.length - active.length,
+    others: active.filter(item => item.roleKey === "other").length,
+    byRole
+  };
+}
+
+export function dayUnavailable(rows, names) {
+  return (rows || []).filter(item => item.status !== "cancelled")
+    .map(item => ({ uid: item.uid, name: (names && names[item.uid]) || "Freelancer", reason: item.reason || "" }))
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+}
+
+// Situação da equipe no dia, para a cor do selo no calendário.
+// none: nada previsto; ok: escalados cobrem a necessidade; short: falta gente; extra: há escala sem público previsto.
+export function teamStatus(needed, team) {
+  if (!needed && !team.scheduled) return "none";
+  if (!needed) return "extra";
+  return team.scheduled >= needed ? "ok" : "short";
+}
+
+export function buildOperationDay({ date, reservations, settings, shifts, unavailable, names }) {
+  const booking = dayReservationSummary((reservations || []).filter(item => item.date === date), settings);
+  const need = staffNeeded(booking.people);
+  const team = dayTeamSummary((shifts || []).filter(item => item.date === date), names);
+  const off = dayUnavailable((unavailable || []).filter(item => item.date === date), names);
+  return { date, booking, need, team, off, status: teamStatus(need.total, team) };
+}
+
+// fromDate (opcional, AAAA-MM-DD): os alertas do resumo (equipe abaixo do previsto, sem resposta)
+// só contam deste dia em diante, porque dia que já passou não tem mais o que fazer.
+export function buildOperationMonth({ month, reservations, settings, shifts, unavailable, names, fromDate = "" }) {
+  const [year, number] = String(month).split("-").map(Number);
+  const total = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  const days = [];
+  for (let day = 1; day <= total; day++) {
+    const date = month + "-" + String(day).padStart(2, "0");
+    const daySettings = (settings || []).find(item => item.date === date) || {};
+    days.push(buildOperationDay({ date, reservations, settings: daySettings, shifts, unavailable, names }));
+  }
+  return {
+    days,
+    offset: (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7,
+    totals: {
+      reservations: days.reduce((sum, day) => sum + day.booking.reservations, 0),
+      people: days.reduce((sum, day) => sum + day.booking.people, 0),
+      missing: days.reduce((sum, day) => sum + day.booking.missing, 0),
+      shortDays: days.filter(day => day.date >= fromDate && day.status === "short").length,
+      pendingResponses: days.filter(day => day.date >= fromDate).reduce((sum, day) => sum + day.team.pending, 0)
+    }
+  };
+}
