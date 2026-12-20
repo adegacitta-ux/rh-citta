@@ -1,7 +1,9 @@
 export function reservationDescriptionLine(data) {
   const name = String(data.name || "Cliente").trim();
   const people = Number(data.people) || 0;
-  const extras = [data.time || "", data.phone ? "WhatsApp " + data.phone : "", data.tableNumber ? "Mesa " + String(data.tableNumber).trim().slice(0, 20) : "", data.note || ""].filter(Boolean);
+  // Pedido do site ainda não confirmado: a linha avisa (some quando a equipe marca como confirmada).
+  const waiting = data.source === "site" && data.status !== "confirmed" ? "⏳ aguardando confirmação" : "";
+  const extras = [waiting, data.time || "", data.phone ? "WhatsApp " + data.phone : "", data.tableNumber ? "Mesa " + String(data.tableNumber).trim().slice(0, 20) : "", data.note || ""].filter(Boolean);
   const accessibility = data.accessibilityNeeded
     ? "♿ ACESSIBILIDADE" + (data.accessibilityNotes ? ": " + String(data.accessibilityNotes).slice(0, 200) : "")
     : "";

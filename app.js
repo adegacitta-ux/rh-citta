@@ -18,6 +18,7 @@ import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelo
 import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261215-reais1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { BACKUP_COLLECTIONS } from "./backup.mjs?v=20261219-backupacad1";
+import { pendingReservationsNotice, arrivedIds, feedbackNotice } from "./dash-reservas.mjs?v=20261220-novareserva1";
 import { isAndroidInstalledApp } from "./nav-inferior.mjs?v=20261219-design1";
 import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices, buildHourlyServiceShares, serviceNightMethod, formatShareHours } from "./taxa.mjs?v=20261213-horas1";
@@ -1246,12 +1247,12 @@ function renderAdmin(){
         <button class="nav-item" data-view="payments">▤　Pagamentos</button>
         <button class="nav-item" data-view="employees">♙　Equipe</button>
         <button class="nav-item" data-view="goals">◎　Metas coletivas</button>
-        <button class="nav-item" data-view="reservations">▣　Reservas</button>
+        <button class="nav-item" data-view="reservations">▣　Reservas<span class="nav-badge" id="navReservationsBadge" hidden></span></button>
+        <button class="nav-item" data-view="feedback">♡　Sugestões e reclamações<span class="nav-badge" id="navFeedbackBadge" hidden></span></button>
       </nav>
       <div class="side-label side-label-more">MAIS</div>
       <nav class="main-nav" aria-label="Outras telas">
         <button class="nav-item" data-view="recruitment">♧　Banco de talentos</button>
-        <button class="nav-item" data-view="feedback">♡　Sugestões e reclamações</button>
       </nav>
       <div class="sidebar-bottom"><div class="side-label">SISTEMA</div><div class="security-note"><span class="lock-dot"></span><span><b>Administrador autenticado</b><small>Acesso autorizado pelo Firebase</small></span></div><button class="text-button" id="logoutBtn">Sair da conta</button><div class="sidebar-foot">RH Città • gestão de pessoas</div></div>
     </aside>
@@ -1335,6 +1336,8 @@ function nightLabel(day){const d=new Date(day+"T12:00:00");const w=d.toLocaleDat
 function dashboardTemplate(){
  const night=workDayKeyAt();
  return `<div class="welcome-row"><div><div class="eyebrow">ROTINA DO DIA</div><h1>Hoje</h1><p class="muted">Noite de ${escapeHtml(nightLabel(night))}${night!==todayKey()?" (até as 6h vale a noite anterior)":""}.</p></div><div><button class="btn btn-outline" id="refreshDashboard" type="button">Atualizar</button></div></div>
+ <div id="dashReservations"></div>
+ <div id="dashFeedback"></div>
  <div id="dashAbsences"></div>
  <div id="dashWeather"></div>
  <div class="stats-grid today-grid">
@@ -1370,7 +1373,27 @@ function bindDashboard(){
   const all=event.target.closest("[data-absence-seen-all]");if(all)markAbsencesSeen([...document.querySelectorAll("#dashAbsences [data-absence-seen]")].map(b=>b.dataset.absenceSeen),all);
  });
  document.getElementById("dashApprovals").addEventListener("click",async event=>{const b=event.target.closest("[data-dash-approve]");if(!b)return;await approveEmployee(b.dataset.dashApprove,b);loadDashboard();});
- bindServiceForm();bindPayScreen();loadDashboard();loadDashWeather();
+ bindServiceForm();bindPayScreen();loadDashboard();loadDashWeather();watchDashReservations();
+}
+// Aviso "Nova reserva" no topo da rotina do dia: pedidos do site a confirmar, em tempo real.
+// Mesma consulta da tela Reservas (source + status). Toca o plim quando chega um pedido com a tela aberta.
+let dashReservationsUnsubscribe=null,dashReservationIds=null;
+// Número no item do menu lateral (some quando é 0).
+function setNavBadge(id,count){const el=document.getElementById(id);if(!el)return;el.hidden=!count;el.textContent=count>99?"99+":String(count||"");el.setAttribute("aria-label",count?count+" novo(s)":"");}
+function watchDashReservations(){
+ if(dashReservationsUnsubscribe){dashReservationsUnsubscribe();dashReservationsUnsubscribe=null;}
+ dashReservationIds=null;
+ const box=document.getElementById("dashReservations");if(!box)return;
+ dashReservationsUnsubscribe=onSnapshot(query(collection(db,"reservations"),where("source","==","site"),where("status","==","pending")),snap=>{
+  const current=document.getElementById("dashReservations");
+  if(!current){if(dashReservationsUnsubscribe){dashReservationsUnsubscribe();dashReservationsUnsubscribe=null;}return;}
+  const notice=pendingReservationsNotice(snap.docs.map(d=>({id:d.id,...d.data()})),todayKey());
+  const arrived=dashReservationIds&&notice?arrivedIds(dashReservationIds,notice.ids):[];
+  dashReservationIds=notice?notice.ids:[];
+  setNavBadge("navReservationsBadge",notice?notice.count:0);
+  current.innerHTML=notice?`<button type="button" class="panel dash-ck-review dash-new-reservation${arrived.length?" is-new":""}" data-view="reservations"><span>🔔</span><div><b>${escapeHtml(notice.title)}</b><small>${escapeHtml(notice.detail)}</small></div><i>›</i></button>`:"";
+  if(arrived.length){try{playPlim();}catch{}}
+ },error=>{console.warn("RH Città - reservas a confirmar:",error?.code||error);});
 }
 // Previsão do tempo de Limeira (Open-Meteo, grátis e sem chave). Guarda 30 min no aparelho;
 // se a internet falhar, mostra a última previsão salva. Fechada por padrão: o resumo fica no título.
@@ -1454,6 +1477,9 @@ async function loadDashboard(){
   const pending=people.filter(p=>p.status==="pending").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||"","pt-BR"));
   set("dashPendingCount",pending.length);
   loadDashChecklistReview();loadDashShopping();loadDashAbsences(names);
+  const fbBox=document.getElementById("dashFeedback"),fb=feedbackNotice(feedback.docs.map(d=>d.data()));
+  setNavBadge("navFeedbackBadge",fb?fb.count:0);
+  if(fbBox)fbBox.innerHTML=fb?`<button type="button" class="panel dash-ck-review${fb.complaints?" dash-feedback-complaint":""}" data-view="feedback"><span>💬</span><div><b>${escapeHtml(fb.title)}</b><small>${escapeHtml(fb.detail)}</small></div><i>›</i></button>`:"";
   const approvals=document.getElementById("dashApprovals");
   if(approvals)approvals.innerHTML=pending.length?`<div class="panel dash-approvals"><div class="eyebrow">CADASTROS PARA APROVAR</div>${pending.map(p=>`<div class="dash-approve-row"><div><b>${escapeHtml(p.fullName||"Sem nome")}</b><small>${escapeHtml([p.phone,p.email].filter(Boolean).join(" • "))}</small></div><button class="btn btn-dark btn-small" type="button" data-dash-approve="${escapeHtml(p.id)}">Aprovar</button></div>`).join("")}<small class="muted">Ao aprovar, o app pede o valor da hora. Para recusar ou editar, use Equipe.</small></div>`:"";
   const active=people.filter(x=>x.status==="active");
@@ -3980,8 +4006,11 @@ async function loadFeedback(){
   // Feito em segundo plano: uma falha aqui não pode esconder a lista de mensagens.
   const legacy=snap.docs.filter(d=>["employeeId","uid","employeeName"].some(key=>Object.prototype.hasOwnProperty.call(d.data(),key)));
   legacy.forEach(d=>updateDoc(d.ref,{employeeId:deleteField(),uid:deleteField(),employeeName:deleteField()}).catch(e=>console.error(e)));
+  // Abrir esta tela = RH viu: some o aviso "mensagem nova" da rotina do dia (a lista ainda marca "Nova" desta vez).
+  const unseen=new Set(snap.docs.filter(d=>!d.data().seenAt).map(d=>d.id));
+  snap.docs.filter(d=>unseen.has(d.id)).forEach(d=>updateDoc(d.ref,{seenAt:serverTimestamp(),seenBy:auth.currentUser.uid}).catch(e=>console.error(e)));
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
-  target.innerHTML=rows.length?rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${escapeHtml(x.type==="complaint"?"Reclamação":x.type==="praise"?"Elogio":"Sugestão")}</b><small>${x.createdAt?.toDate?x.createdAt.toDate().toLocaleString("pt-BR"):"Data não disponível"}</small></div><span class="candidate-stage ${x.status==="resolved"?"stage-green":"stage-amber"}">${x.status==="resolved"?"Concluída":"Pendente"}</span></div><p><b>${escapeHtml(x.subject||"Sem assunto")}</b></p><p>${escapeHtml(x.message||"")}</p><div class="candidate-card-bottom"><label>Status<select data-feedback-status="${escapeHtml(x.id)}"><option value="open" ${x.status!=="resolved"?"selected":""}>Pendente</option><option value="resolved" ${x.status==="resolved"?"selected":""}>Concluída</option></select></label></div></article>`).join(""):'<p class="muted">Nenhuma manifestação recebida.</p>';
+  target.innerHTML=rows.length?rows.map(x=>`<article class="service-history-card"><div class="service-history-top"><div><b>${escapeHtml(x.type==="complaint"?"Reclamação":x.type==="praise"?"Elogio":"Sugestão")}</b><small>${x.createdAt?.toDate?x.createdAt.toDate().toLocaleString("pt-BR"):"Data não disponível"}</small></div><span class="candidate-stage ${x.status==="resolved"?"stage-green":"stage-amber"}">${unseen.has(x.id)?"Nova · ":""}${x.status==="resolved"?"Concluída":"Pendente"}</span></div><p><b>${escapeHtml(x.subject||"Sem assunto")}</b></p><p>${escapeHtml(x.message||"")}</p><div class="candidate-card-bottom"><label>Status<select data-feedback-status="${escapeHtml(x.id)}"><option value="open" ${x.status!=="resolved"?"selected":""}>Pendente</option><option value="resolved" ${x.status==="resolved"?"selected":""}>Concluída</option></select></label></div></article>`).join(""):'<p class="muted">Nenhuma manifestação recebida.</p>';
   target.querySelectorAll("[data-feedback-status]").forEach(el=>el.addEventListener("change",async()=>{try{await updateDoc(doc(db,"employee_feedback",el.dataset.feedbackStatus),{status:el.value,reviewedAt:serverTimestamp(),reviewedBy:auth.currentUser.uid});await loadFeedback();}catch(e){alert("Não foi possível atualizar o status.");console.error(e);}}));
  }catch(e){console.error(e);target.innerHTML='<p class="form-error">Não foi possível carregar as manifestações.</p>';}
 }

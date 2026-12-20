@@ -1,7 +1,7 @@
 # Reservas do RH e do site → agenda do Google
 
-Cada reserva feita em `reservar.html` e cada reserva cadastrada manualmente na tela **Reservas** do RH são sincronizadas automaticamente na descrição do evento diário **RESERVAS** da agenda **adegacitta@gmail.com**. A integração não cria eventos individuais nem cria um evento diário ausente: procura o evento RESERVAS da data e altera somente a linha correspondente à reserva.
-Ao editar, substitui a linha; ao cancelar/excluir, remove somente aquela linha. Se o evento diário não existir, a reserva fica com erro de sincronização para nova tentativa.
+Cada reserva feita em `reservar.html` e cada reserva cadastrada manualmente na tela **Reservas** do RH são sincronizadas automaticamente na descrição do evento diário **RESERVAS** da agenda **adegacitta@gmail.com**. A integração não cria eventos individuais: procura o evento RESERVAS da data e altera somente a linha correspondente à reserva.
+Ao editar, substitui a linha; ao cancelar/excluir, remove somente aquela linha. Se o evento diário não existir, a função cria **um** evento RESERVAS de dia inteiro naquela data (desde 20/12/2026, pedido do Ronan) e escreve a linha nele.
 
 Quem faz isso é uma Cloud Function (`functions/`), por isso precisa do plano **Blaze**.
 Custo esperado: zero ou centavos. Cada reserva usa uma execução curta, e a cota grátis
@@ -110,3 +110,17 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
 - Ordem de publicação: **1)** regras do Firestore, **2)** funções (`scripts/publicar-funcoes.sh`), **3)** só então
   integrar na main (o Hosting publica sozinho). Regras e função novas aceitam pedidos com e sem horário, então
   publicá-las antes não muda nada para o site atual.
+
+## Pedido a confirmar já aparece na agenda (20/12/2026)
+
+- Pedido do site ainda não confirmado entra na linha com **⏳ aguardando confirmação**
+  (ex.: `Ana - 2 pessoas (⏳ aguardando confirmação · WhatsApp 19988887777)`). Ao marcar como confirmada,
+  a função troca a linha e o aviso some. Recusar/cancelar remove a linha.
+- Se o dia ainda não tem evento RESERVAS, a função cria um (título `RESERVAS`, dia inteiro, "livre",
+  ID fixo `rhcittareservas` + AAAAMMDD). Duas reservas do mesmo dia usam o mesmo evento. Se esse evento foi
+  apagado na agenda, ele é restaurado na próxima reserva do dia. Um evento só com linhas do RH não conta
+  na lotação nem é importado (as linhas do RH já estão no Firestore).
+- Cuidado: se a equipe criar à mão outro evento RESERVAS no mesmo dia, ficam dois; a função usa o primeiro
+  que a agenda devolver. Melhor escrever no evento que já existe.
+- Remover uma reserva de um dia sem evento RESERVAS não faz nada (não há linha para tirar).
+

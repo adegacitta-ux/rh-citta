@@ -1928,3 +1928,11 @@ button.gm-stage{cursor:pointer}
  .emp-app .emp-cal-legend span{flex:1 1 calc(50% - 9px)}
  .emp-app .emp-cal-count{line-height:1.45}
 }
+/* Rotina do dia: avisos de nova reserva e de mensagens da equipe (20/12/2026) */
+.dash-new-reservation{border-left-color:#1f8f4e;background:#f3faf5}
+.dash-new-reservation.is-new{animation:dashNewRes 1.2s ease-out 2}
+.dash-feedback-complaint{border-left-color:#a3332b}
+@keyframes dashNewRes{0%{box-shadow:0 0 0 0 #1f8f4e66}100%{box-shadow:0 0 0 12px #1f8f4e00}}
+@media(prefers-reduced-motion:reduce){.dash-new-reservation.is-new{animation:none}}
+.nav-item .nav-badge{width:auto;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;margin-left:auto;padding:0 6px;border-radius:999px;background:#a3332b;color:#fff;font-size:11px;font-weight:800;line-height:1}
+.nav-item .nav-badge[hidden]{display:none}
