@@ -502,6 +502,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <div class="emp-more-sheet" id="employeeMoreSheet" hidden role="menu" aria-label="Mais opções">
         ${employeeTabsOpen.filter(t=>t.more).map(t=>`<button type="button" role="menuitem" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span></button>`).join("")}
         <button type="button" role="menuitemcheckbox" class="emp-sound-toggle" data-sound-toggle aria-checked="${soundOn()?"true":"false"}">${employeeTabIcon('<path d="M4 9v6h4l5 4V5L8 9z"/><path class="snd-on" d="M16.5 8.5a5 5 0 0 1 0 7"/><path class="snd-off" d="M17 9l5 6M22 9l-5 6"/>')}<span>${soundOn()?"Som ligado":"Som desligado"}</span></button>
+        ${window.rhCittaCanInstallApp?.()?`<button type="button" role="menuitem" data-install-app>${employeeTabIcon('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>')}<span>Instalar app</span></button>`:""}
       </div>
       <nav class="emp-tabbar" role="tablist" aria-label="Menu">
         ${employeeTabsOpen.filter(t=>!t.more).map(t=>`<button type="button" role="tab" data-emp-tab="${t.id}">${employeeTabIcon(t.icon)}<span>${t.label}</span>${t.id==="agenda"?'<i class="emp-badge" id="employeeAgendaBadge" hidden></i>':t.id==="checklist"?'<i class="emp-badge" id="employeeChecklistBadge" hidden></i>':""}</button>`).join("")}
@@ -514,6 +515,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   EMPLOYEE_TABS.filter(t=>!employeeTabsOpen.includes(t)).forEach(t=>document.querySelector(`[data-emp-view="${t.id}"]`)?.remove());
   document.querySelector(".emp-tabbar").addEventListener("click",event=>{if(event.target.closest("[data-emp-more]")){toggleEmployeeMore();return;}const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
   document.getElementById("employeeMoreSheet").addEventListener("click",event=>{
+    if(event.target.closest("[data-install-app]")){closeEmployeeMore();window.rhCittaInstallApp?.();return;}
     const snd=event.target.closest("[data-sound-toggle]");
     if(snd){const on=!soundOn();setSoundOn(on);snd.setAttribute("aria-checked",on?"true":"false");snd.querySelector("span").textContent=on?"Som ligado":"Som desligado";if(on){unlockSound();playPlim("ponto");}return;}
     const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});

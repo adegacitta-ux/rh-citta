@@ -57,7 +57,13 @@
     el.style.bottom = tabbar && tabbar.offsetHeight ? (tabbar.offsetHeight + 10) + "px" : "";
     el.hidden = false;
   }
-  function hide() { var el = document.getElementById(BAR_ID); if (el) el.hidden = true; }
+  function hide() {
+    var el = document.getElementById(BAR_ID); if (!el) return;
+    var wasStatus = !el.hidden && !el.classList.contains("install");
+    el.hidden = true;
+    // Se um aviso (versão nova, conexão) estava na frente, o convite de instalar ganha a vez depois.
+    if (wasStatus) setTimeout(function () { if (typeof offerInstall === "function") offerInstall(); }, 1500);
+  }
 
   // ---- Conexão ----
   // navigator.onLine sozinho engana (Wi-Fi sem internet, alguns iPhones). Por isso também
@@ -133,8 +139,11 @@
     try { if (navigator.userAgentData && navigator.userAgentData.mobile) return true; } catch (e) {}
     return false;
   }
-  // iPhone/iPad: convite desligado (12/12). No app da tela inicial o login do Google fica com a tela preta;
-  // no iPhone o RH Città é usado pelo Safari até o login dentro do app funcionar.
+  // iPhone/iPad: convite desligado em 12/12 (login do Google com tela preta no app da tela inicial).
+  // Religado em 20/12 só no domínio próprio: ali o login usa o mesmo domínio (/__/auth do Hosting)
+  // e o Ronan testou no iPhone. Em outros endereços (web.app, github.io) o iPhone segue sem convite.
+  var IOS_INSTALL_HOST = "rh.cittaboteco.com.br";
+  function iosInstallAllowed() { return String(location.hostname || "").toLowerCase() === IOS_INSTALL_HOST; }
   //
   // Android sem pedido do navegador (20/12): o Samsung Internet (navegador padrão dos Galaxy) não
   // dispara beforeinstallprompt, e janelas do Chrome abertas por outro app também não. Nesses casos,
@@ -144,7 +153,8 @@
   function isAndroid() { return /Android/i.test(navigator.userAgent || ""); }
   function isSamsungBrowser() { return /SamsungBrowser/i.test(navigator.userAgent || ""); }
   function canInstall() {
-    if (isStandalone() || !isMobileDevice() || isIOS()) return false;
+    if (isStandalone() || !isMobileDevice()) return false;
+    if (isIOS()) return iosInstallAllowed();
     return !!deferredPrompt || (androidHelpReady && isAndroid());
   }
   function offerInstall() {
@@ -209,7 +219,14 @@
     show("online", "RH Città instalado. Abra pelo ícone na tela inicial.");
     setTimeout(function () { var el = document.getElementById(BAR_ID); if (el && el.classList.contains("online")) hide(); }, 5000);
   });
-  window.rhCittaInstallApp = function () { if (canInstall()) installApp(); };
+  // Opção fixa "Instalar app" no menu Mais do colaborador: aparece mesmo se o convite foi fechado (×).
+  function menuCanInstall() {
+    if (isStandalone() || !isMobileDevice()) return false;
+    if (isIOS()) return iosInstallAllowed();
+    return !!deferredPrompt || isAndroid();
+  }
+  window.rhCittaCanInstallApp = menuCanInstall;
+  window.rhCittaInstallApp = function () { if (menuCanInstall()) installApp(); };
 
   // ---- Service worker ----
   function warmCache(reg) {
