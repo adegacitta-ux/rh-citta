@@ -97,11 +97,6 @@
   max-width:100%;
 }
 
-.emp-app .emp-tabbar{
-  padding-left:max(6px,env(safe-area-inset-left,0px));
-  padding-right:max(6px,env(safe-area-inset-right,0px));
-}
-
 .emp-app .emp-tabbar button{
   min-width:0;
   overflow-wrap:anywhere;

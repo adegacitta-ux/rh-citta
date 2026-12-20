@@ -1,0 +1,247 @@
+/* RH Città — base responsiva global (gestão, colaborador, login e modais).
+   Carregada logo depois de styles.css e antes dos arquivos do colaborador.
+
+   Pontos de quebra oficiais (usar só estes em CSS novo):
+     420px  celular pequeno (320–420)
+     700px  celular → tablet
+     1000px tablet → desktop (até aqui o menu lateral da gestão é gaveta, aberto pelo ☰)
+   Paisagem de celular: (orientation:landscape) and (max-height:520px)
+   Toque: (pointer:coarse) — áreas de toque de 44px só onde o dedo é o ponteiro.
+
+   Regras gerais:
+   - Nada de largura fixa em px para blocos: usar %, min(), clamp() e minmax(0,1fr).
+   - Modais usam --rh-modal-max-h (altura visível real, com teclado e áreas seguras).
+   - Avisos fixos no rodapé usam --rh-bottom-ui para não ficar embaixo do menu inferior. */
+
+:root{
+  --rh-safe-top:env(safe-area-inset-top,0px);
+  --rh-safe-right:env(safe-area-inset-right,0px);
+  --rh-safe-bottom:env(safe-area-inset-bottom,0px);
+  --rh-safe-left:env(safe-area-inset-left,0px);
+  --rh-touch:44px;
+  --rh-gutter:clamp(12px,4vw,42px);
+  --rh-modal-gap:clamp(10px,3vw,18px);
+  --rh-modal-max-h:calc(100vh - 2 * var(--rh-modal-gap) - var(--rh-safe-top) - var(--rh-safe-bottom));
+  /* altura ocupada no rodapé por menus fixos (0 na gestão; o colaborador redefine abaixo) */
+  --rh-bottom-ui:0px;
+}
+@supports (height:100dvh){
+  :root{--rh-modal-max-h:calc(100dvh - 2 * var(--rh-modal-gap) - var(--rh-safe-top) - var(--rh-safe-bottom))}
+}
+/* App do colaborador: o menu inferior ocupa 64px + área segura (Android instalado: 116px). */
+body:has(.emp-tabbar){--rh-bottom-ui:calc(64px + var(--rh-safe-bottom))}
+body:has(.emp-app.is-android-app){--rh-bottom-ui:calc(116px + var(--rh-safe-bottom))}
+
+/* ---------- 1. Base: texto, mídia e campos ---------- */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{overflow-wrap:break-word}
+img,video{max-width:100%;height:auto}
+:is(input,select,textarea){max-width:100%}
+/* Caixas de seleção nunca herdam "width:100%" dos formulários (virava um quadrado grande). */
+input[type=checkbox],input[type=radio]{
+  width:auto;
+  min-width:0;
+  min-height:0;
+  height:auto;
+  flex:0 0 auto;
+  padding:0;
+  inline-size:20px;
+  block-size:20px;
+  accent-color:var(--wine,#713c36);
+}
+/* Itens de grade e flex podem encolher: evita que um nome longo empurre a tela para o lado. */
+.content :is(.panel,.stat-card,.quick-link,.employee-row,.employee-info,label){min-width:0}
+
+/* ---------- 2. Estrutura da gestão ---------- */
+.topbar{
+  padding-left:max(var(--rh-gutter),var(--rh-safe-left));
+  padding-right:max(var(--rh-gutter),var(--rh-safe-right));
+  min-width:0;
+}
+.content{
+  padding-left:max(var(--rh-gutter),var(--rh-safe-left));
+  padding-right:max(var(--rh-gutter),var(--rh-safe-right));
+}
+.breadcrumb{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.breadcrumb b{font-weight:600}
+@media(max-width:1000px){
+  .topbar,.content{padding-left:max(25px,var(--rh-safe-left));padding-right:max(25px,var(--rh-safe-right))}
+}
+@media(max-width:700px){
+  .topbar,.content{padding-left:max(16px,var(--rh-safe-left));padding-right:max(16px,var(--rh-safe-right))}
+}
+@media(max-width:420px){
+  .topbar{gap:10px}
+  .today{display:none}/* a data já aparece no título de cada tela */
+  .content{padding-left:max(12px,var(--rh-safe-left));padding-right:max(12px,var(--rh-safe-right))}
+}
+
+/* Menu lateral (gaveta no celular): rolagem própria e altura da tela visível.
+   Veio de employee-mobile-nav.css, que agora cuida só do menu inferior do colaborador. */
+.sidebar{
+  box-sizing:border-box;
+  height:100vh;
+  height:100dvh;
+  min-height:0;
+  overflow-y:auto;
+  overflow-x:hidden;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+  scrollbar-color:#d9dce4 transparent;
+  padding-bottom:calc(18px + env(safe-area-inset-bottom, 0px));
+}
+.sidebar .brand{
+  position:sticky;
+  top:0;
+  z-index:3;
+  flex:0 0 auto;
+  background:#fff;
+  padding-top: max(2px, env(safe-area-inset-top, 0px));
+}
+.sidebar .sidebar-bottom{
+  position:sticky;
+  bottom:calc(-1 * env(safe-area-inset-bottom, 0px));
+  z-index:2;
+  flex:0 0 auto;
+  background:#fff;
+  padding-top:12px;
+  padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px));
+}
+.sidebar .nav-item{min-height:48px}
+/* Desktop: o menu acompanha a rolagem (telas longas como Escala e Reservas não perdem o menu). */
+@media(min-width:1001px){
+  .sidebar{position:sticky;top:0;align-self:flex-start}
+}
+/* Celular e tablet (até 1000px): o menu vira gaveta e o conteúdo usa a largura toda.
+   Antes, em 768–1000px, o menu fixo de 220px deixava formulários de 3 colunas espremidos. */
+@media(max-width:1000px){
+  .sidebar{
+    position:fixed;
+    z-index:20;
+    inset:0 auto 0 0;
+    width:min(320px,calc(100vw - 48px));
+    transform:translateX(-102%);
+    transition:transform .22s ease;
+    box-shadow:8px 0 30px #0002;
+  }
+  .sidebar.open{transform:translateX(0)}
+  .mobile-overlay.show{display:block;position:fixed;z-index:15;inset:0;background:#0006}
+  .topbar{justify-content:flex-start;gap:14px}
+  .top-actions{margin-left:auto}
+  .menu-toggle{display:inline-flex;align-items:center;justify-content:center;min-width:var(--rh-touch);min-height:var(--rh-touch);margin-left:-10px}
+}
+@media(max-width:700px){
+  .sidebar{
+    max-width:100%;
+    padding-left:14px;
+    padding-right:14px;
+  }
+  .sidebar .brand{padding-bottom:24px}
+}
+@media(orientation:landscape) and (max-height:500px){
+  .sidebar{padding-top:12px}
+  .sidebar .brand{padding-bottom:16px}
+  .sidebar .nav-item{min-height:42px;padding-top:9px;padding-bottom:9px}
+}
+
+/* Cabeçalho de painel (título + ações): quebra linha em vez de espremer o título. */
+.panel-heading{flex-wrap:wrap;gap:10px 12px}
+.panel-heading > :first-child{min-width:min(100%,180px);flex:1 1 180px}
+.panel-heading > div:not(:first-child):not([hidden]){display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:100%}
+@media(max-width:700px){
+  .panel-heading > div:not(:first-child):not([hidden]){flex:1 1 100%}
+  .panel-heading > div:not(:first-child) > :is(.btn,select){flex:1 1 auto}
+}
+
+/* Períodos "De / Até": lado a lado só quando cabem. */
+.pay-period{flex-wrap:wrap}
+.pay-period label{flex:1 1 130px;min-width:0}
+
+/* Abas e barras de ações rolam na horizontal dentro delas mesmas, nunca a página. */
+:is(.pay-tabs,.clock-tabs,.tabs,.ac-tabs,.ck-tabs){max-width:100%;overflow-x:auto;scrollbar-width:none}
+
+/* Avisos e toasts nunca passam da largura da tela. */
+:is(.gm-toast,.ck-toast,.ac-admin-toast){max-width:calc(100vw - 24px);white-space:normal;text-align:center}
+
+/* ---------- 3. Áreas de toque (celular e tablet) ---------- */
+@media(pointer:coarse){
+  :is(.btn,.text-button,.top-logout,.emp-logout,.employee-modal-close,.emp-welcome-close,.tip-toggle,.recado-chip){
+    min-height:var(--rh-touch);
+  }
+  :is(.text-button,.employee-modal-close,.emp-welcome-close){
+    min-width:var(--rh-touch);
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+  }
+  .text-button{padding-left:8px;padding-right:8px}
+  a.btn{display:inline-flex;align-items:center;justify-content:center}
+  /* "details" sem estilo próprio: 12px em cima e embaixo; os com estilo próprio ganham só a altura mínima */
+  details>summary{min-height:var(--rh-touch);cursor:pointer}
+  details:not([class])>summary{padding-top:12px;padding-bottom:12px}
+  :is(.pay-more,.pay-details,.pay-bonus,.pay-hist-people,.past-shift-days)>summary{display:flex;align-items:center;gap:5px}
+  :is(.gm-estimate,.emp-help)>summary{display:flex;align-items:center;justify-content:center;gap:5px}
+  .shift-change summary{display:inline-flex;align-items:center;min-height:var(--rh-touch)}
+  /* rótulos com caixa de seleção: a linha inteira é a área de toque */
+  label:not([hidden]):is(:has(> input[type=checkbox]),:has(> input[type=radio]),:has(> span > input[type=checkbox])){min-height:var(--rh-touch);display:flex;align-items:center;gap:10px}
+  label > span:has(> input[type=checkbox]){display:flex;align-items:center;gap:10px}
+  .emp-privacy-link{display:inline-flex;align-items:center;min-height:var(--rh-touch)}
+  /* Campos com 16px no celular: abaixo disso o iPhone dá zoom ao tocar e a tela "anda" para o lado. */
+  :is(input:not([type=checkbox]):not([type=radio]),select,textarea){font-size:max(16px,1em)}
+}
+
+/* ---------- 4. Modais e janelas ---------- */
+:is(.employee-modal-backdrop,.pay-notice-backdrop,.ck-celebrate){
+  padding:calc(var(--rh-modal-gap) + var(--rh-safe-top)) max(var(--rh-modal-gap),var(--rh-safe-right))
+          calc(var(--rh-modal-gap) + var(--rh-safe-bottom)) max(var(--rh-modal-gap),var(--rh-safe-left));
+  overscroll-behavior:contain;
+}
+:is(.employee-modal,.pay-notice,.ck-celebrate-card,.rh-tour-dialog){
+  max-width:100%;
+  max-height:var(--rh-modal-max-h);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+}
+/* Botões de confirmar ficam sempre visíveis no fim do modal, mesmo com formulário longo. */
+.employee-modal-actions{
+  position:sticky;
+  bottom:calc(-1 * clamp(19px,4vw,24px));
+  margin-bottom:calc(-1 * clamp(19px,4vw,24px));
+  padding:12px 0 clamp(19px,4vw,24px);
+  background:linear-gradient(#fff0,#fff 12px);
+  z-index:1;
+}
+.employee-modal{padding:clamp(19px,4vw,24px)}
+
+/* ---------- 5. Avisos fixos no rodapé (não ficam embaixo do menu inferior) ---------- */
+.cookie-bar{bottom:calc(12px + var(--rh-bottom-ui) + var(--rh-safe-bottom))}
+body:has(.emp-tabbar) .cookie-bar{bottom:calc(12px + var(--rh-bottom-ui))}
+.rv-follow-up{bottom:calc(16px + var(--rh-bottom-ui) + var(--rh-safe-bottom))}
+body:has(.emp-tabbar) .rv-follow-up{bottom:calc(16px + var(--rh-bottom-ui))}
+.ac-admin-toast{bottom:calc(24px + var(--rh-bottom-ui) + var(--rh-safe-bottom))}
+@media(max-width:700px){
+  .cookie-bar{flex-wrap:wrap}
+  .cookie-bar p{flex:1 1 100%}
+  .cookie-bar button{flex:1 1 auto;min-height:var(--rh-touch)}
+}
+
+/* ---------- 6. Teclado aberto no celular ---------- */
+/* Campo focado nunca para atrás do menu inferior ao rolar. */
+:is(input,select,textarea){scroll-margin-bottom:calc(24px + var(--rh-bottom-ui));scroll-margin-top:80px}
+/* Com o teclado aberto, o menu inferior do colaborador sai do caminho e volta ao sair do campo. */
+@media(pointer:coarse){
+  .emp-app:has(:is(input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,select):focus) .emp-tabbar,
+  .emp-app:has(:is(input:not([type=checkbox]):not([type=radio]),textarea):focus) .emp-more-sheet{display:none}
+}
+
+/* ---------- 7. Paisagem em celular ---------- */
+@media(orientation:landscape) and (max-height:520px){
+  .topbar{height:52px}
+  .content{padding-top:16px}
+  .auth-screen{place-items:start center;padding-top:calc(12px + var(--rh-safe-top))}
+  /* pouca altura: Salvar e Cancelar lado a lado para sobrar espaço para o formulário */
+  .employee-modal-actions{flex-direction:row}
+  .employee-modal-actions button{flex:1 1 0;width:auto}
+}
