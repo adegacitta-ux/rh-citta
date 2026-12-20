@@ -8,7 +8,7 @@ import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, spec
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261214-voutodos1";
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
-import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView, unavailableByDate } from "./escala-mes.mjs?v=20261214-ausencia2";
+import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView, unavailableByDate, unavailableConflictWarning } from "./escala-mes.mjs?v=20261220-conflito2";
 import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
 import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPauloIso, rainLabel, weatherIcon, WEATHER_CACHE_KEY } from "./weather.mjs?v=20261214-tempo1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
@@ -441,6 +441,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
             <p class="muted" id="unavailableInstruction">Toque em uma data futura no calendário para avisar o RH.</p>
             <form id="unavailableForm" class="emp-form" hidden>
               <input id="unavailableDate" type="hidden" required>
+              <p class="unavailable-warning" id="unavailableWarning" role="status" hidden></p>
               <input id="unavailableReason" maxlength="120" placeholder="Motivo (opcional)" aria-label="Motivo (opcional)">
               <button class="btn btn-dark emp-btn" id="unavailableSubmit" type="submit" disabled>Selecione uma data</button>
               <p class="form-error" id="unavailableError" role="alert"></p>
@@ -2854,7 +2855,10 @@ function renderShiftCalendar(){
  const dateInput=document.getElementById("unavailableDate"),submit=document.getElementById("unavailableSubmit"),form=document.getElementById("unavailableForm");
  if(dateInput)dateInput.value=availabilitySelectedDate;
  if(form)form.hidden=!availabilitySelectedDate;
- if(submit){submit.disabled=!availabilitySelectedDate;submit.textContent="Avisar RH";}
+ const warning=availabilitySelectedDate?unavailableConflictWarning(shiftCalendarState.shifts,availabilitySelectedDate):"";
+ const warnBox=document.getElementById("unavailableWarning");
+ if(warnBox){warnBox.textContent=warning;warnBox.hidden=!warning;}
+ if(submit){submit.disabled=!availabilitySelectedDate;submit.textContent=warning?"Não posso mesmo neste dia":"Avisar RH";}
 }
 function bindShiftCalendar(){
  const target=document.getElementById("myCalendar");if(!target||target.dataset.bound)return;target.dataset.bound="1";
@@ -2868,7 +2872,7 @@ function bindShiftCalendar(){
     availabilitySelectedDate=date;renderShiftCalendar();
     const error=document.getElementById("unavailableError");if(error)error.textContent="";
     const instruction=document.getElementById("unavailableInstruction");
-    if(instruction)instruction.textContent="Data selecionada: "+new Date(date+"T12:00:00").toLocaleDateString("pt-BR")+". Informe ao RH se não poderá trabalhar.";
+    if(instruction)instruction.textContent="Data selecionada: "+new Date(date+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"2-digit",year:"numeric"})+". Informe ao RH se não poderá trabalhar.";
     document.getElementById("unavailableForm")?.scrollIntoView({behavior:"smooth",block:"center"});
    }
    const row=document.querySelector('#myShifts [data-shift-date="'+CSS.escape(date)+'"]');

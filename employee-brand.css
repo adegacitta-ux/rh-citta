@@ -54,3 +54,6 @@
 .auth-screen .status-panel{background:#f8f1ef;border-color:#ead9d5}
 .cookie-bar{border-color:#e3d3ce}
 .cookie-bar .btn-dark{background:#713c36}.cookie-bar .btn-dark:hover{background:#5a2f2a}
+
+/* Aviso: marcar "não posso" num dia em que já está escalado(a). */
+.unavailable-warning{margin:0;padding:10px 12px;border-radius:8px;background:#fdf3e3;border:1px solid #ecd2a5;color:#7a4a12;font-size:13px;line-height:1.45}
