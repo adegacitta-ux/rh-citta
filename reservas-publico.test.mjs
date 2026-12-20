@@ -160,3 +160,19 @@ test("recusa, cancelamento e outra data: textos com quebra de linha real", () =>
   assert.ok(link.startsWith("https://wa.me/5519998479340?text=Ol%C3%A1%2C%20Ana"));
   assert.equal(decodeURIComponent(link.split("?text=")[1]), rej);
 });
+
+test("noite lotada: pedido aceito, mas cliente é avisado que a equipe do boteco confirma pelo WhatsApp", async () => {
+  const { fullNightNotice, FULL_NIGHT_HINT, FULL_NIGHT_DONE } = await import("./reservas-publico.mjs");
+  const cfg = normalizeConfig({ open: true, maxPeoplePerNight: 30 });
+  assert.equal(fullNightNotice(cfg, 10, 4), "");
+  assert.equal(fullNightNotice(cfg, 26, 4), "");
+  assert.equal(fullNightNotice(cfg, 27, 4), FULL_NIGHT_DONE);
+  assert.equal(fullNightNotice(cfg, 40, 2), FULL_NIGHT_DONE);
+  assert.equal(fullNightNotice(normalizeConfig({ open: true, maxPeoplePerNight: 0 }), 99, 2), "");
+  assert.match(FULL_NIGHT_DONE, /equipe do boteco/);
+  assert.match(FULL_NIGHT_DONE, /WhatsApp/);
+  assert.match(FULL_NIGHT_HINT, /ainda pode enviar/);
+  // a validação não recusa por lotação
+  const r = validateReservation({ name: "Ana", phone: "19999999999", date: "2026-12-22", people: 4, privacy: true }, cfg, "2026-12-20", 50);
+  assert.ok(r.ok, r.errors.join(","));
+});

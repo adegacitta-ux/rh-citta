@@ -3,9 +3,9 @@
 import { db } from "./firebase.js";
 import { collection, doc, getDoc, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
-  normalizeConfig, validateReservation, dateProblem, remainingSeats, publicFaq, saoPauloToday, addDays,
+  normalizeConfig, validateReservation, dateProblem, remainingSeats, fullNightNotice, FULL_NIGHT_HINT, publicFaq, saoPauloToday, addDays,
   formatDateBR, formatPhoneBR, holdAnswer, DELIVERY_URL, ADDRESS_URL, ARRIVAL_WINDOW
-} from "./reservas-publico.mjs?v=20261220-semhorario1";
+} from "./reservas-publico.mjs?v=20261220-lotada1";
 
 const $ = id => document.getElementById(id);
 const form = $("reservationForm");
@@ -59,7 +59,7 @@ async function updateDateHint() {
   if (problem) { hint.className = "rv-hint warn"; hint.textContent = problem; return; }
   try {
     const left = remainingSeats(config, await bookedOn(date));
-    if (!left) { hint.className = "rv-hint warn"; hint.textContent = "A capacidade prevista para esta data foi atingida. Você ainda pode enviar o pedido; a equipe verificará a disponibilidade e confirmará pelo WhatsApp."; }
+    if (!left) { hint.className = "rv-hint warn"; hint.textContent = FULL_NIGHT_HINT; }
     else if (left <= 10) { hint.className = "rv-hint warn"; hint.textContent = "Poucos lugares previstos para esta data. O pedido depende de confirmação da equipe pelo WhatsApp."; }
   } catch (error) { console.warn("ocupação", error); }
 }
@@ -132,11 +132,13 @@ form.addEventListener("submit", async event => {
     const done = $("doneNote");
     done.hidden = false;
     const hold = holdAnswer(config);
+    const full = fullNightNotice(config, booked, data.people);
     // A reserva só vale depois que a equipe confirma pelo WhatsApp (pedido do Ronan, 14/12/2026).
     done.innerHTML = '<div class="rv-check">✓</div><h2>Pedido de reserva enviado!</h2><p>Obrigado, ' + escapeHtml(data.name.split(" ")[0]) + '. <b>Este pedido ainda não é uma reserva confirmada.</b> Vamos verificar a disponibilidade, a capacidade do salão e a organização das mesas e entraremos em contato pelo WhatsApp ' + escapeHtml(formatPhoneBR(data.phone)) + ' para confirmar ou combinar outra opção.</p>' +
       '<dl><dt>Data</dt><dd>' + escapeHtml(formatDateBR(data.date)) + '</dd><dt>Chegada</dt><dd>' + escapeHtml(ARRIVAL_WINDOW.charAt(0).toUpperCase() + ARRIVAL_WINDOW.slice(1)) + '</dd>' +
       '<dt>Pessoas</dt><dd>' + data.people + '</dd><dt>WhatsApp</dt><dd>' + escapeHtml(formatPhoneBR(data.phone)) + '</dd>' +
       (data.accessibilityNeeded ? '<dt>Acessibilidade</dt><dd>Sim' + (data.accessibilityNotes ? ' — ' + escapeHtml(data.accessibilityNotes) : '') + '</dd>' : '') + '</dl>' +
+      (full ? '<p class="rv-hint warn">' + escapeHtml(full) + '</p>' : '') +
       (hold ? '<p class="rv-hint">' + escapeHtml(hold) + '</p>' : '') +
       '<p class="rv-hint">Precisa mudar ou cancelar? É só responder no WhatsApp.</p>';
     done.scrollIntoView({ behavior: "smooth", block: "start" });
