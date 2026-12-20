@@ -8,7 +8,7 @@ import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, spec
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261214-voutodos1";
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
-import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView, unavailableByDate, unavailableConflictWarning } from "./escala-mes.mjs?v=20261220-conflito2";
+import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView, unavailableByDate, unavailableConflictWarning, shiftsToDeclineOn } from "./escala-mes.mjs?v=20261220-naovou1";
 import { SWAP_STATUS, canRequestSwap, buildSwapRequest, swapsICanCover, swapView, approvedShiftPatch } from "./trocas.mjs?v=20261220-troca1";
 import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
 import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPauloIso, rainLabel, weatherIcon, WEATHER_CACHE_KEY } from "./weather.mjs?v=20261214-tempo1";
@@ -2778,7 +2778,11 @@ function renderShiftMonthNotify(people,{start,end,role,confirmed=false}){
 async function submitUnavailable(event,user,employeeId=user.uid){
  event.preventDefault();const form=event.currentTarget,err=document.getElementById("unavailableError"),date=form.unavailableDate.value,reason=form.unavailableReason.value.trim();
  if(!date){err.textContent="Informe a data.";return;}
- try{const id=employeeId+"_"+date;await setDoc(doc(db,"availability",id),{uid:employeeId,date,reason,status:"reported",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});sendAbsenceNotice(employeeId,"off_added",date,id,reason);form.reset();availabilitySelectedDate="";err.textContent="Folga avisada ao RH.";await loadEmployeeAgenda(user,employeeId);}
+ try{const id=employeeId+"_"+date;const toDecline=shiftsToDeclineOn(shiftCalendarState.shifts,date);await setDoc(doc(db,"availability",id),{uid:employeeId,date,reason,status:"reported",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+  // Dia em que estava escalado(a): a escala vira "Não vou" e o RH recebe um aviso só (de recusa, com o motivo).
+  let declined=0;for(const shift of toDecline){try{await updateDoc(doc(db,"shifts",shift.id),{responseStatus:"declined",responseAt:serverTimestamp()});declined++;sendAbsenceNotice(employeeId,"declined",date,shift.id,reason);}catch(e){console.error("RH Città - escala não mudou para Não vou:",e);}}
+  if(!declined)sendAbsenceNotice(employeeId,"off_added",date,id,reason);
+  form.reset();availabilitySelectedDate="";err.textContent=declined?"Folga avisada ao RH. Sua escala desse dia ficou como Não vou.":toDecline.length?"Folga avisada ao RH, mas a escala desse dia não mudou. Toque em Não vou na escala.":"Folga avisada ao RH.";await loadEmployeeAgenda(user,employeeId);}
  catch(error){console.error(error);err.textContent="Não foi possível registrar. Tente novamente.";}
 }
 async function removeAvailability(id,user=null){
