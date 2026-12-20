@@ -45,6 +45,7 @@
     .rv-consent input{width:18px;min-height:18px;margin-top:2px;flex:0 0 auto;accent-color:var(--wine)}
     .rv-hint{font-size:12px;font-weight:500;color:var(--muted);min-height:1em}
     .rv-hint.warn{color:#a35a1f}.rv-hint.full{color:#a3332b}
+    .rv-arrival{margin:0;padding:10px 12px;border-radius:12px;background:#f6efe6;color:#5b2f2a;font-size:13px;line-height:1.4}
     .rv-btn{min-height:50px;border:0;border-radius:12px;background:var(--wine);color:#fff;font:700 16px "DM Sans",Arial,sans-serif;cursor:pointer}
     .rv-btn:disabled{opacity:.6;cursor:default}
     .rv-msg{padding:12px 14px;border-radius:10px;font-size:14px}
@@ -78,11 +79,9 @@
       <form id="reservationForm" hidden novalidate>
         <label>Seu nome<input id="rvName" maxlength="80" autocomplete="name" required></label>
         <label>WhatsApp com DDD<input id="rvPhone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="(19) 99999-9999" required></label>
-        <div class="rv-row">
-          <label>Data<input id="rvDate" type="date" required></label>
-          <label>Horário<select id="rvTime" required></select></label>
-        </div>
+        <label>Data<input id="rvDate" type="date" required></label>
         <span class="rv-hint" id="dateHint" aria-live="polite"></span>
+        <p class="rv-arrival" id="arrivalNote">🕔 Não trabalhamos com horário marcado: vocês podem chegar <b>entre 17h e 20h</b>.</p>
         <label>Quantas pessoas
           <span class="rv-people"><button type="button" id="peopleMinus" aria-label="Menos uma pessoa">−</button><input id="rvPeople" type="number" inputmode="numeric" min="1" value="2" required><button type="button" id="peoplePlus" aria-label="Mais uma pessoa">+</button></span>
         </label>
@@ -112,6 +111,6 @@
     </section>
     <p class="rv-foot">Seus dados ficam só com a administração do Città. Sem cookies de propaganda. <a href="./privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>
   </main>
-  <script type="module" src="./reservar.js?v=20261214-lotacao1"></script>
+  <script type="module" src="./reservar.js?v=20261220-semhorario1"></script>
 </body>
 </html>

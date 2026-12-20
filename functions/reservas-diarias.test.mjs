@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { updateReservationDescription } from "./reservas-diarias.mjs";
+import { updateReservationDescription, reservationDescriptionLine } from "./reservas-diarias.mjs";
 
 test("adiciona reserva à descrição sem apagar conteúdo existente", () => {
   const result = updateReservationDescription("RESERVAS\nCarlos - 4 pessoas", {}, "r1", {
@@ -40,4 +40,9 @@ test("inclui observação de acessibilidade na linha da reserva", () => {
     name: "Joana", people: 2, accessibilityNeeded: true, accessibilityNotes: "Cadeira de rodas"
   });
   assert.match(result.description, /ACESSIBILIDADE: Cadeira de rodas/);
+});
+
+test("linha de pedido do site sem horário (chegada 17h–20h) não mostra horário vazio", () => {
+  const line = reservationDescriptionLine({ source: "site", date: "2026-12-19", name: "Ana Souza", phone: "19988887777", people: 3, note: "" });
+  assert.equal(line, "Ana Souza - 3 pessoas (WhatsApp 19988887777)");
 });

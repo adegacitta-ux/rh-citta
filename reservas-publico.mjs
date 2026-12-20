@@ -7,11 +7,16 @@ export const DELIVERY_URL = "https://cittabotecodevinhos.saipos.com/home";
 export const ADDRESS_URL = "https://maps.app.goo.gl/cRDLGqDh521WbKmFA";
 export const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
+// Sem horário marcado (pedido do Ronan, PR 147, 18/12/2026): o cliente escolhe só a data e pode chegar nesta janela.
+// Pedidos antigos que ainda têm `time` continuam mostrando o horário escolhido.
+export const ARRIVAL_WINDOW = "entre 17h e 20h";
+export const ARRIVAL_WINDOW_SHORT = "17h–20h";
+
 // Perguntas iniciais pedidas pelo Ronan (13/12/2026). Respostas em branco não aparecem para o cliente.
 export const DEFAULT_FAQ = [
   { q: "Qual o horário de funcionamento?", a: "", hint: "Ex.: Quarta a sábado, das 18h à 0h. Domingo, das 12h às 18h." },
   { q: "Quem reserva ganha alguma coisa?", a: "", hint: "Ex.: Aniversariante do mês ganha uma taça de vinho (apresentar documento)." },
-  { q: "Até que horas a mesa fica reservada?", a: "", hint: "Ex.: Seguramos a mesa por 30 minutos após o horário marcado." }
+  { q: "Até que horas a mesa fica reservada?", a: "", hint: "Ex.: Seguramos a mesa até as 20h30." }
 ];
 
 export const DEFAULT_CONFIG = {
@@ -108,7 +113,6 @@ export function validateReservation(form, config, today, booked) {
   if (phone.length < 10 || phone.length > 13) errors.push("Informe um WhatsApp com DDD.");
   const dp = dateProblem(config, form.date, today);
   if (dp) errors.push(dp);
-  if (!config.times.includes(form.time)) errors.push("Escolha um horário.");
   if (!Number.isInteger(people) || people < 1) errors.push("Informe quantas pessoas.");
   else if (people > config.maxPeoplePerReservation) errors.push("Para mais de " + config.maxPeoplePerReservation + " pessoas, fale com a gente no WhatsApp.");
 
@@ -116,7 +120,7 @@ export function validateReservation(form, config, today, booked) {
   return {
     ok: errors.length === 0,
     errors,
-    data: { name, phone, date: form.date, time: form.time, people, note, accessibilityNeeded, accessibilityNotes }
+    data: { name, phone, date: form.date, people, note, accessibilityNeeded, accessibilityNotes }
   };
 }
 
@@ -159,9 +163,12 @@ export function autoReplyText(url = PUBLIC_RESERVATION_URL) {
 export function confirmationMessage(reservation, holdText = "") {
   const first = String(reservation.name || "").trim().split(/\s+/)[0] || "";
   const people = Number(reservation.people) || 0;
+  const when = reservation.time
+    ? ": " + formatDateBR(reservation.date) + " às " + reservation.time + ", "
+    : " para " + formatDateBR(reservation.date) + ", com chegada *" + ARRIVAL_WINDOW + "*, ";
   return [
     "Olá" + (first ? ", " + first : "") + "! Aqui é do Città Boteco de Vinhos 🍷",
-    "Sua reserva está *confirmada*: " + formatDateBR(reservation.date) + " às " + reservation.time + ", " + people + (people === 1 ? " pessoa." : " pessoas."),
+    "Sua reserva está *confirmada*" + when + people + (people === 1 ? " pessoa." : " pessoas."),
     holdText ? holdText : "",
     "Se precisar mudar ou cancelar, é só responder aqui. Até lá!"
   ].filter(Boolean).join("\n");
@@ -184,7 +191,7 @@ export function reminderMessage(reservation, holdText = "") {
   if (!/\p{L}/u.test(first)) first = "";
   else if (first === first.toUpperCase()) first = first.charAt(0) + first.slice(1).toLowerCase();
   const people = Number(reservation.people) || 0;
-  const when = reservation.time ? "hoje às " + reservation.time : "hoje à noite";
+  const when = reservation.time ? "hoje às " + reservation.time : "hoje, " + ARRIVAL_WINDOW;
   return [
     "Olá" + (first ? ", " + first : "") + "! Aqui é do Città Boteco de Vinhos 🍷",
     "Passando para lembrar da sua reserva: te esperamos *" + when + "*" + (people ? " (" + people + (people === 1 ? " pessoa)." : " pessoas).") : "."),
@@ -205,4 +212,49 @@ export function reminderLink(reservation, holdText = "") {
   const text = "?text=" + encodeURIComponent(reminderMessage(reservation, holdText));
   const phone = onlyDigits(reservation.phone);
   return (phone ? whatsappLink(phone) : "https://wa.me/") + text;
+}
+
+function firstName(reservation) {
+  return String(reservation.name || "").trim().split(/\s+/)[0] || "";
+}
+function greeting(reservation) {
+  const first = firstName(reservation);
+  return "Olá" + (first ? ", " + first : "") + "! Aqui é do Città Boteco de Vinhos 🍷";
+}
+function requestedLabel(reservation) {
+  return formatDateBR(reservation.date) + (reservation.time ? " às " + reservation.time : "");
+}
+
+// Recusa de um pedido do site que ainda não foi confirmado.
+export function rejectionMessage(reservation) {
+  return [
+    greeting(reservation),
+    "Agradecemos pelo seu pedido de reserva para " + requestedLabel(reservation) + ".",
+    "Infelizmente, não conseguiremos receber vocês nessa data.",
+    "Esperamos ter a oportunidade de receber vocês em outra ocasião!"
+  ].join("\n");
+}
+
+// Cancelamento, pela casa, de uma reserva que já estava confirmada.
+export function cancellationMessage(reservation) {
+  return [
+    greeting(reservation),
+    "Precisamos cancelar sua reserva para " + requestedLabel(reservation) + ".",
+    "Pedimos desculpas pelo transtorno. Se quiser, podemos ver outra data por aqui.",
+    "Agradecemos pela compreensão."
+  ].join("\n");
+}
+
+// Sugestão de outra data para um pedido que não dá para confirmar como veio.
+export function alternativeMessage(reservation, alternative) {
+  return [
+    greeting(reservation),
+    "Sobre seu pedido de reserva para " + requestedLabel(reservation) + ", infelizmente não conseguimos confirmar essa data.",
+    "Podemos oferecer: " + String(alternative || "").trim() + ".",
+    "Vocês podem chegar " + ARRIVAL_WINDOW + ". Essa alternativa também depende da confirmação de vocês. Pode nos responder por aqui?"
+  ].join("\n");
+}
+
+export function messageLink(phone, message) {
+  return whatsappLink(phone) + "?text=" + encodeURIComponent(message);
 }
