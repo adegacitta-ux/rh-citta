@@ -191,6 +191,86 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Troca de escala entre colegas (20/12/2026). Id do documento = id da escala (um pedido por escala).
+    // Quem está escalado pede; um colega ativo aceita cobrir; só o RH aprova e muda a escala
+    // (a escala continua com regra própria: colaborador não troca o dono). Ninguém apaga.
+    function swapShift(shiftId) {
+      return get(/databases/$(database)/documents/shifts/$(shiftId)).data;
+    }
+    function swapCopiesShift(shiftId) {
+      let s = swapShift(shiftId);
+      let d = request.resource.data;
+      return d.shiftId == shiftId
+        && d.date == s.date
+        && d.start == s.get('start', '')
+        && d.end == s.get('end', '')
+        && d.role == s.get('role', '');
+    }
+    function validSwapRequest(shiftId) {
+      let d = request.resource.data;
+      let me = employeeIdForAuth();
+      return isActiveEmployee()
+        && d.keys().hasOnly(['shiftId','date','start','end','role','fromId','fromName','toId','toName','note','status','createdAt','updatedAt'])
+        && d.keys().hasAll(['shiftId','date','start','end','role','fromId','fromName','toId','toName','note','status','createdAt','updatedAt'])
+        && exists(/databases/$(database)/documents/shifts/$(shiftId))
+        && swapShift(shiftId).uid == me
+        && swapShift(shiftId).get('status', 'scheduled') != 'cancelled'
+        && swapShift(shiftId).get('responseStatus', 'pending') != 'declined'
+        && swapCopiesShift(shiftId)
+        && d.date is string
+        && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && timestamp.date(int(d.date[0:4]), int(d.date[5:7]), int(d.date[8:10])) >= (request.time - duration.value(3, 'h')).date()
+        && d.fromId == me
+        && d.fromName is string && d.fromName.size() >= 1 && d.fromName.size() <= 100
+        && d.toId == null && d.toName == null
+        && d.note is string && d.note.size() <= 120
+        && d.status == 'open'
+        && d.updatedAt == request.time;
+    }
+    match /shift_swaps/{shiftId} {
+      // Pedido aberto: qualquer colaborador ativo vê (data, horário, função e nome de quem pediu),
+      // para poder cobrir. Os demais, só quem pediu, quem aceitou e o RH.
+      allow get, list: if isAdmin()
+        || (isActiveEmployee() && (resource.data.status == 'open'
+          || resource.data.fromId == employeeIdForAuth()
+          || resource.data.toId == employeeIdForAuth()));
+      allow create: if validSwapRequest(shiftId) && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        // Reabrir depois de cancelado ou recusado (mesmo documento, dados novos da escala).
+        || (resource.data.status in ['cancelled', 'rejected']
+          && resource.data.fromId == employeeIdForAuth()
+          && validSwapRequest(shiftId)
+          && request.resource.data.createdAt == resource.data.createdAt)
+        // Quem pediu desiste (antes do RH decidir).
+        || (isActiveEmployee()
+          && resource.data.fromId == employeeIdForAuth()
+          && resource.data.status in ['open', 'accepted']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && request.resource.data.status == 'cancelled'
+          && request.resource.data.updatedAt == request.time)
+        // Colega aceita cobrir um pedido aberto que não é dele.
+        || (isActiveEmployee()
+          && resource.data.status == 'open'
+          && resource.data.fromId != employeeIdForAuth()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'toId', 'toName', 'updatedAt'])
+          && request.resource.data.status == 'accepted'
+          && request.resource.data.toId == employeeIdForAuth()
+          && request.resource.data.toName is string
+          && request.resource.data.toName.size() >= 1
+          && request.resource.data.toName.size() <= 100
+          && request.resource.data.updatedAt == request.time)
+        // Quem aceitou desiste (antes do RH decidir): o pedido volta a ficar aberto.
+        || (isActiveEmployee()
+          && resource.data.status == 'accepted'
+          && resource.data.toId == employeeIdForAuth()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'toId', 'toName', 'updatedAt'])
+          && request.resource.data.status == 'open'
+          && request.resource.data.toId == null
+          && request.resource.data.toName == null
+          && request.resource.data.updatedAt == request.time);
+      allow delete: if false;
+    }
+
     // Indisponibilidades: colaborador registra e consulta as próprias; RH consulta todas.
     match /availability/{requestId} {
       allow read: if isAdmin() || (isActiveEmployee()
@@ -1188,7 +1268,8 @@ service cloud.firestore {
         && collectionId != 'academy_courses'
         && collectionId != 'academy_lessons'
         && collectionId != 'academy_results'
-        && collectionId != 'academy_keys';
+        && collectionId != 'academy_keys'
+        && collectionId != 'shift_swaps';
     }
   }
 }

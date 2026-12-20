@@ -1942,3 +1942,4 @@ button.gm-stage{cursor:pointer}
 .unavailable-day{margin:0 0 14px}
 .unavailable-day-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 6px}
 .unavailable-day-heading span{font-size:12px;color:#77756f}
+.swap-panel{margin-top:16px}.swap-admin-row.is-ready{background:#fdf8ee}

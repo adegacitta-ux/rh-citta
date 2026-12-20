@@ -9,6 +9,7 @@ import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mj
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261214-voutodos1";
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView, unavailableByDate, unavailableConflictWarning, shiftsToDeclineOn } from "./escala-mes.mjs?v=20261220-naovou1";
+import { SWAP_STATUS, canRequestSwap, buildSwapRequest, swapsICanCover, swapView, approvedShiftPatch } from "./trocas.mjs?v=20261220-troca1";
 import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
 import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPauloIso, rainLabel, weatherIcon, WEATHER_CACHE_KEY } from "./weather.mjs?v=20261214-tempo1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
@@ -374,7 +375,9 @@ function employeeAndroidApp(){
  try{standalone=window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone===true;}catch(e){}
  return isAndroidInstalledApp(navigator.userAgent,standalone);
 }
+let employeeSwapName="";
 function renderEmployeeHome(user,profile,employeeId=user.uid){
+ employeeSwapName=String(profile?.fullName||user?.displayName||"Colaborador").trim();
   const goalsOpen=employeeGoalsEligible(profile);
   employeeTabsOpen=EMPLOYEE_TABS.filter(t=>goalsOpen||!t.afterSixMonths);
   const name=String(profile.fullName||user.displayName||"").trim();
@@ -447,6 +450,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
               <p class="form-error" id="unavailableError" role="alert"></p>
             </form>
           </div>
+          <div class="employee-agenda-section" id="swapOffersSection" hidden><h3>Trocas de escala</h3><p class="muted">Pedidos de colegas e trocas aprovadas. Se você cobrir alguém, o RH ainda precisa aprovar.</p><div id="swapOffers"></div></div>
           <div class="employee-agenda-section"><h3>Detalhes das escalas</h3><div id="myShifts"><p class="muted">Carregando…</p></div></div>
           <div class="employee-agenda-section">
             <h3>Minhas indisponibilidades</h3>
@@ -556,7 +560,9 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   document.getElementById("myShifts").addEventListener("click",event=>{
     const button=event.target.closest("[data-respond-shift]");
     if(button)respondToShift(button.dataset.respondShift,button.dataset.response,user,employeeId);
+    handleSwapClick(event,user,employeeId);
   });
+  document.getElementById("swapOffers")?.addEventListener("click",event=>handleSwapClick(event,user,employeeId));
 }
 // --- Colaborador: "Quanto tenho a receber" (mesmo cálculo da tela Pagar, só com os próprios dados) ---
 const EMPLOYEE_EARNINGS_DAYS=62;
@@ -2169,6 +2175,7 @@ function activeAgendaTemplate(){
  <label>Função / observação<input id="shiftRole" maxlength="100" placeholder="Ex.: salão, cozinha, bar"></label>
  </div><p class="form-error" id="shiftError" role="alert"></p><button class="btn btn-dark" id="saveShiftBtn" type="submit">Adicionar à agenda</button> <button class="btn btn-outline" id="cancelShiftEdit" type="button" hidden>Cancelar edição</button></form><div id="shiftNotify" class="shift-notify" aria-live="polite"></div></div>
  <div class="panel unavailable-panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Quem não pode vir</h2><p class="muted">Dias que os freelancers marcaram no app que não podem trabalhar. Também aparecem em cada dia das escalas abaixo e ao escolher a data.</p><div id="unavailableList"><p class="muted">Carregando...</p></div></div>
+ <div class="panel swap-panel" id="swapPanel" hidden><div class="eyebrow">TROCAS</div><h2>Trocas de escala</h2><p class="muted">Pedidos dos freelancers. Quando um colega aceita cobrir, aprove para a escala passar para ele (já confirmada). Recusar mantém a escala com quem pediu.</p><div id="swapAdminList"></div></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PROGRAMAÇÃO</div><h2>Escalas cadastradas</h2></div><button class="btn btn-dark" id="refreshAgenda">Atualizar</button></div><div id="shiftConfirmationAlerts" aria-live="polite"></div><div id="monthNotice"></div><div id="shiftList"><p class="muted">Carregando escalas...</p></div></div>
 `;
 }
@@ -2491,6 +2498,45 @@ function renderShiftNotify(created){
  refreshWhatsappQueues();
 }
 
+// --- Troca de escala (RH): aprovar ou recusar. Aprovar grava escala e troca no mesmo lote. ---
+async function loadAdminSwaps(){
+ const panel=document.getElementById("swapPanel"),list=document.getElementById("swapAdminList");if(!panel||!list)return;
+ try{
+  const snap=await getDocs(query(collection(db,"shift_swaps"),where("status","in",[SWAP_STATUS.open,SWAP_STATUS.accepted])));
+  const today=todayKey();
+  const rows=snap.docs.map(d=>({id:d.id,...d.data()})).filter(w=>(w.date||"")>=today).sort((a,b)=>(b.status===SWAP_STATUS.accepted)-(a.status===SWAP_STATUS.accepted)||a.date.localeCompare(b.date));
+  panel.hidden=!rows.length;
+  list.innerHTML=rows.map(w=>{
+   const head=`<b>${escapeHtml(dateLabel(w.date))} • ${escapeHtml(shiftTimeLabel(w))}${w.role?" • "+escapeHtml(w.role):""}</b>`;
+   const note=w.note?` • “${escapeHtml(w.note)}”`:"";
+   if(w.status===SWAP_STATUS.accepted)return `<article class="agenda-row swap-admin-row is-ready"><div>${head}<small>${escapeHtml(w.fromName||"Freelancer")} pediu troca${note}. ${escapeHtml(w.toName||"Um colega")} aceitou cobrir.</small></div><div class="agenda-row-actions"><button type="button" class="btn btn-dark btn-small" data-swap-approve="${escapeHtml(w.id)}">Aprovar</button><button type="button" class="text-button agenda-action" data-swap-reject="${escapeHtml(w.id)}">Recusar</button></div></article>`;
+   return `<article class="agenda-row swap-admin-row"><div>${head}<small>${escapeHtml(w.fromName||"Freelancer")} pediu troca${note}. Ainda ninguém aceitou.</small></div><div class="agenda-row-actions"><span class="agenda-tag">Esperando colega</span><button type="button" class="text-button agenda-action" data-swap-reject="${escapeHtml(w.id)}">Recusar</button></div></article>`;
+  }).join("");
+  if(!list.dataset.bound){list.dataset.bound="1";list.addEventListener("click",handleAdminSwapClick);}
+ }catch(error){console.error("RH Città - trocas:",error);panel.hidden=false;list.innerHTML='<p class="form-error">Não foi possível carregar as trocas.</p>';}
+}
+async function handleAdminSwapClick(event){
+ const el=event.target.closest("[data-swap-approve],[data-swap-reject]");if(!el)return;
+ const id=el.dataset.swapApprove||el.dataset.swapReject;el.disabled=true;
+ try{
+  const swapRef=doc(db,"shift_swaps",id);const swapSnap=await getDoc(swapRef);if(!swapSnap.exists())throw new Error("troca não encontrada");
+  const swap={id,...swapSnap.data()};
+  const decided={decidedAt:serverTimestamp(),decidedBy:auth.currentUser?.uid||"",updatedAt:serverTimestamp()};
+  if(el.dataset.swapApprove){
+   if(swap.status!==SWAP_STATUS.accepted||!swap.toId)throw new Error("troca ainda sem colega");
+   const shiftSnap=await getDoc(doc(db,"shifts",swap.shiftId));
+   const shift=shiftSnap.exists()?shiftSnap.data():null;
+   if(!shift||shift.uid!==swap.fromId||shift.status==="cancelled"||shift.date!==swap.date){el.insertAdjacentHTML("afterend",'<p class="form-error">A escala mudou desde o pedido. Recuse e peça um novo.</p>');return;}
+   const batch=writeBatch(db);
+   batch.update(doc(db,"shifts",swap.shiftId),approvedShiftPatch(swap,serverTimestamp()));
+   batch.update(swapRef,{status:SWAP_STATUS.approved,...decided});
+   await batch.commit();
+  }else{
+   await updateDoc(swapRef,{status:SWAP_STATUS.rejected,...decided});
+  }
+  await loadActiveAgenda();
+ }catch(error){console.error("RH Città - decisão da troca:",error);el.disabled=false;el.insertAdjacentHTML("afterend",'<p class="form-error">Não foi possível concluir. Atualize e tente de novo.</p>');}
+}
 async function loadActiveAgenda(){
  const select=document.getElementById("shiftEmployee");const buttons=document.getElementById("shiftEmployeeButtons");if(!select||!buttons)return;
  try{
@@ -2547,6 +2593,7 @@ async function loadActiveAgenda(){
   const unavailableList=document.getElementById("unavailableList");
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   const offGroups=unavailableByDate(requests,names);
+  loadAdminSwaps();
   unavailableList.innerHTML=offGroups.size?[...offGroups.entries()].map(([date,people])=>`<section class="unavailable-day"><div class="unavailable-day-heading"><b>${dateLabel(date)}</b><span>${people.length} ${people.length===1?"pessoa não pode":"pessoas não podem"}</span></div>${people.map(u=>`<article class="agenda-row"><div><b>${escapeHtml(u.name)}</b><small>${u.reason?"Motivo: "+escapeHtml(u.reason):"Sem motivo informado"}</small></div><div class="agenda-row-actions"><span class="agenda-tag unavailable-tag">Não pode</span><button type="button" class="text-button agenda-action" data-remove-availability="${escapeHtml(u.id)}">Remover</button></div></article>`).join("")}</section>`).join(""):'<p class="muted">Ninguém marcou que não pode vir de hoje em diante.</p>';
  }catch(error){console.error("Erro ao carregar agenda:",error);document.getElementById("shiftList").innerHTML='<p class="form-error">Não foi possível carregar a agenda. Confira as regras do Firestore.</p>';}
 }
@@ -2886,6 +2933,55 @@ function bindShiftCalendar(){
 }
 let availabilitySelectedDate="";
 let availabilityCalendarDates=new Set();
+// --- Troca de escala (colaborador): pedir, cobrir, desistir. Só o RH aprova e muda a escala. ---
+let employeeSwapCache=[];
+async function loadEmployeeSwaps(employeeId){
+ const col=collection(db,"shift_swaps");
+ const results=await Promise.allSettled([getDocs(query(col,where("fromId","==",employeeId))),getDocs(query(col,where("toId","==",employeeId))),getDocs(query(col,where("status","==",SWAP_STATUS.open)))]);
+ const map=new Map();results.forEach(r=>{if(r.status==="fulfilled")r.value.docs.forEach(d=>map.set(d.id,{id:d.id,...d.data()}));else console.warn("RH Città - trocas:",r.reason?.code||r.reason);});
+ return [...map.values()];
+}
+function swapShiftBlock(shift,swap,employeeId,today){
+ const view=swap?swapView(swap,employeeId):null;
+ const form=label=>`<details class="shift-swap"><summary>${label}</summary><div class="shift-swap-form emp-form"><input maxlength="120" placeholder="Recado para os colegas (opcional)" aria-label="Recado para os colegas" data-swap-note="${escapeHtml(shift.id)}"><button type="button" class="btn btn-outline btn-small" data-swap-request="${escapeHtml(shift.id)}">Pedir troca</button><small class="muted">Um colega aceita cobrir e o RH aprova. Até lá a escala continua sua.</small></div></details>`;
+ if(view){
+  const actions=(view.canCancel?`<button type="button" class="text-button" data-swap-cancel="${escapeHtml(swap.shiftId)}">Cancelar pedido de troca</button>`:"")+(view.canReopen&&canRequestSwap(shift,employeeId,today)?form("Pedir troca de novo"):"");
+  return `<span class="shift-swap-status ${view.cls}">${escapeHtml(view.label)}</span>${actions}`;
+ }
+ return canRequestSwap(shift,employeeId,today)?form("Preciso trocar este dia"):"";
+}
+function renderSwapOffers(swaps,employeeId,myFuture,today){
+ const section=document.getElementById("swapOffersSection"),target=document.getElementById("swapOffers");if(!section||!target)return;
+ const busy=myFuture.filter(s=>s.responseStatus!=="declined").map(s=>s.date);
+ const offers=swapsICanCover(swaps,employeeId,busy,today);
+ const covering=swaps.filter(w=>w.toId===employeeId&&w.status===SWAP_STATUS.accepted&&w.date>=today).sort((a,b)=>a.date.localeCompare(b.date));
+ const when=w=>`${escapeHtml(clockShortDateLabel(new Date(w.date+"T12:00:00")))} • ${escapeHtml(shiftTimeLabel(w))}${w.role?" • "+escapeHtml(w.role):""}`;
+ const handedOver=swaps.filter(w=>w.fromId===employeeId&&w.status===SWAP_STATUS.approved&&w.date>=today).sort((a,b)=>a.date.localeCompare(b.date));
+ const rows=[...handedOver.map(w=>`<article class="agenda-row swap-offer is-done"><div><b>${when(w)}</b><small>Troca aprovada • ${escapeHtml(w.toName||"um colega")} vai no seu lugar</small></div></article>`),...covering.map(w=>`<article class="agenda-row swap-offer is-mine"><div><b>${when(w)}</b><small>Você vai cobrir ${escapeHtml(w.fromName||"um colega")} • esperando o RH aprovar</small></div><button type="button" class="text-button agenda-action" data-swap-withdraw="${escapeHtml(w.shiftId)}">Desistir</button></article>`),
+  ...offers.map(w=>`<article class="agenda-row swap-offer"><div><b>${when(w)}</b><small>${escapeHtml(w.fromName||"Um colega")} precisa de alguém${w.note?" • “"+escapeHtml(w.note)+"”":""}</small></div><button type="button" class="btn btn-dark btn-small" data-swap-accept="${escapeHtml(w.shiftId)}">Posso cobrir</button></article>`)];
+ section.hidden=!rows.length;target.innerHTML=rows.join("");
+}
+async function handleSwapClick(event,user,employeeId){
+ const el=event.target.closest("[data-swap-request],[data-swap-cancel],[data-swap-accept],[data-swap-withdraw]");if(!el)return;
+ el.disabled=true;
+ try{
+  if(el.dataset.swapRequest){
+   const shiftId=el.dataset.swapRequest,shift=shiftCalendarState.shifts.find(s=>s.id===shiftId);if(!shift)return;
+   const note=document.querySelector('[data-swap-note="'+CSS.escape(shiftId)+'"]')?.value||"";
+   const existing=employeeSwapCache.find(w=>w.shiftId===shiftId&&w.fromId===employeeId);
+   const data=buildSwapRequest({...shift,id:shiftId},{fullName:employeeSwapName},note,serverTimestamp());
+   if(existing&&existing.createdAt)data.createdAt=existing.createdAt;
+   await setDoc(doc(db,"shift_swaps",shiftId),data);
+  }else if(el.dataset.swapCancel){
+   await updateDoc(doc(db,"shift_swaps",el.dataset.swapCancel),{status:SWAP_STATUS.cancelled,updatedAt:serverTimestamp()});
+  }else if(el.dataset.swapAccept){
+   await updateDoc(doc(db,"shift_swaps",el.dataset.swapAccept),{status:SWAP_STATUS.accepted,toId:employeeId,toName:employeeSwapName.slice(0,100)||"Colega",updatedAt:serverTimestamp()});
+  }else if(el.dataset.swapWithdraw){
+   await updateDoc(doc(db,"shift_swaps",el.dataset.swapWithdraw),{status:SWAP_STATUS.open,toId:null,toName:null,updatedAt:serverTimestamp()});
+  }
+  await loadEmployeeAgenda(user,employeeId);
+ }catch(error){console.error("RH Città - troca de escala:",error);el.disabled=false;el.insertAdjacentHTML("afterend",'<p class="form-error" role="alert">Não foi possível concluir. Atualize a Agenda e tente de novo.</p>');}
+}
 async function loadEmployeeAgenda(user,employeeId=user.uid){
  const shiftsTarget=document.getElementById("myShifts"),unavailableTarget=document.getElementById("myUnavailable");if(!shiftsTarget||!unavailableTarget)return;
  const today=todayKey();
@@ -2902,15 +2998,19 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
  employeeShiftStatus.clear();allShifts.forEach(s=>employeeShiftStatus.set(s.id,{date:s.date,responseStatus:s.responseStatus}));
  const future=allShifts.filter(s=>(s.date||"")>=today&&s.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
  shiftCalendarState.shifts=allShifts;shiftCalendarState.today=today;
+ let swaps=[];if(!shiftsError){try{swaps=await loadEmployeeSwaps(employeeId);}catch(error){console.error("RH Città - falha ao carregar trocas:",error);}}
+ employeeSwapCache=swaps;
+ const mySwapByShift=new Map(swaps.filter(w=>w.fromId===employeeId).map(w=>[w.shiftId,w]));
  if(!shiftCalendarState.month)shiftCalendarState.month=today.slice(0,7);
  shiftsTarget.innerHTML=shiftsError?'<p class="form-error">Não foi possível carregar as escalas. Tente atualizar a Agenda.</p>':future.length?future.map(s=>{
   const view=shiftResponseView(s.responseStatus,s.autoConfirmed===true);
   const buttons=`<div class="shift-response-actions">${view.actions.map(a=>`<button type="button" class="btn ${a.primary?"btn-dark":"btn-outline"}" data-respond-shift="${escapeHtml(s.id)}" data-response="${a.response}">${a.label}</button>`).join("")}</div>`;
-  return `<article class="agenda-row employee-shift-row${view.answered?" is-answered":""}" data-shift-date="${escapeHtml(s.date)}"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${view.cls}">${view.label}</span></div>${view.answered?`<details class="shift-change"><summary>${view.changeLabel}</summary>${buttons}</details>`:buttons}</article>`;
+  return `<article class="agenda-row employee-shift-row${view.answered?" is-answered":""}" data-shift-date="${escapeHtml(s.date)}"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${view.cls}">${view.label}</span>${swapShiftBlock(s,mySwapByShift.get(s.id),employeeId,today)}</div>${view.answered?`<details class="shift-change"><summary>${view.changeLabel}</summary>${buttons}</details>`:buttons}</article>`;
  }).join(""):'<p class="muted">Nenhuma escala marcada.</p>';
  const badge=document.getElementById("employeeAgendaBadge");
  if(badge){const pending=future.filter(s=>!s.responseStatus||s.responseStatus==="pending").length;badge.hidden=!!shiftsError||!pending;badge.textContent=pending?String(pending):"";}
  renderShiftPrompt(shiftsError?[]:pendingShiftPrompt(future,today));
+ renderSwapOffers(swaps,employeeId,future,today);
  availabilityCalendarDates=new Set(requests.map(u=>u.date));
  renderShiftCalendar();
  unavailableTarget.innerHTML=availabilityError?'<p class="form-error">Não foi possível carregar suas indisponibilidades. As escalas continuam disponíveis.</p>':requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${clockShortDateLabel(new Date(u.date+"T12:00:00"))}</b><small>${escapeHtml(u.reason||"Folga avisada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted emp-list-empty">Nenhuma folga avisada.</p>';
