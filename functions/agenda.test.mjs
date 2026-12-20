@@ -231,3 +231,14 @@ test("pedido do site sem horário continua sincronizado com o evento RESERVAS", 
   assert.equal(reservationChanged(noTime, { ...noTime, status: "cancelled" }), true);
   assert.equal(becameCancelled(noTime, { ...noTime, status: "cancelled" }), true);
 });
+
+import { dailyReservationsEventId, buildDailyReservationsEvent } from "./agenda.mjs";
+test("evento diário RESERVAS criado pela função: dia inteiro, ID fixo por data", () => {
+  assert.equal(dailyReservationsEventId("2026-12-20"), "rhcittareservas20261220");
+  assert.match(dailyReservationsEventId("2026-12-20"), /^[a-v0-9]{5,1024}$/, "ID aceito pelo Google (base32hex)");
+  const ev = buildDailyReservationsEvent("2026-12-31");
+  assert.equal(ev.summary, "RESERVAS");
+  assert.deepEqual(ev.start, { date: "2026-12-31" });
+  assert.deepEqual(ev.end, { date: "2027-01-01" });
+  assert.equal(ev.id, "rhcittareservas20261231");
+});

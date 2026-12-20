@@ -43,6 +43,17 @@ test("inclui observação de acessibilidade na linha da reserva", () => {
 });
 
 test("linha de pedido do site sem horário (chegada 17h–20h) não mostra horário vazio", () => {
-  const line = reservationDescriptionLine({ source: "site", date: "2026-12-19", name: "Ana Souza", phone: "19988887777", people: 3, note: "" });
+  const line = reservationDescriptionLine({ source: "site", date: "2026-12-19", name: "Ana Souza", phone: "19988887777", people: 3, note: "", status: "confirmed" });
   assert.equal(line, "Ana Souza - 3 pessoas (WhatsApp 19988887777)");
+});
+
+test("pedido do site a confirmar aparece na agenda como aguardando confirmação", () => {
+  const base = { source: "site", date: "2026-12-20", name: "Teste", phone: "19988887777", people: 2, note: "" };
+  assert.equal(reservationDescriptionLine({ ...base, status: "pending" }), "Teste - 2 pessoas (⏳ aguardando confirmação · WhatsApp 19988887777)");
+  assert.equal(reservationDescriptionLine({ ...base, status: "confirmed" }), "Teste - 2 pessoas (WhatsApp 19988887777)");
+  assert.equal(reservationDescriptionLine({ ...base, source: "rh_manual", status: "pending" }), "Teste - 2 pessoas (WhatsApp 19988887777)");
+  // Ao confirmar, a linha antiga sai e entra a nova (sem duplicar).
+  const first = updateReservationDescription("", {}, "t1", { ...base, status: "pending" });
+  const second = updateReservationDescription(first.description, first.lines, "t1", { ...base, status: "confirmed" });
+  assert.equal(second.description, "Teste - 2 pessoas (WhatsApp 19988887777)");
 });

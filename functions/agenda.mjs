@@ -247,3 +247,23 @@ export function vanishedImportedIds(existing, events) {
     .filter(item => item && item.source == null && item.googleEventId && item.status !== "cancelled" && !alive.has(item.id))
     .map(item => item.id);
 }
+
+// Evento diário RESERVAS criado pela função quando ainda não existe no dia (pedido do Ronan, 20/12/2026:
+// todo pedido aparece na agenda já como aguardando confirmação). Dia inteiro, título exato "RESERVAS".
+// ID fixo por data: duas reservas do mesmo dia nunca criam dois eventos (a 2ª recebe 409 e usa o 1º).
+export function dailyReservationsEventId(date) {
+  return "rhcittareservas" + String(date || "").replace(/-/g, "");
+}
+export function buildDailyReservationsEvent(date) {
+  return {
+    id: dailyReservationsEventId(date),
+    summary: "RESERVAS",
+    description: "",
+    start: { date },
+    end: { date: plusDays(date, 1) },
+    transparency: "transparent",
+    extendedProperties: { private: { rhCittaDailyCreated: "1" } },
+    reminders: { useDefault: false }
+  };
+}
+

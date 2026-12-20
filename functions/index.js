@@ -16,7 +16,7 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { GoogleAuth } from "google-auth-library";
 import { CALENDAR_ID, eventIdFor, eventSummary, isCalendarManagedReservation, reservationCalendarEvent, reservationChanged, becameCancelled, becameConfirmed,
-  calendarCountsByDate, addRhManualReservations, countChanges, plusDays, TIME_ZONE,
+  calendarCountsByDate, addRhManualReservations, countChanges, plusDays, TIME_ZONE, buildDailyReservationsEvent, dailyReservationsEventId,
   importedReservationFields, isImportableEvent, vanishedImportedIds } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
@@ -38,7 +38,7 @@ async function calendar(method, url, data, headers = {}) {
   return client.request({ method, url, data, headers, validateStatus: () => true });
 }
 
-// Localiza o único evento diário "RESERVAS". Nunca cria compromissos.
+// Localiza o evento diário "RESERVAS" (o que a equipe criou ou o que a função criou).
 async function findDailyReservationsEvent(date) {
   const params = new URLSearchParams({
     singleEvents: "true", maxResults: "2500", showDeleted: "false",
@@ -54,12 +54,33 @@ function privateReservationLines(calendarEvent) {
   try { return raw ? JSON.parse(raw) : {}; } catch { return {}; }
 }
 
+// Cria o evento diário RESERVAS (dia inteiro) quando ainda não existe. Só esse evento, nunca um por reserva.
+async function createDailyReservationsEvent(date) {
+  const created = await calendar("POST", BASE, buildDailyReservationsEvent(date));
+  if (created.status === 200) {
+    logger.info("Evento RESERVAS criado", { date });
+    return created.data;
+  }
+  if (created.status !== 409) throw new Error("Não foi possível criar o evento RESERVAS de " + date + " (" + created.status + ")");
+  // 409: outra reserva do mesmo dia criou agora, ou o evento foi apagado na agenda antes.
+  const id = dailyReservationsEventId(date);
+  const existing = await calendar("GET", BASE + "/" + id);
+  if (existing.status === 200 && existing.data.status === "cancelled") {
+    const restored = await calendar("PATCH", BASE + "/" + id, { status: "confirmed", summary: "RESERVAS" });
+    if (restored.status >= 300) throw new Error("Não foi possível recriar o evento RESERVAS de " + date + " (" + restored.status + ")");
+    return restored.data;
+  }
+  return existing.status === 200 ? existing.data : null;
+}
+
 async function changeDailyReservation(id, date, data, remove = false) {
   if (!date) throw new Error("Reserva sem data válida para sincronização.");
   // ETag evita que duas reservas salvas quase juntas sobrescrevam a linha uma da outra.
   for (let attempt = 0; attempt < 4; attempt++) {
-    const dailyEvent = await findDailyReservationsEvent(date);
-    if (!dailyEvent) throw new Error("Não encontrei o evento RESERVAS de " + date + ". Nenhum evento novo foi criado.");
+    let dailyEvent = await findDailyReservationsEvent(date);
+    if (!dailyEvent && remove) return null; // nada para remover
+    if (!dailyEvent) dailyEvent = await createDailyReservationsEvent(date);
+    if (!dailyEvent) continue;
     const currentLines = privateReservationLines(dailyEvent);
     const result = updateReservationDescription(dailyEvent.description || "", currentLines, id, data, remove);
     const patch = {
