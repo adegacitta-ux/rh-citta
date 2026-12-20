@@ -1,0 +1,179 @@
+/* RH Città — base responsiva do App do Colaborador.
+   Regras isoladas em .emp-app para não alterar o painel administrativo. */
+
+.emp-app,
+.emp-app *,
+.emp-app *::before,
+.emp-app *::after{box-sizing:border-box}
+
+.emp-app{
+  width:100%;
+  max-width:760px;
+  min-width:0;
+  min-height:100vh;
+  min-height:100dvh;
+  margin-inline:auto;
+  padding-left:clamp(12px,3vw,28px);
+  padding-right:clamp(12px,3vw,28px);
+}
+
+.emp-app .emp-view{
+  width:100%;
+  min-width:0;
+  max-width:100%;
+}
+
+.emp-app .emp-view > *,
+.emp-app .emp-card,
+.emp-app .emp-form,
+.emp-app .emp-account,
+.emp-app .emp-account-body{
+  min-width:0;
+  max-width:100%;
+}
+
+.emp-app .emp-card{
+  width:100%;
+  padding:clamp(12px,2.4vw,18px);
+  overflow-wrap:anywhere;
+}
+
+.emp-app img,
+.emp-app svg,
+.emp-app video,
+.emp-app canvas{
+  max-width:100%;
+}
+
+.emp-app input,
+.emp-app select,
+.emp-app textarea,
+.emp-app button{
+  max-width:100%;
+  font-size:max(16px,1em);
+}
+
+.emp-app input,
+.emp-app select,
+.emp-app textarea{
+  min-width:0;
+}
+
+.emp-app :is(.agenda-row,.employee-shift-row,.shift-prompt,.shift-response-actions,
+  .dash-absence-row,.ac-admin-course,.emp-welcome-banner,.emp-welcome-open-btn){
+  min-width:0;
+  max-width:100%;
+}
+
+.emp-app :is(.agenda-row,.dash-absence-row,.ac-admin-course){
+  flex-wrap:wrap;
+}
+
+.emp-app :is(.agenda-row,.dash-absence-row) > *,
+.emp-app .employee-shift-row > *{
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+
+.emp-app .emp-now strong{
+  font-size:clamp(40px,12vw,54px);
+}
+
+.emp-app .emp-title{
+  font-size:clamp(21px,5vw,26px);
+  overflow-wrap:anywhere;
+}
+
+.emp-app .emp-form{
+  width:100%;
+  grid-template-columns:minmax(0,1fr);
+}
+
+.emp-app .emp-form > *,
+.emp-app .emp-form input,
+.emp-app .emp-form textarea,
+.emp-app .emp-form select{
+  min-width:0;
+  max-width:100%;
+}
+
+.emp-app .emp-tabbar{
+  padding-left:max(6px,env(safe-area-inset-left,0px));
+  padding-right:max(6px,env(safe-area-inset-right,0px));
+}
+
+.emp-app .emp-tabbar button{
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+
+.emp-app .emp-more-sheet{
+  max-width:min(420px,calc(100vw - 24px));
+  max-height:min(70dvh,560px);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+}
+
+@media(max-width:420px){
+  .emp-app{
+    padding-left:12px;
+    padding-right:12px;
+  }
+  .emp-app .emp-card{border-radius:14px}
+  .emp-app .emp-chips{
+    flex-wrap:wrap;
+    overflow-x:visible;
+  }
+  .emp-app .emp-chips label{
+    flex:1 1 100px;
+    min-width:0;
+  }
+  .emp-app .emp-chips span{
+    white-space:normal;
+    overflow-wrap:anywhere;
+  }
+  .emp-app .shift-response-actions{
+    display:flex;
+    flex-wrap:wrap;
+  }
+  .emp-app .shift-response-actions .btn{
+    flex:1 1 110px;
+    min-width:0;
+  }
+  .emp-app .employee-clock-history .clock-history-row{
+    flex-wrap:wrap;
+    gap:6px 10px;
+  }
+}
+
+@media(min-width:700px){
+  .emp-app{
+    padding-left:clamp(24px,4vw,40px);
+    padding-right:clamp(24px,4vw,40px);
+  }
+  .emp-app .emp-top{padding-top:18px;padding-bottom:16px}
+  .emp-app .emp-card{padding:20px}
+  .emp-app .emp-clock-actions{max-width:520px;margin-inline:auto;width:100%}
+  .emp-app .emp-now strong{font-size:clamp(54px,7vw,68px)}
+}
+
+@media(orientation:landscape) and (max-height:520px){
+  .emp-app{padding-top:8px}
+  .emp-app .emp-top{position:relative;padding-top:8px;padding-bottom:8px}
+  .emp-app .emp-now{padding-top:4px}
+  .emp-app .emp-now strong{font-size:clamp(34px,8vh,46px)}
+  .emp-app .emp-card{margin-bottom:10px}
+  .emp-app .emp-more-sheet{max-height:55dvh}
+}
+
+@media(prefers-reduced-motion:reduce){
+  .emp-app *,
+  .emp-app *::before,
+  .emp-app *::after{
+    scroll-behavior:auto!important;
+    animation-duration:.01ms!important;
+    animation-iteration-count:1!important;
+    transition-duration:.01ms!important;
+  }
+}
