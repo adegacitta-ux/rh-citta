@@ -41,10 +41,11 @@ const anon = env.unauthenticatedContext().firestore();
 let ok = 0, fail = 0;
 async function check(name, p) { try { await p; ok++; console.log("OK ", name); } catch (e) { fail++; console.log("FALHOU", name, e?.message || e); } }
 
-const body = (extra = {}) => ({
+// Campo com valor undefined some do pedido (ex.: { time: undefined } = pedido sem horário).
+const body = (extra = {}) => Object.fromEntries(Object.entries({
   source: "site", date: D, time: "20:00", name: "Maria Silva", phone: "19988887777", people: 4, note: "",
   status: "pending", privacyAccepted: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra
-});
+}).filter(([, value]) => value !== undefined));
 // Reserva + contador numa gravação só (como a página faz).
 function book(db, extra = {}, countPatch = null) {
   const data = body(extra);
@@ -82,6 +83,10 @@ await check("NÃO apaga contador (público)", assertFails(deleteDoc(doc(anon, "r
 await check("NÃO acima do máximo por reserva", assertFails(book(anon, { people: 7 })));
 await check("NÃO com 0 pessoas", assertFails(book(anon, { people: 0 })));
 await check("NÃO com horário fora da lista", assertFails(book(anon, { time: "23:00" })));
+// Sem horário marcado (20/12/2026): pedido novo vem sem `time`; se vier, segue a lista da configuração.
+await check("público reserva sem horário (chegada 17h–20h)", assertSucceeds(book(anon, { time: undefined })));
+await check("NÃO com horário que não é texto", assertFails(book(anon, { time: 2000 })));
+await check("NÃO sem horário e com campo extra", assertFails(book(anon, { time: undefined, arrival: "17h" })));
 await check("NÃO em dia fechado", assertFails(book(anon, { date: CLOSED })));
 await check("NÃO em data passada", assertFails(book(anon, { date: YESTERDAY })));
 await check("NÃO além da antecedência", assertFails(book(anon, { date: FAR })));
@@ -96,6 +101,12 @@ await check("público reserva hoje", assertSucceeds(book(anon, { date: spDate(0)
 await check("público NÃO edita a reserva", assertFails(updateDoc(doc(anon, "reservations/old"), { people: 1 })));
 await check("público NÃO apaga a reserva", assertFails(deleteDoc(doc(anon, "reservations/old"))));
 await check("RH lê reservas do site", assertSucceeds(getDocs(collection(admin, "reservations"))));
+await check("RH recusa pedido (cancelled + rejectedAt) e devolve lugares", assertSucceeds((async () => {
+  const b = writeBatch(admin);
+  b.update(doc(admin, "reservations/old"), { status: "cancelled", rejectedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  b.set(doc(admin, "reservation_counts", spDate(0)), { date: spDate(0), people: 0, lastReservationId: "old" });
+  await b.commit();
+})()));
 await check("RH cancela e devolve lugares", assertSucceeds((async () => {
   const b = writeBatch(admin);
   b.update(doc(admin, "reservations/old"), { status: "cancelled" });

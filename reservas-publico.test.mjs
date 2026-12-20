@@ -61,7 +61,6 @@ test("validateReservation: aceita pedido mesmo acima da capacidade, mas mantém 
   assert.equal(validateReservation(form(), cfg, TODAY, 20).ok, true);
   assert.match(validateReservation(form({ people: 9 }), cfg, TODAY, 0).errors[0], /mais de 8/);
   assert.match(validateReservation(form({ phone: "1234" }), cfg, TODAY, 0).errors[0], /DDD/);
-  assert.match(validateReservation(form({ time: "23:00" }), cfg, TODAY, 0).errors[0], /horário/);
   assert.match(validateReservation(form({ privacy: false }), cfg, TODAY, 0).errors[0], /Autorize/);
   assert.match(validateReservation(form(), { ...cfg, open: false }, TODAY, 0).errors[0], /fechadas/);
   assert.equal(remainingSeats(cfg, 25), 0);
@@ -105,8 +104,8 @@ test("lembrete do dia: texto com hoje, horário e pessoas", () => {
   assert.match(msg, /te esperamos \*hoje às 20:00\* \(4 pessoas\)\./);
   assert.match(msg, /Seguramos a mesa até 20h\./);
   assert.match(reminderMessage({ name: "CAROL - 16" }), /Olá, Carol!/);
-  assert.match(reminderMessage({ name: "Bia", people: 1 }), /\*hoje à noite\* \(1 pessoa\)\./);
-  assert.match(reminderMessage({ name: "" }), /^Olá! .*\n.*\*hoje à noite\*\.$/m);
+  assert.match(reminderMessage({ name: "Bia", people: 1 }), /\*hoje, entre 17h e 20h\* \(1 pessoa\)\./);
+  assert.match(reminderMessage({ name: "" }), /^Olá! .*\n.*\*hoje, entre 17h e 20h\*\.$/m);
 });
 test("lembrete do dia: link com e sem telefone", () => {
   const withPhone = reminderLink({ name: "Ana", phone: "(19) 99847-9340", time: "19:00", people: 2 });
@@ -119,4 +118,45 @@ test("telefone escrito na agenda", () => {
   assert.equal(phoneInText("tel +55 19 3451-1234"), "1934511234");
   assert.equal(phoneInText("CAROL - 16 PESSOAS (PARTE SUPERIOR)"), "");
   assert.equal(phoneInText(""), "");
+});
+
+// Sem horário marcado (20/12/2026): o cliente escolhe só a data e chega entre 17h e 20h.
+import { ARRIVAL_WINDOW, rejectionMessage, cancellationMessage, alternativeMessage, messageLink } from "./reservas-publico.mjs";
+test("sem horário: pedido válido sem time e sem time nos dados", () => {
+  const r = validateReservation(form({ time: undefined }), cfg, TODAY, 0);
+  assert.equal(r.ok, true);
+  assert.equal("time" in r.data, false);
+  assert.equal(validateReservation(form({ time: "23:00" }), cfg, TODAY, 0).ok, true, "horário enviado é ignorado");
+  assert.equal("time" in validateReservation(form({ time: "23:00" }), cfg, TODAY, 0).data, false);
+});
+test("sem horário: confirmação e lembrete falam da janela de chegada", () => {
+  const r = { name: "Maria Silva", phone: "19988887777", date: "2026-12-19", people: 4 };
+  assert.equal(ARRIVAL_WINDOW, "entre 17h e 20h");
+  assert.match(confirmationMessage(r, "Seguramos a mesa até 20h30."), /confirmada\* para Sáb, 19\/12\/2026, com chegada \*entre 17h e 20h\*, 4 pessoas\.\nSeguramos a mesa até 20h30\./);
+  assert.match(reminderMessage(r), /te esperamos \*hoje, entre 17h e 20h\* \(4 pessoas\)\./);
+  assert.match(reminderMessage({ name: "" }), /\*hoje, entre 17h e 20h\*\.$/m);
+});
+test("pedido antigo com horário continua com o horário escolhido", () => {
+  const r = { name: "Maria", phone: "19988887777", date: "2026-12-19", time: "20:00", people: 2 };
+  assert.match(confirmationMessage(r), /confirmada\*: Sáb, 19\/12\/2026 às 20:00, 2 pessoas\./);
+  assert.match(reminderMessage(r), /hoje às 20:00/);
+  assert.match(rejectionMessage(r), /19\/12\/2026 às 20:00\./);
+});
+test("recusa, cancelamento e outra data: textos com quebra de linha real", () => {
+  const r = { name: "  Ana  Souza ", phone: "(19) 99847-9340", date: "2026-12-19", people: 3 };
+  const rej = rejectionMessage(r);
+  assert.match(rej, /^Olá, Ana! Aqui é do Città/);
+  assert.match(rej, /pedido de reserva para Sáb, 19\/12\/2026\.\nInfelizmente, não conseguiremos receber vocês nessa data\./);
+  assert.ok(!rej.includes("\\n"), "sem \\n literal");
+  const can = cancellationMessage(r);
+  assert.match(can, /^Olá, Ana!/);
+  assert.match(can, /Precisamos cancelar sua reserva para Sáb, 19\/12\/2026\./);
+  assert.equal(can.split("\n").length, 4);
+  const alt = alternativeMessage(r, " sábado, 26/12 ");
+  assert.match(alt, /Podemos oferecer: sábado, 26\/12\./);
+  assert.match(alt, /chegar entre 17h e 20h/);
+  assert.match(rejectionMessage({ name: "", date: "2026-12-19" }), /^Olá! Aqui/);
+  const link = messageLink(r.phone, rej);
+  assert.ok(link.startsWith("https://wa.me/5519998479340?text=Ol%C3%A1%2C%20Ana"));
+  assert.equal(decodeURIComponent(link.split("?text=")[1]), rej);
 });

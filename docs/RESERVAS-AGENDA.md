@@ -92,3 +92,21 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
 - Reserva digitada na agenda: cada nome tem **Remover**, que apaga só aquela linha do evento RESERVAS no Google
   (relê o evento, mantém as linhas do RH, `If-Match`). Linha com vários grupos juntos é recusada: apagar no Google.
   Sem nomes reconhecidos, o botão é **Ocultar no RH** (o Google não muda); se o evento mudar depois, ele volta.
+
+## Sem horário marcado (20/12/2026, refaz o PR 147)
+
+- A página pública pede só a **data**. O cliente vê "vocês podem chegar **entre 17h e 20h**" (texto fixo em
+  `ARRIVAL_WINDOW`, `reservas-publico.mjs`). Pedidos novos são gravados **sem** o campo `time`.
+- Pedidos antigos que têm `time` continuam iguais: horário na lista, na confirmação, no lembrete e na linha da agenda.
+- Regras: `time` deixou de ser obrigatório no `create` público; se vier, ainda precisa ser texto e estar em
+  `reservation_public/config.times`. Nenhuma outra conferência mudou. A lista `times` fica guardada só para isso
+  (o campo saiu da tela de configuração).
+- Função: `isSiteReservation` aceita pedido sem `time`, então ele continua indo para a linha do evento RESERVAS
+  (sem horário na linha). Sem publicar a função nova, pedido sem horário **não** vai para a agenda.
+- Gestão: pedido a confirmar tem **Recusar pedido** e **Sugerir outra data**; reserva confirmada tem
+  **Cancelar reserva**. Recusar e cancelar gravam `status: "cancelled"` (mesmo status de sempre, que a agenda,
+  a lotação, a equipe e a visão mensal já tratam) mais `rejectedAt` ou `cancelledAt`, devolvem os lugares e
+  mostram um aviso com o botão para mandar a mensagem pronta pelo WhatsApp (envio manual pela equipe).
+- Ordem de publicação: **1)** regras do Firestore, **2)** funções (`scripts/publicar-funcoes.sh`), **3)** só então
+  integrar na main (o Hosting publica sozinho). Regras e função novas aceitam pedidos com e sem horário, então
+  publicá-las antes não muda nada para o site atual.

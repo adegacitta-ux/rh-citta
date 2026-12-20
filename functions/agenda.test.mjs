@@ -216,3 +216,18 @@ test("importar automático: importada cujo evento sumiu da agenda é cancelada; 
   ];
   assert.deepEqual(vanishedImportedIds(existing, [daily()]), ["evtGone"]);
 });
+
+// Sem horário marcado (20/12/2026): pedido novo do site vem sem `time` e continua indo para a agenda.
+test("pedido do site sem horário continua sincronizado com o evento RESERVAS", () => {
+  const { time, ...noTime } = data;
+  assert.equal(isSiteReservation(noTime), true);
+  assert.equal(isSiteReservation({ ...noTime, time: "" }), true);
+  assert.equal(isSiteReservation({ ...noTime, time: "25:00" }), false);
+  assert.equal(eventSummary(noTime), "Reserva (a confirmar) Maria Silva - 4 pessoas");
+  const ev = buildEvent("abc", noTime);
+  assert.deepEqual(ev.start, { date: "2026-12-19" });
+  assert.deepEqual(ev.end, { date: "2026-12-20" });
+  assert.ok(!ev.description.includes("undefined"));
+  assert.equal(reservationChanged(noTime, { ...noTime, status: "cancelled" }), true);
+  assert.equal(becameCancelled(noTime, { ...noTime, status: "cancelled" }), true);
+});

@@ -36,10 +36,11 @@ export function isValidCalendarDate(value) {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+// Pedidos novos do site não têm horário (chegada entre 17h e 20h); os antigos têm `time`.
 export function isSiteReservation(data) {
   return Boolean(data) && data.source === "site"
     && isValidCalendarDate(data.date)
-    && /^([01]\d|2[0-3]):[0-5]\d$/.test(String(data.time || ""))
+    && (!data.time || /^([01]\d|2[0-3]):[0-5]\d$/.test(String(data.time)))
     && Number.isInteger(Number(data.people)) && Number(data.people) > 0;
 }
 
@@ -63,8 +64,9 @@ export function buildEvent(reservationId, data) {
     summary: eventSummary(data),
     description: name + " - " + people + (people === 1 ? " pessoa" : " pessoas") + " (" + extras + ")\n\nFeita pelo site (RH Città)." +
       (data.accessibilityNeeded ? "\n\n♿ ACESSIBILIDADE — preparar salão" + (data.accessibilityNotes ? ": " + String(data.accessibilityNotes).slice(0, 200) : "") : ""),
-    start: { dateTime: data.date + "T" + data.time + ":00", timeZone: TIME_ZONE },
-    end: { dateTime: addHours(data.date, data.time, EVENT_HOURS), timeZone: TIME_ZONE },
+    ...(data.time
+      ? { start: { dateTime: data.date + "T" + data.time + ":00", timeZone: TIME_ZONE }, end: { dateTime: addHours(data.date, data.time, EVENT_HOURS), timeZone: TIME_ZONE } }
+      : { start: { date: data.date }, end: { date: plusDays(data.date, 1) } }),
     extendedProperties: { private: { rhCittaReservationId: String(reservationId), rhCittaSource: "site" } },
     reminders: { useDefault: true }
   };
