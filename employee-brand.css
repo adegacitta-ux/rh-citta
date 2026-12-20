@@ -57,3 +57,10 @@
 
 /* Aviso: marcar "não posso" num dia em que já está escalado(a). */
 .unavailable-warning{margin:0;padding:10px 12px;border-radius:8px;background:#fdf3e3;border:1px solid #ecd2a5;color:#7a4a12;font-size:13px;line-height:1.45}
+
+/* Troca de escala (colaborador). */
+.shift-swap{margin-top:8px}.shift-swap summary{cursor:pointer;font-size:13px;color:var(--brand,#7a3b34);min-height:44px;display:flex;align-items:center}
+.shift-swap-form{display:flex;flex-direction:column;gap:8px;margin-top:4px}.shift-swap-form input{width:100%}
+.shift-swap-status{display:inline-block;margin-top:6px;font-size:12px;padding:4px 10px;border-radius:999px;background:#fdf3e3;color:#7a4a12}
+.shift-swap-status.is-confirmed{background:#eaf4ec;color:#286b43}.shift-swap-status.is-declined{background:#f8eeec;color:#914b43}
+.swap-offer .btn-small{white-space:nowrap}
