@@ -180,3 +180,18 @@ test("aviso ao marcar não posso em dia já escalado", () => {
   assert.equal(unavailableConflictWarning(shifts, "2026-12-26"), "");
   assert.equal(unavailableConflictWarning(undefined, "2026-12-21"), "");
 });
+
+test("unavailableByDate agrupa por dia, em ordem, e ignora cancelados", async () => {
+  const { unavailableByDate } = await import("./escala-mes.mjs");
+  const map = unavailableByDate([
+    { id: "1", uid: "b", date: "2026-12-27", reason: " médico " },
+    { id: "2", uid: "a", date: "2026-12-27" },
+    { id: "3", uid: "c", date: "2026-12-24", status: "cancelled" },
+    { id: "4", uid: "c", date: "2026-12-23" },
+    { id: "5", uid: "x" },
+  ], { a: "Ana", b: "Bruno" });
+  assert.deepEqual([...map.keys()], ["2026-12-23", "2026-12-27"]);
+  assert.deepEqual(map.get("2026-12-27").map((p) => p.name), ["Ana", "Bruno"]);
+  assert.equal(map.get("2026-12-27")[1].reason, "médico");
+  assert.equal(map.get("2026-12-23")[0].name, "Freelancer");
+});

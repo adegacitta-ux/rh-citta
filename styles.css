@@ -1936,3 +1936,9 @@ button.gm-stage{cursor:pointer}
 @media(prefers-reduced-motion:reduce){.dash-new-reservation.is-new{animation:none}}
 .nav-item .nav-badge{width:auto;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;margin-left:auto;padding:0 6px;border-radius:999px;background:#a3332b;color:#fff;font-size:11px;font-weight:800;line-height:1}
 .nav-item .nav-badge[hidden]{display:none}
+/* Quem não pode vir (tela Escala, 20/12/2026) */
+.shift-day-off{margin:0 0 10px;padding:8px 10px;border-radius:10px;background:#f5efe3;color:#6b5330;font-size:13px;line-height:1.45}
+.shift-day-off small{color:#8a7350}
+.unavailable-day{margin:0 0 14px}
+.unavailable-day-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 6px}
+.unavailable-day-heading span{font-size:12px;color:#77756f}
