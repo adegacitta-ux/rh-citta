@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate } from "./escala-mes.mjs";
+import { weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, unavailableConflictWarning } from "./escala-mes.mjs";
 
 test("weekday of a date key", () => {
   assert.equal(weekdayOf("2026-12-03"), 4); // quinta
@@ -164,4 +164,34 @@ test("absence notice view: text per kind, newest first, seen hidden", async () =
   assert.equal(v[1].reason, "médico"); assert.equal(v[1].bad, true); assert.equal(v[0].bad, false);
   assert.equal(v[2].past, true);
   assert.equal(v[3].how, "Marcou Não vou na escala"); assert.equal(v[1].how, "Marcou no app que não pode trabalhar");
+});
+
+test("aviso ao marcar não posso em dia já escalado", () => {
+  const shifts = [
+    { date: "2026-12-21", status: "scheduled", responseStatus: "confirmed" },
+    { date: "2026-12-22", status: "cancelled", responseStatus: "confirmed" },
+    { date: "2026-12-23", status: "scheduled", responseStatus: "declined" },
+    { date: "2026-12-24", status: "scheduled", responseStatus: "pending" },
+  ];
+  assert.match(unavailableConflictWarning(shifts, "2026-12-21"), /já confirmou a escala de seg, 21\/12/);
+  assert.equal(unavailableConflictWarning(shifts, "2026-12-22"), "");
+  assert.equal(unavailableConflictWarning(shifts, "2026-12-23"), "");
+  assert.match(unavailableConflictWarning(shifts, "2026-12-24"), /está escalado\(a\) em qui, 24\/12/);
+  assert.equal(unavailableConflictWarning(shifts, "2026-12-26"), "");
+  assert.equal(unavailableConflictWarning(undefined, "2026-12-21"), "");
+});
+
+test("unavailableByDate agrupa por dia, em ordem, e ignora cancelados", async () => {
+  const { unavailableByDate } = await import("./escala-mes.mjs");
+  const map = unavailableByDate([
+    { id: "1", uid: "b", date: "2026-12-27", reason: " médico " },
+    { id: "2", uid: "a", date: "2026-12-27" },
+    { id: "3", uid: "c", date: "2026-12-24", status: "cancelled" },
+    { id: "4", uid: "c", date: "2026-12-23" },
+    { id: "5", uid: "x" },
+  ], { a: "Ana", b: "Bruno" });
+  assert.deepEqual([...map.keys()], ["2026-12-23", "2026-12-27"]);
+  assert.deepEqual(map.get("2026-12-27").map((p) => p.name), ["Ana", "Bruno"]);
+  assert.equal(map.get("2026-12-27")[1].reason, "médico");
+  assert.equal(map.get("2026-12-23")[0].name, "Freelancer");
 });

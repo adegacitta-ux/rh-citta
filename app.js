@@ -8,7 +8,7 @@ import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, spec
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261214-voutodos1";
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
-import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView } from "./escala-mes.mjs?v=20261214-ausencia2";
+import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView, unavailableByDate, unavailableConflictWarning } from "./escala-mes.mjs?v=20261220-conflito2";
 import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
 import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPauloIso, rainLabel, weatherIcon, WEATHER_CACHE_KEY } from "./weather.mjs?v=20261214-tempo1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
@@ -441,6 +441,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
             <p class="muted" id="unavailableInstruction">Toque em uma data futura no calendário para avisar o RH.</p>
             <form id="unavailableForm" class="emp-form" hidden>
               <input id="unavailableDate" type="hidden" required>
+              <p class="unavailable-warning" id="unavailableWarning" role="status" hidden></p>
               <input id="unavailableReason" maxlength="120" placeholder="Motivo (opcional)" aria-label="Motivo (opcional)">
               <button class="btn btn-dark emp-btn" id="unavailableSubmit" type="submit" disabled>Selecione uma data</button>
               <p class="form-error" id="unavailableError" role="alert"></p>
@@ -2167,8 +2168,9 @@ function activeAgendaTemplate(){
  <label>Horário de término (opcional)<input id="shiftEnd" type="time"><small class="muted">Se for menor que o início, conta como dia seguinte.</small></label>
  <label>Função / observação<input id="shiftRole" maxlength="100" placeholder="Ex.: salão, cozinha, bar"></label>
  </div><p class="form-error" id="shiftError" role="alert"></p><button class="btn btn-dark" id="saveShiftBtn" type="submit">Adicionar à agenda</button> <button class="btn btn-outline" id="cancelShiftEdit" type="button" hidden>Cancelar edição</button></form><div id="shiftNotify" class="shift-notify" aria-live="polite"></div></div>
+ <div class="panel unavailable-panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Quem não pode vir</h2><p class="muted">Dias que os freelancers marcaram no app que não podem trabalhar. Também aparecem em cada dia das escalas abaixo e ao escolher a data.</p><div id="unavailableList"><p class="muted">Carregando...</p></div></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PROGRAMAÇÃO</div><h2>Escalas cadastradas</h2></div><button class="btn btn-dark" id="refreshAgenda">Atualizar</button></div><div id="shiftConfirmationAlerts" aria-live="polite"></div><div id="monthNotice"></div><div id="shiftList"><p class="muted">Carregando escalas...</p></div></div>
- <div class="panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Indisponibilidades da equipe</h2><div id="unavailableList"><p class="muted">Carregando...</p></div></div>`;
+`;
 }
 
 // Escala que passa da meia-noite: término menor que o início significa dia seguinte.
@@ -2293,7 +2295,7 @@ async function runGoogleCalendarSync(){
      if(!existing.exists()){
       const reason=(event.description||"").trim();
       await setDoc(doc(db,"availability",id),{uid:employee.id,date,reason,status:"reported",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),syncSource:"google"});
-      availability.push({id,uid:employee.id,date,reason,status:"reported",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID});
+      availability.push({id,uid:employee.id,date,reason,status:"reported",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID,syncSource:"google"});
       imported++;
      }
     }else skipped++;
@@ -2332,7 +2334,7 @@ async function runGoogleCalendarSync(){
    if(item.status==="cancelled"||!item.date)continue;
    const employee=employeeById.get(item.uid);
    if(!employee){skipped++;continue;}
-   addLine(item.date,"availability",{name:employee.fullName||"Freelancer",reason:item.reason||""});
+   addLine(item.date,"availability",{name:employee.fullName||"Freelancer",reason:item.reason||"",fromGoogle:item.syncSource==="google"});
   }
   const activeDates=new Set(grouped.keys());
   for(const [date,data] of grouped){
@@ -2347,7 +2349,7 @@ async function runGoogleCalendarSync(){
    }else lines.push("Nenhuma escala cadastrada.");
    lines.push("","INDISPONIBILIDADES");
    if(data.availability.length){
-    for(const item of data.availability)lines.push("• "+item.name);
+    for(const item of data.availability)lines.push("• "+item.name+" — "+(item.fromGoogle?"marcado na agenda":"informou no app")+" — motivo: "+(String(item.reason||"").trim()||"não informado"));
    }else lines.push("Nenhuma indisponibilidade informada.");
    lines.push("","RH_CITTA_DAILY_AGENDA:"+date);
    const summary="Equipe Città • "+data.shifts.length+" escalado(s) • "+data.availability.length+" indisponível(is)";
@@ -2523,9 +2525,11 @@ async function loadActiveAgenda(){
    return groups;
   },{});
   const {upcoming:upcomingShifts,past:pastShifts}=splitShiftsByDay(shiftRows,workDayKeyAt());
+  const offByDate=unavailableByDate(agendaUnavailableRows,names);
+  const offLine=date=>{const off=offByDate.get(date);return off?.length?`<p class="shift-day-off"><b>Não podem vir:</b> ${off.map(p=>escapeHtml(p.name)+(p.reason?` <small>— motivo: ${escapeHtml(p.reason)}</small>`:"")).join(", ")}</p>`:"";};
   const renderShiftDays=rows=>Object.entries(groupByDate(rows)).map(([date,dayShifts])=>`
    <section class="shift-day-group" data-whatsapp-group>
-    <div class="shift-day-heading"><b>${date==="sem-data"?"Data não definida":dateLabel(date)}</b><span>${dayShifts.length} ${dayShifts.length===1?"pessoa escalada":"pessoas escaladas"}</span>${whatsappDayActions(date,dayShifts,employeesById)}</div>
+    <div class="shift-day-heading"><b>${date==="sem-data"?"Data não definida":dateLabel(date)}</b><span>${dayShifts.length} ${dayShifts.length===1?"pessoa escalada":"pessoas escaladas"}</span>${whatsappDayActions(date,dayShifts,employeesById)}</div>${offLine(date)}
     <div class="shift-day-people">${dayShifts.map(s=>{
      const response=s.responseStatus||"pending";
      const responseLabel=response==="confirmed"?"Confirmado":response==="declined"?"Recusado":"Pendente";
@@ -2542,7 +2546,8 @@ async function loadActiveAgenda(){
   refreshWhatsappQueues();
   const unavailableList=document.getElementById("unavailableList");
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>(a.date||"").localeCompare(b.date||""));
-  unavailableList.innerHTML=requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${dateLabel(u.date)} • ${escapeHtml(names[u.uid]||"Freelancer")}</b><small>${escapeHtml(u.reason||"Sem observação")}</small></div><div class="agenda-row-actions"><span class="agenda-tag unavailable-tag">Indisponível</span><button type="button" class="text-button agenda-action" data-remove-availability="${escapeHtml(u.id)}">Remover</button></div></article>`).join(""):'<p class="muted">Nenhuma indisponibilidade informada.</p>';
+  const offGroups=unavailableByDate(requests,names);
+  unavailableList.innerHTML=offGroups.size?[...offGroups.entries()].map(([date,people])=>`<section class="unavailable-day"><div class="unavailable-day-heading"><b>${dateLabel(date)}</b><span>${people.length} ${people.length===1?"pessoa não pode":"pessoas não podem"}</span></div>${people.map(u=>`<article class="agenda-row"><div><b>${escapeHtml(u.name)}</b><small>${u.reason?"Motivo: "+escapeHtml(u.reason):"Sem motivo informado"}</small></div><div class="agenda-row-actions"><span class="agenda-tag unavailable-tag">Não pode</span><button type="button" class="text-button agenda-action" data-remove-availability="${escapeHtml(u.id)}">Remover</button></div></article>`).join("")}</section>`).join(""):'<p class="muted">Ninguém marcou que não pode vir de hoje em diante.</p>';
  }catch(error){console.error("Erro ao carregar agenda:",error);document.getElementById("shiftList").innerHTML='<p class="form-error">Não foi possível carregar a agenda. Confira as regras do Firestore.</p>';}
 }
 async function saveShift(event){
@@ -2850,7 +2855,10 @@ function renderShiftCalendar(){
  const dateInput=document.getElementById("unavailableDate"),submit=document.getElementById("unavailableSubmit"),form=document.getElementById("unavailableForm");
  if(dateInput)dateInput.value=availabilitySelectedDate;
  if(form)form.hidden=!availabilitySelectedDate;
- if(submit){submit.disabled=!availabilitySelectedDate;submit.textContent="Avisar RH";}
+ const warning=availabilitySelectedDate?unavailableConflictWarning(shiftCalendarState.shifts,availabilitySelectedDate):"";
+ const warnBox=document.getElementById("unavailableWarning");
+ if(warnBox){warnBox.textContent=warning;warnBox.hidden=!warning;}
+ if(submit){submit.disabled=!availabilitySelectedDate;submit.textContent=warning?"Não posso mesmo neste dia":"Avisar RH";}
 }
 function bindShiftCalendar(){
  const target=document.getElementById("myCalendar");if(!target||target.dataset.bound)return;target.dataset.bound="1";
@@ -2864,7 +2872,7 @@ function bindShiftCalendar(){
     availabilitySelectedDate=date;renderShiftCalendar();
     const error=document.getElementById("unavailableError");if(error)error.textContent="";
     const instruction=document.getElementById("unavailableInstruction");
-    if(instruction)instruction.textContent="Data selecionada: "+new Date(date+"T12:00:00").toLocaleDateString("pt-BR")+". Informe ao RH se não poderá trabalhar.";
+    if(instruction)instruction.textContent="Data selecionada: "+new Date(date+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"2-digit",year:"numeric"})+". Informe ao RH se não poderá trabalhar.";
     document.getElementById("unavailableForm")?.scrollIntoView({behavior:"smooth",block:"center"});
    }
    const row=document.querySelector('#myShifts [data-shift-date="'+CSS.escape(date)+'"]');

@@ -189,3 +189,29 @@ export function absenceNoticeView(notices = [], names = {}, today = "") {
     })
     .sort((a, b) => b.at - a.at);
 }
+
+// Aviso antes de marcar "não posso" num dia em que a pessoa já está escalada (confirmada ou aguardando).
+// Escala cancelada ou recusada ("Não vou") não conta. Devolve "" quando não há conflito.
+export function unavailableConflictWarning(shifts = [], dateKey = "") {
+  const shift = (shifts || []).find(s => s && s.date === dateKey && s.status !== "cancelled" && s.responseStatus !== "declined");
+  if (!shift) return "";
+  const when = WEEKDAY_SHORT[weekdayOf(dateKey)].toLowerCase() + ", " + shortDate(dateKey);
+  return shift.responseStatus === "confirmed"
+    ? "Atenção: você já confirmou a escala de " + when + ". Confira se o dia está certo antes de avisar o RH."
+    : "Atenção: você está escalado(a) em " + when + ". Confira se o dia está certo antes de avisar o RH.";
+}
+
+// Indisponibilidades na tela Escala do RH (20/12/2026, pedido do Ronan): agrupa por dia quem
+// avisou que não pode vir, para aparecer junto da escala do dia e num quadro no topo.
+// requests: docs de `availability` (uid, date, reason, status). names: {uid: nome}.
+export function unavailableByDate(requests, names = {}) {
+  const byDate = new Map();
+  for (const u of requests || []) {
+    if (!u || u.status === "cancelled" || typeof u.date !== "string" || !u.date) continue;
+    const list = byDate.get(u.date) || [];
+    list.push({ id: u.id, uid: u.uid, name: names[u.uid] || "Freelancer", reason: String(u.reason || "").trim() });
+    byDate.set(u.date, list);
+  }
+  for (const list of byDate.values()) list.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  return new Map([...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0])));
+}
