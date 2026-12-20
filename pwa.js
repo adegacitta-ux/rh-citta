@@ -135,7 +135,18 @@
   }
   // iPhone/iPad: convite desligado (12/12). No app da tela inicial o login do Google fica com a tela preta;
   // no iPhone o RH Città é usado pelo Safari até o login dentro do app funcionar.
-  function canInstall() { return !isStandalone() && isMobileDevice() && !isIOS() && !!deferredPrompt; }
+  //
+  // Android sem pedido do navegador (20/12): o Samsung Internet (navegador padrão dos Galaxy) não
+  // dispara beforeinstallprompt, e janelas do Chrome abertas por outro app também não. Nesses casos,
+  // depois de alguns segundos, o convite aparece igual e o botão abre o passo a passo pelo menu.
+  var androidHelpReady = false;
+  var ANDROID_HELP_DELAY_MS = 6000;
+  function isAndroid() { return /Android/i.test(navigator.userAgent || ""); }
+  function isSamsungBrowser() { return /SamsungBrowser/i.test(navigator.userAgent || ""); }
+  function canInstall() {
+    if (isStandalone() || !isMobileDevice() || isIOS()) return false;
+    return !!deferredPrompt || (androidHelpReady && isAndroid());
+  }
   function offerInstall() {
     if (!canInstall() || recentlyDismissed() || statusBarVisible()) return;
     show("install", "Instale o RH Città no celular e abra direto pela tela inicial.", { label: "Instalar app", onClick: installApp });
@@ -146,7 +157,31 @@
       var p = deferredPrompt; deferredPrompt = null; hide();
       p.prompt();
       (p.userChoice || Promise.resolve({})).then(function (choice) { if (choice && choice.outcome === "dismissed") dismissInstall(); });
+      return;
     }
+    if (isAndroid()) showAndroidHelp();
+  }
+  function showAndroidHelp() {
+    var old = document.getElementById("rhPwaSheet"); if (old) old.remove();
+    injectStyle();
+    var inApp = /FBAN|FBAV|Instagram|Line\/|WhatsApp|; wv\)/i.test(navigator.userAgent || "");
+    var steps = isSamsungBrowser()
+      ? '<li>Toque no menu <b>☰</b> no canto de baixo da tela.</li>'
+        + '<li>Toque em <b>Adicionar página a</b> e depois em <b>Tela inicial</b>.</li>'
+        + '<li>Toque em <b>Adicionar</b>. Depois abra pelo ícone <b>RH Città</b>.</li>'
+      : '<li>Toque no menu <b>⋮</b> no canto de cima do Chrome.</li>'
+        + '<li>Toque em <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b>).</li>'
+        + '<li>Confirme em <b>Instalar</b>. Depois abra pelo ícone <b>RH Città</b>.</li>';
+    var sheet = document.createElement("div");
+    sheet.id = "rhPwaSheet"; sheet.className = "rh-pwa-sheet"; sheet.setAttribute("role", "dialog"); sheet.setAttribute("aria-modal", "true");
+    sheet.innerHTML = '<div><h2>Instalar no celular</h2>'
+      + '<small>' + (inApp
+        ? 'Primeiro abra este link no <b>Chrome</b> (menu ⋮ › Abrir no Chrome).'
+        : 'Se a opção não aparecer no menu, o app já está instalado: procure o ícone RH Città.') + '</small>'
+      + '<ol>' + steps + '</ol>'
+      + '<button type="button">Entendi</button></div>';
+    sheet.addEventListener("click", function (e) { if (e.target === sheet || e.target.tagName === "BUTTON") { sheet.remove(); hide(); dismissInstall(); } });
+    document.body.appendChild(sheet);
   }
   function showIOSHelp() {
     var old = document.getElementById("rhPwaSheet"); if (old) old.remove();
@@ -212,7 +247,11 @@
   }
 
   function start() {
-    probe().then(function (up) { if (!up) setOffline(); else setTimeout(offerInstall, 2500); });
+    probe().then(function (up) {
+      if (!up) { setOffline(); return; }
+      setTimeout(offerInstall, 2500);
+      setTimeout(function () { androidHelpReady = true; offerInstall(); }, ANDROID_HELP_DELAY_MS);
+    });
     watchStuckLoading();
     register();
   }
