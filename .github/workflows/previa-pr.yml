@@ -1,0 +1,36 @@
+name: Prévia do PR no Firebase Hosting
+
+# Publica cada PR num canal de prévia do Hosting do rh-citta (endereço temporário
+# rh-citta--pr-N-....web.app, válido por 7 dias) e comenta o link no PR.
+# Serve para abrir a mudança no celular ANTES do merge. Não mexe no site no ar
+# (canal "live"), nem em regras do Firestore ou Cloud Functions.
+# ATENÇÃO: a prévia usa o MESMO banco de produção. Testar nela grava dados reais.
+# PRs vindos de fork não recebem o segredo e ficam sem prévia (o passo é pulado).
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+
+concurrency:
+  group: previa-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  previa:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar código do PR
+        uses: actions/checkout@v4
+
+      - name: Publicar prévia
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_RH_CITTA }}
+          projectId: rh-citta
+          expires: 7d
