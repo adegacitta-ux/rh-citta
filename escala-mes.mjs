@@ -197,8 +197,15 @@ export function unavailableConflictWarning(shifts = [], dateKey = "") {
   if (!shift) return "";
   const when = WEEKDAY_SHORT[weekdayOf(dateKey)].toLowerCase() + ", " + shortDate(dateKey);
   return shift.responseStatus === "confirmed"
-    ? "Atenção: você já confirmou a escala de " + when + ". Confira se o dia está certo antes de avisar o RH."
-    : "Atenção: você está escalado(a) em " + when + ". Confira se o dia está certo antes de avisar o RH.";
+    ? "Atenção: você já confirmou a escala de " + when + ". Confira se o dia está certo. Ao avisar, sua escala desse dia muda para Não vou."
+    : "Atenção: você está escalado(a) em " + when + ". Confira se o dia está certo. Ao avisar, sua escala desse dia muda para Não vou.";
+}
+
+// Regra do Ronan (20/12/2026): marcar "não posso" num dia em que a pessoa está escalada muda a escala
+// desse dia para "Não vou" (recusa), para não ficar confirmada e indisponível ao mesmo tempo.
+// Devolve as escalas que precisam virar "declined" (as mesmas que geram o aviso acima).
+export function shiftsToDeclineOn(shifts = [], dateKey = "") {
+  return (shifts || []).filter(s => s && s.id && s.date === dateKey && s.status !== "cancelled" && s.responseStatus !== "declined");
 }
 
 // Indisponibilidades na tela Escala do RH (20/12/2026, pedido do Ronan): agrupa por dia quem

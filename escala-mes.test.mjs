@@ -195,3 +195,17 @@ test("unavailableByDate agrupa por dia, em ordem, e ignora cancelados", async ()
   assert.equal(map.get("2026-12-27")[1].reason, "médico");
   assert.equal(map.get("2026-12-23")[0].name, "Freelancer");
 });
+
+test("não posso em dia escalado: escalas que viram Não vou", async () => {
+  const { shiftsToDeclineOn } = await import("./escala-mes.mjs");
+  const shifts = [
+    { id: "a", date: "2026-12-21", status: "scheduled", responseStatus: "confirmed" },
+    { id: "b", date: "2026-12-21", status: "cancelled", responseStatus: "confirmed" },
+    { id: "c", date: "2026-12-21", status: "scheduled", responseStatus: "declined" },
+    { id: "d", date: "2026-12-21", status: "scheduled" },
+    { id: "e", date: "2026-12-22", status: "scheduled", responseStatus: "confirmed" },
+  ];
+  assert.deepEqual(shiftsToDeclineOn(shifts, "2026-12-21").map(s => s.id), ["a", "d"]);
+  assert.deepEqual(shiftsToDeclineOn(shifts, "2026-12-26"), []);
+  assert.deepEqual(shiftsToDeclineOn(null, "2026-12-21"), []);
+});
