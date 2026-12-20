@@ -43,8 +43,10 @@ demora um pouco para liberar as APIs recém-ligadas).
   não estão em `reservation_counts`) e grava
   `reservation_calendar_counts/{data}` `{date, people, reservations, updatedAt}`. Eventos criados
   pelo site ficam de fora (já estão em `reservation_counts`).
-- A regra de `reservations` só aceita pedido novo se **site + agenda** couber na lotação da noite.
-  Uma reserva digitada na agenda leva até 15 min para contar.
+- Noite lotada (decisão do Ronan, 20/12/2026): o pedido do site é **aceito mesmo acima da lotação**
+  (site + agenda). O formulário avisa ao escolher a data e a tela de pedido enviado repete o aviso:
+  a equipe do boteco verifica a disponibilidade e confirma pelo WhatsApp. As regras não conferem mais a lotação.
+  Uma reserva digitada na agenda leva até 15 min para contar no aviso.
 - Precisa publicar as regras do Firestore e as funções (o script liga a API do Cloud Scheduler;
   até 3 tarefas por mês são grátis, usamos 1).
 

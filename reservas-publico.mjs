@@ -90,6 +90,15 @@ export function remainingSeats(config, booked) {
   return Math.max(0, (Number(config.maxPeoplePerNight) || 0) - (Number(booked) || 0));
 }
 
+// Noite lotada (decisão do Ronan, 20/12/2026): o pedido é aceito mesmo assim, mas o cliente é
+// avisado da situação e de que a equipe do boteco confirma pelo WhatsApp. "" = cabe na noite.
+export const FULL_NIGHT_HINT = "A capacidade prevista para esta data já foi atingida. Você ainda pode enviar o pedido: a equipe do boteco vai verificar a disponibilidade e confirmar pelo WhatsApp.";
+export const FULL_NIGHT_DONE = "Atenção: esta data já está com a capacidade prevista no limite. Recebemos seu pedido mesmo assim, e a equipe do boteco vai verificar a disponibilidade e confirmar pelo WhatsApp.";
+export function fullNightNotice(config, booked, people = 0) {
+  if (!(Number(config.maxPeoplePerNight) > 0)) return "";
+  return remainingSeats(config, booked) < Math.max(1, Number(people) || 0) ? FULL_NIGHT_DONE : "";
+}
+
 // Por que a data não pode ser escolhida ("" = pode).
 export function dateProblem(config, date, today) {
   if (!DATE_RE.test(String(date || ""))) return "Escolha a data.";
