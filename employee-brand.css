@@ -41,3 +41,16 @@
 /* Ações secundárias com cara de botão (antes eram texto sublinhado). */
 .emp-app .shift-change summary{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border:1px solid #e3d3ce;border-radius:999px;background:#fff;color:#5a2f2a;text-decoration:none;font-size:13px}
 .emp-app .shift-prompt-hint .text-button{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;margin-left:4px;border:1px solid #e3d3ce;border-radius:999px;background:#fff;color:#5a2f2a;text-decoration:none;font-weight:600}
+
+/* Telas de entrada (login, privacidade, primeiro acesso, aguardando aprovação) e aviso de cookies
+   no bordô da marca, como a área do colaborador (Ronan, 20/12/2026). Antes eram roxas.
+   O painel da gestão, depois do login, continua como está. Só visual. */
+.auth-screen,.cookie-bar{--brand-purple:#713c36;--brand-purple-dark:#5a2f2a}
+.auth-screen .eyebrow{color:#8c6a5f}
+.auth-screen .muted{color:#6f6661}
+.auth-screen .auth-card h1{color:#2b2622}
+.auth-screen .auth-submit{box-shadow:0 8px 20px #713c3633}
+.auth-screen .auth-card input:focus{outline-color:#ead9d5;border-color:#b98a80}
+.auth-screen .status-panel{background:#f8f1ef;border-color:#ead9d5}
+.cookie-bar{border-color:#e3d3ce}
+.cookie-bar .btn-dark{background:#713c36}.cookie-bar .btn-dark:hover{background:#5a2f2a}

@@ -4,37 +4,41 @@
   <meta charset="utf-8">
   <script src="../novo-endereco.js?v=20261219-dominio1"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#6543c5">
+  <meta name="theme-color" content="#713C36">
   <meta name="description" content="Cadastre seu interesse em trabalhar no Città Boteco de Vinhos.">
   <title>Banco de Talentos | Città</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../styles.css">
   <link rel="stylesheet" href="../responsive.css?v=20261220-resp1">
   <style>
-    .public-talent-wrap{min-height:100vh;padding:28px 16px;background:linear-gradient(135deg,#f3f5f8,#f8f6fc);display:grid;place-items:center}
-    .public-talent-card{width:min(620px,100%);background:#fff;border:1px solid #e3e7ed;border-radius:12px;padding:clamp(22px,5vw,42px);box-shadow:0 12px 40px #202b3d0d}
-    .public-talent-brand{display:flex;align-items:center;gap:12px;margin-bottom:26px;color:#303644}
-    .public-talent-brand .brand-mark{display:grid;place-items:center;width:42px;height:42px;border:1px solid #c7b58d;border-radius:8px;font:700 22px Georgia;color:#8f7a4e}
+    .public-talent-wrap{min-height:100vh;padding:28px 16px;background:radial-gradient(circle at top right,#eee8da,transparent 40%),#f7f6f2;display:grid;place-items:center}
+    .public-talent-card{width:min(620px,100%);background:#fff;border:1px solid #e8e6df;border-radius:12px;padding:clamp(22px,5vw,42px);box-shadow:0 18px 55px #24241f12}
+    .public-talent-brand{display:flex;align-items:center;gap:12px;margin-bottom:26px;color:#2b2622}
+    .public-talent-brand .brand-mark{display:grid;place-items:center;width:42px;height:42px;border:1px solid #c7b58d;border-radius:50%;font:600 24px "Playfair Display",Georgia,serif;color:#8f7a4e}
     .public-talent-brand strong,.public-talent-brand small{display:block}
-    .public-talent-brand strong{letter-spacing:3px}.public-talent-brand small{font-size:10px;color:#858b98;letter-spacing:1.4px;margin-top:4px}
-    .public-talent-card h1{font-size:28px;margin:5px 0 8px;color:#262b35}
-    .public-talent-card .intro{font-size:14px;line-height:1.6;color:#697386;margin:0 0 22px}
+    .public-talent-brand strong{letter-spacing:3px}.public-talent-brand small{font-size:10px;color:#8a7f7a;letter-spacing:1.4px;margin-top:4px}
+    .public-talent-card .eyebrow{color:#8c6a5f}
+    .public-talent-card h1{font:700 28px/1.2 "Playfair Display",Georgia,serif;margin:5px 0 8px;color:#2b2622}
+    .public-talent-card .intro{font-size:14px;line-height:1.6;color:#6f6661;margin:0 0 22px}
     .public-talent-form{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-    .public-talent-form label{display:grid;gap:7px;font-size:13px;font-weight:600;color:#596273}
-    .public-talent-form input,.public-talent-form select,.public-talent-form textarea{width:100%;min-height:44px;border:1px solid #dce1e9;border-radius:6px;padding:11px 12px;font:14px "DM Sans",Arial,sans-serif;color:#303644;background:#fff}
+    .public-talent-form label{display:grid;gap:7px;font-size:13px;font-weight:600;color:#4f4743}
+    .public-talent-form input,.public-talent-form select,.public-talent-form textarea{width:100%;min-height:44px;border:1px solid #dcd9d0;border-radius:6px;padding:11px 12px;font:14px "DM Sans",Arial,sans-serif;color:#2b2622;background:#fff}
+    .public-talent-form input:focus,.public-talent-form select:focus,.public-talent-form textarea:focus{outline:2px solid #ead9d5;border-color:#b98a80}
+    .public-talent-form input[type=checkbox],.public-talent-form input[type=radio]{accent-color:#713c36}
     .public-talent-form textarea{min-height:92px;resize:vertical}
     .public-talent-form .full{grid-column:1/-1}
-    .interest-fieldset{border:0;padding:0;margin:0;min-width:0}.interest-fieldset legend{font-size:13px;font-weight:600;color:#596273;margin-bottom:9px}.interest-fieldset legend span{font-weight:400;color:#858b98}.interest-options{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}.interest-options label{display:flex;align-items:center;gap:8px;font-weight:400}.interest-options input{width:17px;min-height:17px;margin:0;flex:0 0 auto}
+    .interest-fieldset{border:0;padding:0;margin:0;min-width:0}.interest-fieldset legend{font-size:13px;font-weight:600;color:#4f4743;margin-bottom:9px}.interest-fieldset legend span{font-weight:400;color:#8a7f7a}.interest-options{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}.interest-options label{display:flex;align-items:center;gap:8px;font-weight:400}.interest-options input{width:17px;min-height:17px;margin:0;flex:0 0 auto}
     .yesno-options{display:flex;gap:22px}.yesno-options label{display:flex;align-items:center;gap:8px;font-weight:400}.yesno-options input{width:17px;min-height:17px;margin:0;flex:0 0 auto}
     .public-talent-form .consent{display:flex;align-items:flex-start;gap:9px;font-weight:400;line-height:1.5}
     .public-talent-form .consent input{width:17px;min-height:17px;margin-top:2px;flex:0 0 auto}
     .public-talent-form button{min-height:46px}
+    .public-talent-form .btn-dark{background:#713c36;box-shadow:0 8px 20px #713c3633}.public-talent-form .btn-dark:hover{background:#5a2f2a}
     .public-talent-form .honeypot{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
     .public-message{padding:12px 14px;border-radius:7px;font-size:13px;line-height:1.5;margin:14px 0}
     .public-message.error{background:#fff0ef;color:#963d36}.public-message.success{background:#eef6ed;color:#3f6d3b}
-    .public-privacy{font-size:11px;line-height:1.6;color:#7c8492;margin-top:18px}
+    .public-privacy{font-size:11px;line-height:1.6;color:#8a7f7a;margin-top:18px}.public-privacy a{color:#713c36;font-weight:600}
     @media(max-width:600px){.interest-options{grid-template-columns:1fr 1fr}.public-talent-form{grid-template-columns:1fr}.public-talent-form .full{grid-column:auto}.public-talent-card h1{font-size:25px}}
   </style>
 </head>
