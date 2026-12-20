@@ -251,8 +251,8 @@ const EMPLOYEE_TABS=[
  {id:"compras",label:"Lista de compras",more:true,icon:'<path d="M3 4h2.2l2.2 11h10.4l2-8H6.3"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="16.5" cy="19" r="1.4"/>'},
  {id:"desenvolvimento",label:"Meu Desenvolvimento",more:true,afterSixMonths:true,icon:'<path d="M4 19h16"/><path d="M7 15l3-4 3 2 4-6"/><path d="M15 7h2v2"/>'},
  {id:"academia",label:"Academia Città",more:true,icon:'<path d="M3 9l9-4 9 4-9 4z"/><path d="M7 11v4c0 1.5 2.5 3 5 3s5-1.5 5-3v-4"/>'},
- {id:"meta",label:"Meta",more:true,afterSixMonths:true,icon:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>'},
- {id:"mensagem",label:"Mensagem",more:true,afterSixMonths:true,icon:'<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/>'}
+ {id:"meta",label:"Meta do mês",more:true,afterSixMonths:true,icon:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>'},
+ {id:"mensagem",label:"Fale com o RH",more:true,afterSixMonths:true,icon:'<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/>'}
 ];
 let employeeNowTimer=null;
 // Quem ainda não tem 6 meses (nem liberação manual) vê só Ponto, Ganhos e Agenda (Ronan, 11/12).
@@ -261,15 +261,16 @@ function employeeTabIcon(paths){return '<svg viewBox="0 0 24 24" width="24" heig
 function employeeHelp(title,lines){
  return '<details class="emp-help"><summary>ⓘ '+escapeHtml(title)+'</summary>'+lines.map(l=>'<p>'+escapeHtml(l)+'</p>').join("")+'</details>';
 }
-const NO_WATERMARK_TABS=["academia","boasvindas"];
+// Marca d'água (nome + data, contra print) só em Ganhos, a única tela com valores em R$.
+// Nas outras ela só atrapalhava a leitura (revisão de design, Ronan 20/12).
+const WATERMARK_TABS=["ganhos"];
 function showEmployeeTab(id){
  if(!employeeTabsOpen.some(t=>t.id===id))id="ponto";
  document.querySelectorAll("[data-emp-view]").forEach(v=>{v.hidden=v.dataset.empView!==id;});
  const inMore=employeeTabsOpen.find(t=>t.id===id)?.more===true;
  document.querySelectorAll("[data-emp-tab]").forEach(b=>{const on=b.dataset.empTab===id;b.classList.toggle("is-active",on);b.setAttribute("aria-selected",on?"true":"false");});
  document.querySelector("[data-emp-more]")?.classList.toggle("is-active",inMore);
- // Sem marca d'água nas telas de leitura (Academia e Boas-vindas): atrapalhava ler a aula (Ronan, 15/12).
- document.querySelector(".emp-watermark")?.toggleAttribute("hidden",NO_WATERMARK_TABS.includes(id));
+ document.querySelector(".emp-watermark")?.toggleAttribute("hidden",!WATERMARK_TABS.includes(id));
  closeEmployeeMore();
  try{sessionStorage.setItem(EMPLOYEE_TAB_KEY,id);}catch(e){}
  if(id==="checklist")refreshEmployeeChecklist();
@@ -383,15 +384,15 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       <div class="emp-watermark" aria-hidden="true">${Array.from({length:60},()=>`<span>${escapeHtml(name||firstName)} · ${escapeHtml(clockShortDateLabel(new Date()))}</span>`).join("")}</div>
       <header class="emp-top">
         <details class="emp-account">
-          <summary><span class="emp-avatar" aria-hidden="true">${escapeHtml(initials)}</span><span class="emp-hello"><small>CITTÀ</small><b>Olá, ${escapeHtml(firstName)}</b></span></summary>
+          <summary><span class="emp-avatar" aria-hidden="true">${escapeHtml(initials)}</span><span class="emp-hello"><small>CITTÀ</small><b>Olá, ${escapeHtml(firstName)}</b></span><span class="emp-account-caret" aria-hidden="true">⌄</span></summary>
           <div class="emp-account-body">
             <div class="status-panel approved"><span class="status-dot"></span><div><b>Cadastro aprovado</b><small>Você já faz parte da equipe cadastrada do Città.</small></div></div>
             <p class="muted">Bem-vindo(a), ${escapeHtml(name)}. Seu cadastro está ativo. Consulte suas escalas, registre seu ponto e acompanhe as informações liberadas pelo RH neste painel.</p>
             ${user.email?`<p class="muted">Conta: ${escapeHtml(user.email)}</p>`:""}
             <a class="emp-privacy-link" href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener">Política de privacidade</a>
+            <button class="emp-logout" id="logoutBtn" type="button">Sair da conta</button>
           </div>
         </details>
-        <button class="emp-logout" id="logoutBtn" type="button" aria-label="Sair da conta">Sair</button>
       </header>
 
       <section class="emp-view" data-emp-view="ponto" id="employeeClockPanel">
