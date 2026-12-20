@@ -2294,7 +2294,7 @@ async function runGoogleCalendarSync(){
      if(!existing.exists()){
       const reason=(event.description||"").trim();
       await setDoc(doc(db,"availability",id),{uid:employee.id,date,reason,status:"reported",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),syncSource:"google"});
-      availability.push({id,uid:employee.id,date,reason,status:"reported",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID});
+      availability.push({id,uid:employee.id,date,reason,status:"reported",googleEventId:event.id,googleCalendarId:GOOGLE_CALENDAR_ID,syncSource:"google"});
       imported++;
      }
     }else skipped++;
@@ -2333,7 +2333,7 @@ async function runGoogleCalendarSync(){
    if(item.status==="cancelled"||!item.date)continue;
    const employee=employeeById.get(item.uid);
    if(!employee){skipped++;continue;}
-   addLine(item.date,"availability",{name:employee.fullName||"Freelancer",reason:item.reason||""});
+   addLine(item.date,"availability",{name:employee.fullName||"Freelancer",reason:item.reason||"",fromGoogle:item.syncSource==="google"});
   }
   const activeDates=new Set(grouped.keys());
   for(const [date,data] of grouped){
@@ -2348,7 +2348,7 @@ async function runGoogleCalendarSync(){
    }else lines.push("Nenhuma escala cadastrada.");
    lines.push("","INDISPONIBILIDADES");
    if(data.availability.length){
-    for(const item of data.availability)lines.push("• "+item.name);
+    for(const item of data.availability)lines.push("• "+item.name+" — "+(item.fromGoogle?"marcado na agenda":"informou no app")+" — motivo: "+(String(item.reason||"").trim()||"não informado"));
    }else lines.push("Nenhuma indisponibilidade informada.");
    lines.push("","RH_CITTA_DAILY_AGENDA:"+date);
    const summary="Equipe Città • "+data.shifts.length+" escalado(s) • "+data.availability.length+" indisponível(is)";
@@ -2525,7 +2525,7 @@ async function loadActiveAgenda(){
   },{});
   const {upcoming:upcomingShifts,past:pastShifts}=splitShiftsByDay(shiftRows,workDayKeyAt());
   const offByDate=unavailableByDate(agendaUnavailableRows,names);
-  const offLine=date=>{const off=offByDate.get(date);return off?.length?`<p class="shift-day-off"><b>Não podem vir:</b> ${off.map(p=>escapeHtml(p.name)+(p.reason?` <small>(${escapeHtml(p.reason)})</small>`:"")).join(", ")}</p>`:"";};
+  const offLine=date=>{const off=offByDate.get(date);return off?.length?`<p class="shift-day-off"><b>Não podem vir:</b> ${off.map(p=>escapeHtml(p.name)+(p.reason?` <small>— motivo: ${escapeHtml(p.reason)}</small>`:"")).join(", ")}</p>`:"";};
   const renderShiftDays=rows=>Object.entries(groupByDate(rows)).map(([date,dayShifts])=>`
    <section class="shift-day-group" data-whatsapp-group>
     <div class="shift-day-heading"><b>${date==="sem-data"?"Data não definida":dateLabel(date)}</b><span>${dayShifts.length} ${dayShifts.length===1?"pessoa escalada":"pessoas escaladas"}</span>${whatsappDayActions(date,dayShifts,employeesById)}</div>${offLine(date)}
@@ -2546,7 +2546,7 @@ async function loadActiveAgenda(){
   const unavailableList=document.getElementById("unavailableList");
   const requests=unavailable.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.status!=="cancelled").sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   const offGroups=unavailableByDate(requests,names);
-  unavailableList.innerHTML=offGroups.size?[...offGroups.entries()].map(([date,people])=>`<section class="unavailable-day"><div class="unavailable-day-heading"><b>${dateLabel(date)}</b><span>${people.length} ${people.length===1?"pessoa não pode":"pessoas não podem"}</span></div>${people.map(u=>`<article class="agenda-row"><div><b>${escapeHtml(u.name)}</b><small>${escapeHtml(u.reason||"Sem observação")}</small></div><div class="agenda-row-actions"><span class="agenda-tag unavailable-tag">Não pode</span><button type="button" class="text-button agenda-action" data-remove-availability="${escapeHtml(u.id)}">Remover</button></div></article>`).join("")}</section>`).join(""):'<p class="muted">Ninguém marcou que não pode vir de hoje em diante.</p>';
+  unavailableList.innerHTML=offGroups.size?[...offGroups.entries()].map(([date,people])=>`<section class="unavailable-day"><div class="unavailable-day-heading"><b>${dateLabel(date)}</b><span>${people.length} ${people.length===1?"pessoa não pode":"pessoas não podem"}</span></div>${people.map(u=>`<article class="agenda-row"><div><b>${escapeHtml(u.name)}</b><small>${u.reason?"Motivo: "+escapeHtml(u.reason):"Sem motivo informado"}</small></div><div class="agenda-row-actions"><span class="agenda-tag unavailable-tag">Não pode</span><button type="button" class="text-button agenda-action" data-remove-availability="${escapeHtml(u.id)}">Remover</button></div></article>`).join("")}</section>`).join(""):'<p class="muted">Ninguém marcou que não pode vir de hoje em diante.</p>';
  }catch(error){console.error("Erro ao carregar agenda:",error);document.getElementById("shiftList").innerHTML='<p class="form-error">Não foi possível carregar a agenda. Confira as regras do Firestore.</p>';}
 }
 async function saveShift(event){
