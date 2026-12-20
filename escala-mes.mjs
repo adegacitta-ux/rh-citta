@@ -189,3 +189,18 @@ export function absenceNoticeView(notices = [], names = {}, today = "") {
     })
     .sort((a, b) => b.at - a.at);
 }
+
+// Indisponibilidades na tela Escala do RH (20/12/2026, pedido do Ronan): agrupa por dia quem
+// avisou que não pode vir, para aparecer junto da escala do dia e num quadro no topo.
+// requests: docs de `availability` (uid, date, reason, status). names: {uid: nome}.
+export function unavailableByDate(requests, names = {}) {
+  const byDate = new Map();
+  for (const u of requests || []) {
+    if (!u || u.status === "cancelled" || typeof u.date !== "string" || !u.date) continue;
+    const list = byDate.get(u.date) || [];
+    list.push({ id: u.id, uid: u.uid, name: names[u.uid] || "Freelancer", reason: String(u.reason || "").trim() });
+    byDate.set(u.date, list);
+  }
+  for (const list of byDate.values()) list.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  return new Map([...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0])));
+}
