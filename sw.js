@@ -11,7 +11,7 @@
  * Arquivos do app: rede primeiro (sempre a versão mais nova quando há internet) e cópia local
  * só quando a rede falha. Para soltar uma versão nova do service worker, troque SW_VERSION.
  */
-const SW_VERSION = "20261220-entrada1";
+const SW_VERSION = "20261220-conflito1";
 const APP_CACHE = "rh-citta-app-" + SW_VERSION;
 const LIB_CACHE = "rh-citta-lib-v1";
 const CACHE_PREFIX = "rh-citta-";

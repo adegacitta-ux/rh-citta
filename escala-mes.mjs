@@ -189,3 +189,14 @@ export function absenceNoticeView(notices = [], names = {}, today = "") {
     })
     .sort((a, b) => b.at - a.at);
 }
+
+// Aviso antes de marcar "não posso" num dia em que a pessoa já está escalada (confirmada ou aguardando).
+// Escala cancelada ou recusada ("Não vou") não conta. Devolve "" quando não há conflito.
+export function unavailableConflictWarning(shifts = [], dateKey = "") {
+  const shift = (shifts || []).find(s => s && s.date === dateKey && s.status !== "cancelled" && s.responseStatus !== "declined");
+  if (!shift) return "";
+  const when = WEEKDAY_SHORT[weekdayOf(dateKey)].toLowerCase() + ", " + shortDate(dateKey);
+  return shift.responseStatus === "confirmed"
+    ? "Atenção: você já confirmou a escala de " + when + ". Confira se o dia está certo antes de avisar o RH."
+    : "Atenção: você está escalado(a) em " + when + ". Confira se o dia está certo antes de avisar o RH.";
+}
