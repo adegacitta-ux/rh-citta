@@ -674,6 +674,7 @@ async function closeSiteReservation(id, mode) {
   if (!confirm(question)) return;
   let changed = false;
   await runTransaction(db, async tx => {
+    changed = false; // o Firestore pode repetir a transação: vale só a última tentativa
     const ref = doc(db, "reservations", id);
     const countRef = doc(db, "reservation_counts", item.date);
     const [snap, countSnap] = await Promise.all([tx.get(ref), tx.get(countRef)]);
