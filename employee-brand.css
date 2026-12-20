@@ -32,3 +32,12 @@
 .emp-app .employee-agenda-section{margin-top:18px;padding-top:16px;border-top:1px solid #ece8e1}
 .emp-app .employee-agenda-section>h3{margin:0 0 8px}
 .emp-app .cal-day.is-unavailable{flex-direction:column;line-height:1}
+
+/* Menu da conta: "Sair da conta" fica dentro dele (antes era um botão no topo de toda tela). */
+.emp-app .emp-account-caret{margin-left:-4px;color:#8a7f7a;font-size:16px;line-height:1;transition:transform .15s}
+.emp-app .emp-account[open] .emp-account-caret{transform:rotate(180deg)}
+.emp-app .emp-account-body .emp-logout{display:block;width:100%;margin-top:12px;min-height:44px;border-radius:12px;border-color:#e3d3ce;color:#5a2f2a;font-size:14px}
+
+/* Ações secundárias com cara de botão (antes eram texto sublinhado). */
+.emp-app .shift-change summary{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border:1px solid #e3d3ce;border-radius:999px;background:#fff;color:#5a2f2a;text-decoration:none;font-size:13px}
+.emp-app .shift-prompt-hint .text-button{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;margin-left:4px;border:1px solid #e3d3ce;border-radius:999px;background:#fff;color:#5a2f2a;text-decoration:none;font-weight:600}
