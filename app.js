@@ -18,6 +18,7 @@ import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelo
 import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261215-reais1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { BACKUP_COLLECTIONS } from "./backup.mjs?v=20261219-backupacad1";
+import { isAndroidInstalledApp } from "./nav-inferior.mjs?v=20261219-design1";
 import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices, buildHourlyServiceShares, serviceNightMethod, formatShareHours } from "./taxa.mjs?v=20261213-horas1";
 
@@ -365,6 +366,12 @@ function bindEmployeeDailyReservations(){
  });
 }
 
+// Menu inferior: folga extra só no app instalado no Android (ver nav-inferior.mjs).
+function employeeAndroidApp(){
+ let standalone=false;
+ try{standalone=window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone===true;}catch(e){}
+ return isAndroidInstalledApp(navigator.userAgent,standalone);
+}
 function renderEmployeeHome(user,profile,employeeId=user.uid){
   const goalsOpen=employeeGoalsEligible(profile);
   employeeTabsOpen=EMPLOYEE_TABS.filter(t=>goalsOpen||!t.afterSixMonths);
@@ -372,7 +379,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   const firstName=name.split(/\s+/)[0]||"equipe";
   const initials=(name.split(/\s+/).filter(Boolean).slice(0,2).map(p=>p[0]).join("")||"C").toUpperCase();
   shell.innerHTML=`
-    <main class="emp-app">
+    <main class="emp-app${employeeAndroidApp()?" is-android-app":""}">
       <div class="emp-watermark" aria-hidden="true">${Array.from({length:60},()=>`<span>${escapeHtml(name||firstName)} · ${escapeHtml(clockShortDateLabel(new Date()))}</span>`).join("")}</div>
       <header class="emp-top">
         <details class="emp-account">
@@ -388,15 +395,15 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
       </header>
 
       <section class="emp-view" data-emp-view="ponto" id="employeeClockPanel">
-        <div class="shift-prompt-slot" data-shift-prompt="ponto" hidden></div>
-        <div id="employeeWelcomeBanner"></div>
-        <div class="emp-card employee-reservations-card"><button class="employee-reservations-toggle" id="employeeReservationsToggle" type="button" aria-expanded="false"><span>📅 Reservas do dia</span><span aria-hidden="true">⌄</span></button><div id="employeeReservationsContent" class="employee-reservations-content" hidden><p class="muted">Carregando reservas…</p></div></div>
         <div class="emp-now" id="employeeNow"><strong>--:--</strong><small></small></div>
         <div id="employeeClockStatus"><p class="muted">Consultando seu ponto…</p></div>
         <p class="clock-exit-reminder" id="employeeClockReminder" role="alert" hidden></p>
         <div class="emp-clock-actions" id="employeeClockActions"></div>
         <p class="clock-feedback" id="employeeClockError" role="alert" hidden></p>
         <p class="emp-hint">📍 Só registra no Città (até 100 m)</p>
+        <div class="shift-prompt-slot" data-shift-prompt="ponto" hidden></div>
+        <div id="employeeWelcomeBanner"></div>
+        <div class="emp-card employee-reservations-card"><button class="employee-reservations-toggle" id="employeeReservationsToggle" type="button" aria-expanded="false"><span>📅 Reservas do dia</span><span aria-hidden="true">⌄</span></button><div id="employeeReservationsContent" class="employee-reservations-content" hidden><p class="muted">Carregando reservas…</p></div></div>
         <div class="emp-card employee-clock-history"><h3>Últimos registros</h3><div id="employeeClockHistory"><p class="muted">Carregando…</p></div></div>
         ${employeeHelp("Como funciona o ponto",["Registre entrada e saída no Città. O horário e a localização GPS são registrados automaticamente.","A marcação só é liberada dentro de 100 m do Città, com precisão do GPS de até 50 m.","Se passar de 02h30 com a saída em aberto, aparece um aviso. Se esqueceu de marcar o horário real, avise o RH para corrigir."])}
       </section>
@@ -750,7 +757,10 @@ function clockFeedback(message,kind=false){
   try{if(typeof navigator!=="undefined"&&navigator.vibrate)navigator.vibrate(type==="error"?[80,60,80]:120);}catch(e){}
   try{box.scrollIntoView({block:"nearest",behavior:"smooth"});}catch(e){}
  }
+ // Aviso de XP é só comemoração: some sozinho para não ocupar a tela do ponto.
+ if(message&&type==="pontual")setTimeout(()=>{if(box.textContent===message&&box.classList.contains("is-pontual")){box.hidden=true;box.textContent="";box.className="clock-feedback";}},CLOCK_XP_NOTICE_MS);
 }
+const CLOCK_XP_NOTICE_MS=8000;
 // Entrada aberta de outro dia (ex.: turno que passou da meia-noite): mostra "de ontem" ou a data.
 function clockOtherDaySuffix(value){const day=clockDateParts(value);if(!day||day===todayKey())return "";return day===addDaysKey(todayKey(),-1)?" de ontem":" de "+day.slice(8,10)+"/"+day.slice(5,7);}
 const CLOCK_DUPLICATE_MESSAGE_PREFIX="Você já tem uma entrada aberta desde ";
