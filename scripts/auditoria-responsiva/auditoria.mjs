@@ -25,7 +25,7 @@ function check(){
  const out={overflowX:Math.max(0,doc.scrollWidth-W),offscreen:[],clipped:[],smallTargets:[],navOverlap:null};
  const all=[...document.body.querySelectorAll("*")];
  for(const e of all){if(!vis(e))continue;const r=e.getBoundingClientRect();
-  if((r.right>W+1||r.left<-1)&&!clippedByAncestor(e)&&getComputedStyle(e).position!=="fixed")out.offscreen.push(`${name(e)} [${Math.round(r.left)}..${Math.round(r.right)}]`);
+  if((r.right>W+1||r.left<-1)&&r.right>-500&&!clippedByAncestor(e)&&getComputedStyle(e).position!=="fixed")out.offscreen.push(`${name(e)} [${Math.round(r.left)}..${Math.round(r.right)}]`);
   const s=getComputedStyle(e);
   if(e.children.length===0&&(e.innerText||"").trim()&&s.overflowX!=="visible"&&e.scrollWidth>e.clientWidth+2&&s.textOverflow!=="ellipsis")out.clipped.push(name(e));
   if(e.matches("button,a[href],input:not([type=hidden]),select,textarea,[role=button],summary")&&!e.closest("p,li>span")){if(r.height<32||r.width<32){const inline=s.display==="inline";if(!inline)out.smallTargets.push(`${name(e)} ${Math.round(r.width)}x${Math.round(r.height)}`);}}
