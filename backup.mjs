@@ -7,7 +7,7 @@ export const BACKUP_COLLECTIONS = [
   "gamificationLevelUps", "missing_items", "employees", "employee_private", "employee_auth_links", "admins",
   "time_entries", "time_entry_locks", "time_entry_deletions", "daily_payments", "pay_adjustments",
   "service_nights", "service_shares", "goals", "goal_public", "goal_bonus_payments", "goal_bonus_rules",
-  "shifts", "availability", "calendar_daily_events", "employee_feedback", "recruitment_candidates",
+  "shifts", "shift_swaps", "availability", "calendar_daily_events", "employee_feedback", "recruitment_candidates",
   "privacy_consents", "reservations", "reservation_day_settings", "reservation_public", "reservation_counts",
   "reservation_calendar_counts", "payroll_entries", "payroll_closures", "gamificationTips", "team_message",
   // Academia: cursos, aulas, gabaritos (só o RH lê), progresso e resultados corrigidos no servidor.
