@@ -25,8 +25,10 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 ### Visão mensal de reservas
 - O módulo oferece alternância entre **Visão diária** e **Visão mensal**.
 - Na visão mensal, use **Importar mês** para consultar e atualizar as reservas de todo o mês selecionado.
-- Cada dia mostra o total previsto de pessoas, quantidade de reservas e reservas sem quantidade informada.
-- Ao selecionar um dia no calendário mensal, o painel abre a visão diária correspondente.
+- **Calendário único da operação (20/12/2026):** cada dia mostra, no mesmo calendário, as pessoas previstas (reservas + estimativa sem reserva), a equipe escalada sobre a necessária (verde = cobre, vermelho = falta gente), escalas sem resposta (⏳), quem respondeu Não posso (✕) e indisponibilidades avisadas (🚫).
+- Tocar em um dia abre o detalhe abaixo do calendário: reservas, equipe por função com a resposta de cada pessoa e indisponíveis. Dali, **Ver reservas do dia** abre a visão diária e **Montar escala** abre a tela Escala na data.
+- O resumo do mês conta dias com equipe abaixo do previsto e escalas sem resposta só de hoje em diante.
+- É só leitura: não grava nada e não muda reservas, escalas nem a agenda Google. A lógica fica em `operacao-mes.mjs` (testes em `operacao-mes.test.mjs`); a necessidade por função usa as mesmas referências da visão diária. A função da escala é texto livre: "garçom/salão", "bar", "cozinha" e "fritadeira/fritura" são reconhecidas; outras aparecem como "Outras funções".
 - O total mensal é a soma das previsões diárias e não representa pessoas únicas.
 
 ### Configuração Google OAuth para reservas

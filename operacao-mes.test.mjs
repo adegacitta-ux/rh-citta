@@ -1,0 +1,102 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { staffRoleKey, dayReservationSummary, staffNeeded, dayTeamSummary, dayUnavailable, teamStatus, buildOperationDay, buildOperationMonth } from "./operacao-mes.mjs";
+
+test("função da escala vira papel do dimensionamento (texto livre)", () => {
+  assert.equal(staffRoleKey("Garçom"), "waiters");
+  assert.equal(staffRoleKey("garcon"), "waiters");
+  assert.equal(staffRoleKey("Salão"), "waiters");
+  assert.equal(staffRoleKey("Bar"), "bar");
+  assert.equal(staffRoleKey("Cozinha"), "kitchen");
+  assert.equal(staffRoleKey("cozinha (fritadeira)"), "fryer");
+  assert.equal(staffRoleKey("Fritura"), "fryer");
+  assert.equal(staffRoleKey("Caixa"), "other");
+  assert.equal(staffRoleKey(""), "other");
+});
+
+test("reservas do dia: ignora canceladas e linhas só do RH, soma estimativa sem reserva", () => {
+  const summary = dayReservationSummary([
+    { people: 6, status: "confirmed" },
+    { people: 4, status: "pending", source: "site" },
+    { people: null, status: "pending", source: "rh_manual" },
+    { people: 10, status: "cancelled" },
+    { people: 8, status: "confirmed", onlyRhLines: true },
+    { people: 5, status: "released" },
+    { people: 6, actualPeople: 3, status: "arrived" }
+  ], { walkIns: 20 });
+  assert.deepEqual(summary, { reservations: 5, booked: 13, walkIns: 20, people: 33, missing: 1, pending: 1 });
+});
+
+test("necessidade de equipe usa as mesmas referências da visão diária", () => {
+  assert.deepEqual(staffNeeded(0).byRole.map(r => r.needed), [0, 0, 0, 0]);
+  const need = staffNeeded(95);
+  assert.deepEqual(need.byRole.map(r => r.needed), [5, 4, 4, 4]);
+  assert.equal(need.total, 17);
+});
+
+test("equipe do dia: Não posso não conta como escalado; sem resposta conta e é sinalizado", () => {
+  const team = dayTeamSummary([
+    { uid: "a", role: "Garçom", responseStatus: "confirmed" },
+    { uid: "b", role: "Bar", responseStatus: "pending" },
+    { uid: "c", role: "Garçom", responseStatus: "declined" },
+    { uid: "d", role: "Caixa" },
+    { uid: "e", role: "Cozinha", status: "cancelled" }
+  ], { a: "Ana", b: "Bruno", c: "Carla" });
+  assert.equal(team.scheduled, 3);
+  assert.equal(team.confirmed, 1);
+  assert.equal(team.pending, 2);
+  assert.equal(team.declined, 1);
+  assert.equal(team.others, 1);
+  assert.deepEqual(team.byRole.map(r => r.count), [1, 1, 0, 0]);
+  assert.deepEqual(team.people.map(p => p.name), ["Ana", "Bruno", "Carla", "Freelancer"]);
+});
+
+test("indisponíveis: nomes em ordem e canceladas fora", () => {
+  assert.deepEqual(dayUnavailable([
+    { uid: "z", reason: "Viagem" }, { uid: "a", reason: "" }, { uid: "x", status: "cancelled" }
+  ], { z: "Zeca", a: "Ana" }).map(i => i.name), ["Ana", "Zeca"]);
+});
+
+test("situação da equipe para a cor do selo", () => {
+  assert.equal(teamStatus(0, { scheduled: 0 }), "none");
+  assert.equal(teamStatus(0, { scheduled: 2 }), "extra");
+  assert.equal(teamStatus(4, { scheduled: 2 }), "short");
+  assert.equal(teamStatus(4, { scheduled: 4 }), "ok");
+});
+
+test("dia junta só os registros da própria data", () => {
+  const day = buildOperationDay({
+    date: "2026-12-19",
+    reservations: [{ date: "2026-12-19", people: 40, status: "confirmed" }, { date: "2026-12-20", people: 99, status: "confirmed" }],
+    settings: { walkIns: 0 },
+    shifts: [{ date: "2026-12-19", uid: "a", role: "Bar", responseStatus: "confirmed" }, { date: "2026-12-18", uid: "b", role: "Bar" }],
+    unavailable: [{ date: "2026-12-19", uid: "c" }, { date: "2026-12-20", uid: "d" }],
+    names: { a: "Ana", c: "Carla" }
+  });
+  assert.equal(day.booking.people, 40);
+  assert.equal(day.team.scheduled, 1);
+  assert.deepEqual(day.off.map(o => o.name), ["Carla"]);
+  assert.equal(day.status, "short");
+});
+
+test("mês: dias, deslocamento da semana e alertas só a partir de hoje", () => {
+  const month = buildOperationMonth({
+    month: "2026-12",
+    reservations: [
+      { date: "2026-12-05", people: 30, status: "confirmed" },
+      { date: "2026-12-26", people: 30, status: "confirmed" }
+    ],
+    settings: [{ date: "2026-12-26", walkIns: 10 }],
+    shifts: [{ date: "2026-12-05", uid: "a", role: "Bar" }, { date: "2026-12-27", uid: "b", role: "Bar" }],
+    unavailable: [],
+    names: {},
+    fromDate: "2026-12-20"
+  });
+  assert.equal(month.days.length, 31);
+  assert.equal(month.offset, 1); // 1º/12/2026 é terça
+  assert.equal(month.totals.reservations, 2);
+  assert.equal(month.totals.people, 70);
+  assert.equal(month.totals.shortDays, 1); // só o dia 26 conta; o dia 5 já passou
+  assert.equal(month.totals.pendingResponses, 1);
+  assert.equal(month.days[26].status, "extra");
+});

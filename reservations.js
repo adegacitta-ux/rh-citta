@@ -9,6 +9,7 @@ import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, serverTimestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
+import { buildOperationMonth } from "./operacao-mes.mjs?v=20261220-operacao1";
 import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261218-reservas1";
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";
@@ -29,6 +30,8 @@ let monthlyReservations = [];
 let monthlySettings = [];
 let monthlyShifts = [];
 let monthlyEmployeeNames = {};
+let monthlyUnavailable = [];
+let selectedOperationDay = "";
 let currentMonth = "";
 let reservationRowClickHandler = null;
 let pendingSiteUnsubscribe = null;
@@ -310,74 +313,120 @@ async function importReservationsForMonth() {
 }
 async function loadMonthlyData() {
   const start = monthStart(currentMonth), end = nextMonth(currentMonth) + "-01";
-  const [reservations, settings, shifts, employees] = await Promise.all([
+  const [reservations, settings, shifts, employees, unavailable] = await Promise.all([
     getDocs(query(collection(db, "reservations"), where("date", ">=", start), where("date", "<", end))),
     getDocs(query(collection(db, "reservation_day_settings"), where("date", ">=", start), where("date", "<", end))),
     getDocs(query(collection(db, "shifts"), where("date", ">=", start), where("date", "<", end))),
-    getDocs(query(collection(db, "employees"), where("status", "==", "active")))
+    getDocs(collection(db, "employees")),
+    // Indisponibilidades avisadas pela equipe (a mesma lista da tela Escala). Se falhar, o calendário segue sem elas.
+    getDocs(query(collection(db, "availability"), where("date", ">=", start), where("date", "<", end))).catch(error => {
+      console.warn("RH Città — indisponibilidades do mês:", error?.code || error);
+      return null;
+    })
   ]);
   monthlyReservations = reservations.docs.map(item => ({ id: item.id, ...item.data() }));
   monthlySettings = settings.docs.map(item => item.data());
   monthlyShifts = shifts.docs.map(item => ({ id: item.id, ...item.data() })).filter(item => item.status !== "cancelled");
   monthlyEmployeeNames = Object.fromEntries(employees.docs.map(item => [item.id, item.data().fullName || item.data().email || "Freelancer"]));
+  monthlyUnavailable = unavailable ? unavailable.docs.map(item => ({ id: item.id, ...item.data() })) : [];
   renderMonthlyView();
 }
-function monthDaySummary(date) {
-  const records = monthlyReservations.filter(item => item.date === date && item.status !== "cancelled" && !item.onlyRhLines);
-  const settings = monthlySettings.find(item => item.date === date) || {};
-  let booked = 0, missing = 0;
-  records.forEach(item => {
-    if (item.people == null || !Number.isFinite(Number(item.people)) || Number(item.people) <= 0) missing++;
-    else booked += reservationPeople(item);
+function operationMonth() {
+  return buildOperationMonth({
+    month: currentMonth, reservations: monthlyReservations, settings: monthlySettings,
+    shifts: monthlyShifts, unavailable: monthlyUnavailable, names: monthlyEmployeeNames,
+    fromDate: todayInSaoPaulo()
   });
-  return { reservations: records.length, missing, people: booked + Math.max(0, Number(settings.walkIns) || 0) };
 }
-function monthDayStaffSummary(date) {
-  const shifts = monthlyShifts.filter(item => item.date === date);
-  const roles = [
-    { label: "Garçons", match: /garçon|garcom|sal[aã]o/i },
-    { label: "Bar", match: /bar/i },
-    { label: "Cozinha", match: /cozinha/i },
-    { label: "Fritadeira", match: /fritadeira|fritura/i }
-  ];
-  return roles.map(role => {
-    const assigned = shifts.filter(item => role.match.test(item.role || ""));
-    return { label: role.label, count: assigned.length, names: assigned.map(item => monthlyEmployeeNames[item.uid] || "Freelancer") };
-  });
+function sentenceCase(text) {
+  const value = String(text || "").toLowerCase();
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+function operationDayAriaLabel(day) {
+  const parts = [dateLabel(day.date)];
+  parts.push(day.booking.people + " pessoas previstas");
+  parts.push(day.team.scheduled + " na escala de " + day.need.total + " necessários");
+  if (day.team.pending) parts.push(day.team.pending + " sem resposta");
+  if (day.team.declined) parts.push(day.team.declined + " não vão");
+  if (day.off.length) parts.push(day.off.length + " indisponíveis");
+  return parts.join(", ");
 }
 function renderMonthlyView() {
   const host = document.getElementById("reservationMonthlyCalendar");
   const title = document.getElementById("reservationMonthLabel");
   if (!host || !title) return;
   title.textContent = monthLabel(currentMonth);
-  const [year, month] = currentMonth.split("-").map(Number);
-  const offset = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
-  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  let html = ["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"].map(d => '<div class="reservation-month-weekday">' + d + '</div>').join("");
-  for (let i=0;i<offset;i++) html += '<div class="reservation-month-empty"></div>';
-  const summaries = [];
-  for (let day=1;day<=days;day++) {
-    const date = currentMonth + "-" + String(day).padStart(2,"0");
-    const item = monthDaySummary(date); summaries.push(item);
-    const level = item.people >= 80 ? "high" : item.people >= 40 ? "medium" : "low";
-    const staffing = STAFFING.map(role => ({waiters:"G",bar:"B",kitchen:"C",fryer:"F"}[role.key]) + " " + (item.people > 0 ? Math.ceil(item.people / role.healthy) : 0)).join(" · ");
-    const assigned = monthDayStaffSummary(date);
-    const actual = assigned.map(role => role.label.slice(0,1) + " " + role.count).join(" · ");
-    const assignedNames = assigned.map(role => role.label + ": " + (role.names.length ? role.names.join(", ") : "ninguém escalado")).join(" | ");
-    html += '<button type="button" class="reservation-month-day ' + level + (date === todayInSaoPaulo() ? ' is-today' : '') + '" data-open-reservation-day="' + date + '">' +
-      '<span class="reservation-month-day-number">' + day + '</span><strong>' + item.people + ' <small>pessoas</small></strong>' +
-      '<span>' + item.reservations + ' reserva(s)</span><span class="reservation-month-staff">Necessidade: ' + staffing + '</span>' +
-      '<span class="reservation-month-assigned" title="' + escapeHtml(assignedNames) + '">Escalados: ' + actual + '</span>' +
-      (item.missing ? '<em>' + item.missing + ' sem quantidade</em>' : '') + '</button>';
+  const data = operationMonth();
+  const today = todayInSaoPaulo();
+  if (!selectedOperationDay || !selectedOperationDay.startsWith(currentMonth)) {
+    selectedOperationDay = today.startsWith(currentMonth) ? today : "";
   }
-  const trailing = (7 - ((offset + days) % 7)) % 7;
-  for (let i=0;i<trailing;i++) html += '<div class="reservation-month-empty"></div>';
+  let html = ["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"].map(d => '<div class="reservation-month-weekday">' + d + '</div>').join("");
+  for (let i = 0; i < data.offset; i++) html += '<div class="reservation-month-empty"></div>';
+  data.days.forEach(day => {
+    const people = day.booking.people;
+    const level = people >= 80 ? "high" : people >= 40 ? "medium" : "low";
+    const flags = (day.team.pending ? '<span class="op-flag op-flag-pending">⏳' + day.team.pending + '</span>' : '') +
+      (day.team.declined ? '<span class="op-flag op-flag-declined">✕' + day.team.declined + '</span>' : '') +
+      (day.off.length ? '<span class="op-flag op-flag-off">🚫' + day.off.length + '</span>' : '');
+    const team = day.status === "none" ? '' :
+      '<span class="op-team op-team-' + day.status + '"><b>' + day.team.scheduled + '/' + day.need.total + '</b><small class="op-long"> equipe</small></span>';
+    html += '<button type="button" class="reservation-month-day ' + level + (day.date === today ? ' is-today' : '') + (day.date === selectedOperationDay ? ' is-selected' : '') +
+      '" data-select-operation-day="' + day.date + '" aria-pressed="' + (day.date === selectedOperationDay) + '" aria-label="' + escapeHtml(operationDayAriaLabel(day)) + '">' +
+      '<span class="reservation-month-day-number">' + Number(day.date.slice(8)) + '</span>' +
+      '<strong class="op-people' + (people ? '' : ' is-zero') + '">' + (people ? people : '–') + (people ? '<small class="op-long"> pessoas</small>' : '') + '</strong>' +
+      team + (flags ? '<span class="op-flags">' + flags + '</span>' : '') +
+      (day.booking.missing ? '<em class="op-long">' + day.booking.missing + ' sem quantidade</em>' : '') + '</button>';
+  });
+  const trailing = (7 - ((data.offset + data.days.length) % 7)) % 7;
+  for (let i = 0; i < trailing; i++) html += '<div class="reservation-month-empty"></div>';
   host.innerHTML = html;
-  const total = summaries.reduce((n,item)=>n+item.people,0);
-  const count = summaries.reduce((n,item)=>n+item.reservations,0);
-  const missing = summaries.reduce((n,item)=>n+item.missing,0);
   const summary = document.getElementById("reservationMonthSummary");
-  if (summary) summary.innerHTML = '<div><strong>' + count + '</strong><span>reservas no mês</span></div><div><strong>' + total + '</strong><span>pessoas previstas somadas por dia</span></div><div><strong>' + missing + '</strong><span>reservas sem quantidade</span></div>';
+  if (summary) summary.innerHTML =
+    '<div><strong>' + data.totals.reservations + '</strong><span>reservas no mês</span></div>' +
+    '<div><strong>' + data.totals.people + '</strong><span>pessoas previstas somadas por dia</span></div>' +
+    '<div class="' + (data.totals.shortDays ? 'op-summary-alert' : '') + '"><strong>' + data.totals.shortDays + '</strong><span>dias a partir de hoje com equipe abaixo do previsto</span></div>' +
+    '<div><strong>' + data.totals.pendingResponses + '</strong><span>escalas a partir de hoje sem resposta</span></div>';
+  renderOperationDayDetail(data);
+}
+function teamResponseTag(response) {
+  if (response === "confirmed") return '<span class="op-tag op-tag-ok">Vou</span>';
+  if (response === "declined") return '<span class="op-tag op-tag-no">Não posso</span>';
+  return '<span class="op-tag op-tag-wait">Sem resposta</span>';
+}
+function renderOperationDayDetail(data) {
+  const host = document.getElementById("operationDayDetail");
+  if (!host) return;
+  const day = (data || operationMonth()).days.find(item => item.date === selectedOperationDay);
+  if (!day) {
+    host.innerHTML = '<p class="muted op-detail-empty">Toque em um dia para ver reservas, equipe e indisponibilidades.</p>';
+    return;
+  }
+  const b = day.booking;
+  const bookingLines = [
+    b.reservations + ' reserva(s) · ' + b.booked + ' pessoa(s)',
+    b.walkIns ? '+ ' + b.walkIns + ' sem reserva (estimativa)' : '',
+    b.missing ? b.missing + ' reserva(s) sem quantidade' : '',
+    b.pending ? b.pending + ' pedido(s) do site a confirmar' : ''
+  ].filter(Boolean).map(line => '<li>' + escapeHtml(line) + '</li>').join("");
+  const roles = day.need.byRole.map(role => {
+    const have = day.team.byRole.find(item => item.key === role.key).count;
+    const cls = role.needed && have < role.needed ? ' is-short' : '';
+    return '<div class="op-role' + cls + '"><span>' + escapeHtml(role.label) + '</span><b>' + have + '/' + role.needed + '</b></div>';
+  }).join("") + (day.team.others ? '<div class="op-role"><span>Outras funções</span><b>' + day.team.others + '</b></div>' : '');
+  const people = day.team.people.length
+    ? '<ul class="op-people-list">' + day.team.people.map(item => '<li><span><b>' + escapeHtml(item.name) + '</b>' + (item.role ? '<small>' + escapeHtml(item.role) + '</small>' : '') + '</span>' + teamResponseTag(item.response) + '</li>').join("") + '</ul>'
+    : '<p class="muted">Ninguém escalado.</p>';
+  const off = day.off.length
+    ? '<ul class="op-people-list">' + day.off.map(item => '<li><span><b>' + escapeHtml(item.name) + '</b>' + (item.reason ? '<small>' + escapeHtml(item.reason) + '</small>' : '') + '</span><span class="op-tag op-tag-off">Indisponível</span></li>').join("") + '</ul>'
+    : '<p class="muted">Ninguém avisou indisponibilidade.</p>';
+  host.innerHTML = '<div class="op-detail-head"><div><div class="eyebrow">DIA SELECIONADO</div><h3>' + escapeHtml(sentenceCase(dateLabel(day.date))) + '</h3></div>' +
+    '<div class="op-detail-actions"><button type="button" class="btn btn-dark btn-small" data-open-reservation-day="' + day.date + '">Ver reservas do dia</button>' +
+    '<button type="button" class="btn btn-outline btn-small" data-open-scale-day="' + day.date + '">Montar escala</button></div></div>' +
+    '<div class="op-detail-grid">' +
+    '<section><h4>Reservas · ' + b.people + ' pessoas previstas</h4><ul class="op-lines">' + bookingLines + '</ul></section>' +
+    '<section><h4>Equipe · ' + day.team.scheduled + ' de ' + day.need.total + ' necessários</h4><div class="op-roles">' + roles + '</div>' + people + '</section>' +
+    '<section><h4>Indisponíveis · ' + day.off.length + '</h4>' + off + '</section></div>';
 }
 function setReservationView(view) {
   document.getElementById("reservationDailyView").hidden = view !== "daily";
@@ -978,7 +1027,7 @@ export async function renderReservationsPage(container) {
     '<div class="stats-grid" id="reservationStats"><article class="stat-card"><div class="stat-top"><span>Reservas no dia</span></div><strong>—</strong></article></div>' +
     '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">LISTA DO DIA</div><h2>Reservas do dia</h2></div></div><div id="reservationList"><p class="muted">Carregando...</p></div></div>' +
     '<div class="panel reservation-planning-panel"><div><div class="eyebrow">PREVISÃO DE MOVIMENTO</div><h2>Clientes sem reserva</h2><p class="muted">Informe uma estimativa adicional para clientes que chegam sem reserva. Esse número será somado ao público previsto.</p></div><div class="reservation-walkin-control"><label>Clientes adicionais estimados<input id="walkInEstimate" type="number" min="0" max="1000" step="1" value="0"></label><button class="btn btn-outline" id="saveWalkIns" type="button">Salvar estimativa</button></div><div class="eyebrow">DIMENSIONAMENTO DE FREELANCERS</div><div id="reservationStaffing"><p class="muted">Calculando...</p></div></div></section>' +
-    '<section id="reservationMonthlyView" hidden><div class="panel reservation-month-panel"><div class="reservation-month-toolbar"><div><div class="eyebrow">PLANEJAMENTO DO MÊS</div><h2 id="reservationMonthLabel">Mês</h2></div><div class="reservation-month-actions"><input id="reservationMonth" type="month"><button class="btn btn-dark" id="syncReservationsMonth" type="button">Importar mês</button></div></div><div class="reservation-month-summary" id="reservationMonthSummary"></div><div class="reservation-month-grid" id="reservationMonthlyCalendar"></div><p class="muted reservation-month-note">Selecione qualquer dia para abrir sua visão diária. A previsão mensal soma o público estimado de cada dia; não representa pessoas únicas.</p></div></section>';
+    '<section id="reservationMonthlyView" hidden><div class="panel reservation-month-panel"><div class="reservation-month-toolbar"><div><div class="eyebrow">OPERAÇÃO DO MÊS</div><h2 id="reservationMonthLabel">Mês</h2></div><div class="reservation-month-actions"><input id="reservationMonth" type="month"><button class="btn btn-dark" id="syncReservationsMonth" type="button">Importar mês</button></div></div><div class="reservation-month-summary" id="reservationMonthSummary"></div><div class="reservation-month-grid" id="reservationMonthlyCalendar"></div><p class="op-legend" aria-label="Legenda do calendário"><span><b>95</b> pessoas previstas</span><span><b class="op-team-ok">4/4</b> equipe escalada / necessária</span><span><b class="op-team-short">2/9</b> falta gente</span><span>⏳ sem resposta</span><span>✕ não vai</span><span>🚫 indisponível</span></p><div class="op-detail" id="operationDayDetail" aria-live="polite"></div><p class="muted reservation-month-note">Calendário único da operação: reservas, escala e indisponibilidades no mesmo lugar. Toque em um dia para ver o detalhe. A previsão mensal soma o público estimado de cada dia; não representa pessoas únicas.</p></div></section>';
   currentDate = todayInSaoPaulo();
   currentMonth = currentDate.slice(0, 7);
   const dateInput = document.getElementById("reservationDate");
@@ -1013,7 +1062,21 @@ export async function renderReservationsPage(container) {
     await loadMonthlyData();
   });
   document.getElementById("syncReservationsMonth").addEventListener("click", importReservationsForMonth);
-  document.getElementById("reservationMonthlyCalendar").addEventListener("click", async event => {
+  document.getElementById("reservationMonthlyCalendar").addEventListener("click", event => {
+    const day = event.target.closest("[data-select-operation-day]");
+    if (!day) return;
+    selectedOperationDay = day.dataset.selectOperationDay;
+    renderMonthlyView();
+    const detail = document.getElementById("operationDayDetail");
+    if (detail && detail.getBoundingClientRect().top > window.innerHeight - 120) detail.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  document.getElementById("operationDayDetail").addEventListener("click", async event => {
+    const scale = event.target.closest("[data-open-scale-day]");
+    if (scale) {
+      if (typeof window.rhCittaOpenScaleForDate === "function") window.rhCittaOpenScaleForDate(scale.dataset.openScaleDay);
+      else setStatus("Não foi possível abrir a escala. Atualize a página e tente novamente.", true);
+      return;
+    }
     const day = event.target.closest("[data-open-reservation-day]");
     if (!day) return;
     currentDate = day.dataset.openReservationDay;
