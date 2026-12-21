@@ -86,7 +86,10 @@ Pedido do responsável: sair do marrom/bordô e deixar o app mais leve e descont
   `#d82860` do logo fica em detalhes), rosa clarinho `#fdeef3` (fundos), verde-folha `#356650`
   ("Registrar saída", escala, "Trabalhando") e `#6b5258` nos textos de apoio. O rosa claro `#e880a0`
   só em enfeites e bordas (contraste baixo para texto).
-- Fonte: Nunito em tudo no app do colaborador (títulos e hora em peso 800–900). A gestão e o login
-  continuam com DM Sans e Playfair.
+- Fonte: Nunito em tudo no app do colaborador (títulos e hora em peso 800–900). O painel da gestão
+  continua com DM Sans e Playfair.
+- Telas de entrada (login, privacidade, primeiro acesso, aguardando aprovação, falha de conexão) e
+  aviso de cookies também usam as cores do logo e a Nunito. O login é o mesmo para colaboradores e
+  gestão; o painel da gestão, depois do login, não muda.
 - `--brand-purple` dentro de `.emp-app` passa a ser framboesa, então os botões escuros antigos acompanham.
 - Para desfazer: tirar o `<link>` do `employee-home.css` do `index.html` (e a Nunito do link do Google Fonts).
