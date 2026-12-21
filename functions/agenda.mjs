@@ -254,6 +254,13 @@ export function vanishedImportedIds(existing, events) {
 export function dailyReservationsEventId(date) {
   return "rhcittareservas" + String(date || "").replace(/-/g, "");
 }
+// Entre os eventos do dia, qual é o RESERVAS a usar. Se houver mais de um (ex.: a função criou o dela
+// porque não achou o da equipe), fica sempre o da equipe: assim as linhas novas não se espalham pelos dois.
+export function pickDailyReservationsEvent(items, date) {
+  const own = dailyReservationsEventId(date);
+  const found = (items || []).filter(item => item && item.status !== "cancelled" && /^reservas$/i.test(String(item.summary || "").trim()));
+  return found.find(item => item.id !== own) || found[0] || null;
+}
 export function buildDailyReservationsEvent(date) {
   return {
     id: dailyReservationsEventId(date),

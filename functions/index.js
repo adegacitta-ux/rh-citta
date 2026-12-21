@@ -16,7 +16,7 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { GoogleAuth } from "google-auth-library";
 import { CALENDAR_ID, eventIdFor, eventSummary, isCalendarManagedReservation, reservationCalendarEvent, reservationChanged, becameCancelled, becameConfirmed,
-  calendarCountsByDate, addRhManualReservations, countChanges, plusDays, TIME_ZONE, buildDailyReservationsEvent, dailyReservationsEventId,
+  calendarCountsByDate, addRhManualReservations, countChanges, plusDays, TIME_ZONE, buildDailyReservationsEvent, dailyReservationsEventId, pickDailyReservationsEvent,
   importedReservationFields, isImportableEvent, vanishedImportedIds } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
@@ -39,14 +39,23 @@ async function calendar(method, url, data, headers = {}) {
 }
 
 // Localiza o evento diário "RESERVAS" (o que a equipe criou ou o que a função criou).
+// Lê todas as páginas: a agenda pode devolver página incompleta com nextPageToken mesmo abaixo de
+// maxResults; ler só a primeira fez a função não achar o RESERVAS da equipe e criar outro (21/12/2026).
 async function findDailyReservationsEvent(date) {
-  const params = new URLSearchParams({
-    singleEvents: "true", maxResults: "2500", showDeleted: "false",
-    timeMin: date + "T00:00:00-03:00", timeMax: plusDays(date, 1) + "T00:00:00-03:00"
-  });
-  const res = await calendar("GET", BASE + "?" + params.toString());
-  if (res.status !== 200) throw new Error("Não foi possível consultar a agenda (" + res.status + ")");
-  return (res.data.items || []).find(item => item.status !== "cancelled" && /^reservas$/i.test(String(item.summary || "").trim())) || null;
+  const items = [];
+  let pageToken = "";
+  do {
+    const params = new URLSearchParams({
+      singleEvents: "true", maxResults: "250", showDeleted: "false", q: "RESERVAS",
+      timeMin: date + "T00:00:00-03:00", timeMax: plusDays(date, 1) + "T00:00:00-03:00"
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const res = await calendar("GET", BASE + "?" + params.toString());
+    if (res.status !== 200) throw new Error("Não foi possível consultar a agenda (" + res.status + ")");
+    items.push(...(res.data.items || []));
+    pageToken = res.data.nextPageToken || "";
+  } while (pageToken);
+  return pickDailyReservationsEvent(items, date);
 }
 
 function privateReservationLines(calendarEvent) {

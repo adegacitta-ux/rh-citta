@@ -242,3 +242,16 @@ test("evento diário RESERVAS criado pela função: dia inteiro, ID fixo por dat
   assert.deepEqual(ev.end, { date: "2027-01-01" });
   assert.equal(ev.id, "rhcittareservas20261231");
 });
+
+import { pickDailyReservationsEvent } from "./agenda.mjs";
+test("RESERVAS duplicado no dia: usa sempre o da equipe, nunca o criado pela função", () => {
+  const equipe = { id: "2j835m7egjq5mc7m6ukoulr261", summary: "RESERVAS", status: "confirmed" };
+  const funcao = { id: "rhcittareservas20261221", summary: "RESERVAS", status: "confirmed" };
+  const show = { id: "x1", summary: "Música ao vivo", status: "confirmed" };
+  assert.equal(pickDailyReservationsEvent([funcao, show, equipe], "2026-12-21"), equipe);
+  assert.equal(pickDailyReservationsEvent([equipe, funcao], "2026-12-21"), equipe);
+  assert.equal(pickDailyReservationsEvent([show, funcao], "2026-12-21"), funcao);
+  assert.equal(pickDailyReservationsEvent([{ ...equipe, status: "cancelled" }, funcao], "2026-12-21"), funcao);
+  assert.equal(pickDailyReservationsEvent([{ id: "y", summary: " reservas ", status: "confirmed" }], "2026-12-21").id, "y");
+  assert.equal(pickDailyReservationsEvent([show], "2026-12-21"), null);
+});
