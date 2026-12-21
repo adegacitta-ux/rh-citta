@@ -10,7 +10,7 @@ import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, serverTimestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { buildOperationMonth } from "./operacao-mes.mjs?v=20261220-operacao1";
+import { buildOperationMonth } from "./operacao-mes.mjs?v=20261221-setor1";
 import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261218-reservas1";
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";
@@ -30,7 +30,7 @@ let releaseRefreshTimer = null;
 let monthlyReservations = [];
 let monthlySettings = [];
 let monthlyShifts = [];
-let monthlyEmployeeNames = {};
+let monthlyEmployeeNames = {}, monthlyEmployeeRoles = {};
 let monthlyUnavailable = [];
 let selectedOperationDay = "";
 let currentMonth = "";
@@ -329,13 +329,14 @@ async function loadMonthlyData() {
   monthlySettings = settings.docs.map(item => item.data());
   monthlyShifts = shifts.docs.map(item => ({ id: item.id, ...item.data() })).filter(item => item.status !== "cancelled");
   monthlyEmployeeNames = Object.fromEntries(employees.docs.map(item => [item.id, item.data().fullName || item.data().email || "Freelancer"]));
+  monthlyEmployeeRoles = Object.fromEntries(employees.docs.map(item => [item.id, item.data().roles]));
   monthlyUnavailable = unavailable ? unavailable.docs.map(item => ({ id: item.id, ...item.data() })) : [];
   renderMonthlyView();
 }
 function operationMonth() {
   return buildOperationMonth({
     month: currentMonth, reservations: monthlyReservations, settings: monthlySettings,
-    shifts: monthlyShifts, unavailable: monthlyUnavailable, names: monthlyEmployeeNames,
+    shifts: monthlyShifts, unavailable: monthlyUnavailable, names: monthlyEmployeeNames, roles: monthlyEmployeeRoles,
     fromDate: todayInSaoPaulo()
   });
 }
@@ -416,7 +417,7 @@ function renderOperationDayDetail(data) {
     return '<div class="op-role' + cls + '"><span>' + escapeHtml(role.label) + '</span><b>' + have + '/' + role.needed + '</b></div>';
   }).join("") + (day.team.others ? '<div class="op-role"><span>Outras funções</span><b>' + day.team.others + '</b></div>' : '');
   const people = day.team.people.length
-    ? '<ul class="op-people-list">' + day.team.people.map(item => '<li><span><b>' + escapeHtml(item.name) + '</b>' + (item.role ? '<small>' + escapeHtml(item.role) + '</small>' : '') + '</span>' + teamResponseTag(item.response) + '</li>').join("") + '</ul>'
+    ? '<ul class="op-people-list">' + day.team.people.map(item => '<li><span><b>' + escapeHtml(item.name) + '</b>' + '<small>' + escapeHtml(item.role ? item.role + (item.fromProfile ? ' (pela ficha)' : '') : 'Sem setor: marque a função na ficha') + '</small></span>' + teamResponseTag(item.response) + '</li>').join("") + '</ul>'
     : '<p class="muted">Ninguém escalado.</p>';
   const off = day.off.length
     ? '<ul class="op-people-list">' + day.off.map(item => '<li><span><b>' + escapeHtml(item.name) + '</b>' + (item.reason ? '<small>' + escapeHtml(item.reason) + '</small>' : '') + '</span><span class="op-tag op-tag-off">Indisponível</span></li>').join("") + '</ul>'
