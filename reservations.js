@@ -540,7 +540,7 @@ function renderReservationData() {
             '<small class="reservation-guest-table">🪑 Mesa: <b>' + (guestTable ? escapeHtml(guestTable) : 'A definir') + '</b></small>' +
             '<button class="btn btn-outline btn-small" type="button" data-edit-guest-table="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '">Definir mesa</button>' +
             (!cancelled && guest.people && !isFunctionSynced(item) && item.googleEventId ? '<button class="btn btn-outline btn-small reservation-delete-button" type="button" data-remove-guest="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '" aria-label="Remover ' + escapeHtml(guest.name || "grupo") + ' da agenda" title="Remover da agenda">Remover</button>' : '') + '</span>' +
-            '<span class="rv-guest-end">' + (isToday && !cancelled && guest.name ? reminderButton({ name: guest.name, people: guest.people, phone: phoneInText(guest.name + " " + guest.note) }) : '') +
+            '<span class="rv-guest-end">' + (!cancelled && guest.name ? guestWhatsAppButtons({ name: guest.name, people: guest.people, date: item.date || currentDate, phone: phoneInText(guest.name + " " + guest.note) }, isToday) : '') +
             (guest.people ? '<button class="reservation-guest-people" type="button" data-edit-guest="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '" aria-label="Editar quantidade de ' + escapeHtml(guest.name || "grupo") + '" title="Toque para editar">' + guest.people + '</button>' : '') + '</span></li>';
         }).join("") + '</ul>'
       : '<small>' + escapeHtml((item.description || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180) || "Sem observações") + '</small>') +
@@ -579,6 +579,14 @@ function manualWhatsAppButtons(item, isToday) {
 }
 function onlyDigitsPhone(value) {
   return phoneInText(value) || String(value || "").replace(/\D/g, "");
+}
+// Grupo da agenda (linha do evento RESERVAS): confirmar pelo WhatsApp e, no dia, lembrar.
+// O telefone vem do texto da linha (nome ou observação); sem número, a pessoa escolhe o contato.
+function guestWhatsAppButtons(guest, isToday) {
+  const name = guest.name.replace(/(?:\+?55\s*)?\(?\d{2}\)?[\s.-]*9?\d{4}[\s.-]?\d{4}/, "").trim();
+  const contact = { ...guest, name };
+  return '<a class="btn btn-dark btn-small rv-whats" href="' + escapeHtml(confirmationLink(contact, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">💬 Confirmar no WhatsApp</a>' +
+    (isToday ? reminderButton(contact) : '');
 }
 // Pedido sem confirmação: sugere outra data pelo WhatsApp (não muda nada no sistema).
 function suggestSiteAlternative(id) {
