@@ -77,3 +77,12 @@ boas-vindas, "Como funciona o ponto", menu da conta) passam de cinza-claro (~3:1
 `#5f6673` (~5,9:1) e de 9–12 px para 13–15 px; rótulos do menu inferior vão de 11 para 12 px;
 "Responder dia a dia", o ✕ do aviso e a seta do menu da conta ganham 44 px de toque; o cartão
 "Reservas do dia" perde o espaço vazio interno. Para desfazer: apagar o bloco e voltar a `?v=`.
+
+## Proposta visual da tela inicial: "rótulo de vinho" (21/12/2026)
+
+`employee-home.css`, carregado depois de `employee-responsive.css`, só visual e restrito a `.emp-app`.
+O bloco do horário vira um rótulo: hora em Playfair Display dentro de um quadro com filete duplo
+dourado. O resto fica quieto: fundo no papel da marca (#f7f6f2), blocos brancos sem sombra,
+cinza quente #625a55 nos textos de apoio, "Registrar saída" na tinta #2b2622 (antes laranja) e
+um filete bordô marcando a aba ativa. Dourado só em filetes, nunca em texto (contraste 2,7:1).
+Para desfazer: tirar o `<link>` do `employee-home.css` do `index.html`.

@@ -38,7 +38,7 @@ test("modais e avisos fixos usam as variáveis comuns", () => {
 });
 
 test("chaves balanceadas nos CSS do app", () => {
-  for (const f of ["styles.css", "responsive.css", "employee-mobile-nav.css", "employee-brand.css", "employee-responsive.css", "tour.css"]) {
+  for (const f of ["styles.css", "responsive.css", "employee-mobile-nav.css", "employee-brand.css", "employee-responsive.css", "employee-home.css", "tour.css"]) {
     let depth = 0;
     for (const ch of semComentarios(read(f))) {
       if (ch === "{") depth++;

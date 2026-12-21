@@ -1,0 +1,176 @@
+/* RH Città — proposta visual da tela inicial do colaborador (aba Ponto), 21/12/2026.
+   Ideia: o bloco do horário vira um rótulo de vinho. A hora é a "safra", em Playfair Display,
+   dentro de um quadro com filete duplo dourado. Só esse bloco chama atenção; o resto fica
+   quieto: papel da marca no fundo, blocos brancos sem sombra, cinza quente nos textos de apoio.
+   Paleta (contraste no papel #f7f6f2): tinta #2b2622 (13,8:1), bordô #713c36 (8,1:1),
+   apoio #625a55 (6,2:1), safra #7a5a3a (5,8:1). Dourado #b2945c só em filetes, nunca em texto.
+   Só apresentação. Para desfazer: tirar o <link> deste arquivo do index.html. */
+
+.emp-app{
+  --home-paper:#f7f6f2;
+  --home-ink:#2b2622;
+  --home-wine:#713c36;
+  --home-wine-dark:#4f2924;
+  --home-gold:#b2945c;
+  --home-support:#625a55;
+  --home-vintage:#7a5a3a;
+  --home-line:#e6dfd3;
+  background:var(--home-paper);
+  color:var(--home-ink);
+}
+
+/* Cabeçalho: no papel, sem faixa branca; "CITTÀ" vira a assinatura "Città" em Playfair. */
+.emp-app .emp-top{background:#f7f6f2f2;border-bottom-color:var(--home-line)}
+.emp-app .emp-hello small{
+  font:600 14px/1 "Playfair Display",Georgia,serif;
+  letter-spacing:.2px;
+  text-transform:lowercase;
+  color:var(--home-wine);
+}
+.emp-app .emp-hello small::first-letter{text-transform:uppercase}
+.emp-app .emp-hello b{margin-top:3px;font-size:18px;color:var(--home-ink)}
+.emp-app .emp-account-caret{color:var(--home-support)}
+
+/* ---------- O rótulo ---------- */
+.emp-app [data-emp-view="ponto"] .emp-now{
+  position:relative;
+  margin:18px 0 0;
+  padding:26px 16px 14px;
+  background:#fff;
+  border:1px solid var(--home-gold);
+  border-bottom:0;
+  border-radius:6px 6px 0 0;
+}
+.emp-app [data-emp-view="ponto"] .emp-now strong{
+  font:700 clamp(58px,19vw,76px)/.95 "Playfair Display",Georgia,serif;
+  font-variant-numeric:lining-nums tabular-nums;
+  letter-spacing:0;
+  color:var(--home-ink);
+}
+.emp-app [data-emp-view="ponto"] .emp-now small{
+  margin-top:12px;
+  font-size:15px;
+  color:var(--home-vintage);
+}
+/* A situação do ponto fecha o rótulo, separada da hora por um filete. */
+.emp-app [data-emp-view="ponto"] #employeeClockStatus{
+  margin:0 0 14px;
+  padding:0 16px 18px;
+  background:#fff;
+  border:1px solid var(--home-gold);
+  border-top:0;
+  border-radius:0 0 6px 6px;
+  position:relative;
+}
+/* Filete interno do rótulo (o segundo traço do quadro duplo), dividido entre as duas partes. */
+.emp-app [data-emp-view="ponto"] .emp-now::before,
+.emp-app [data-emp-view="ponto"] #employeeClockStatus::before{
+  content:"";
+  position:absolute;
+  left:4px;
+  right:4px;
+  border:1px solid #b2945c80;
+  pointer-events:none;
+}
+.emp-app [data-emp-view="ponto"] .emp-now::before{top:4px;bottom:0;border-bottom:0;border-radius:3px 3px 0 0}
+.emp-app [data-emp-view="ponto"] #employeeClockStatus::before{top:0;bottom:4px;border-top:0;border-radius:0 0 3px 3px}
+.emp-app [data-emp-view="ponto"] #employeeClockStatus>*{margin:0}
+.emp-app [data-emp-view="ponto"] .clock-status{
+  justify-content:center;
+  margin:0;
+  padding:14px 0 0;
+  border-top:1px solid var(--home-line);
+  border-radius:0;
+}
+.emp-app [data-emp-view="ponto"] .clock-status b{font-size:16px;color:var(--home-ink)}
+.emp-app [data-emp-view="ponto"] .clock-status small{font-size:14px;color:var(--home-support)}
+.emp-app [data-emp-view="ponto"] #employeeClockStatus>.muted{padding-top:14px;text-align:center;border-top:1px solid var(--home-line)}
+/* "Tudo certo com a marcação" continua verde (verde é cor de situação), dentro do rótulo. */
+.emp-app [data-emp-view="ponto"] .clock-done{margin:0;border-radius:4px}
+
+/* ---------- Ações ---------- */
+.emp-app .emp-clock-btn{
+  min-height:72px;
+  border-radius:14px!important;
+  background:var(--home-wine)!important;
+  box-shadow:0 10px 22px #713c362e;
+}
+.emp-app .emp-clock-btn b{font-size:20px;letter-spacing:.1px}
+.emp-app .emp-clock-btn small{font-size:14px;opacity:.9}
+/* Saída: tinta da casa, não laranja (o laranja não é da marca). */
+.emp-app .emp-clock-btn.is-exit{
+  background:var(--home-ink)!important;
+  box-shadow:0 10px 22px #2b262233!important;
+}
+.emp-app .emp-clock-btn.is-exit:hover{background:#3b342f!important}
+.emp-app .emp-clock-btn.is-again{background:#fff!important}
+.emp-app .emp-hint{font-size:14px;color:var(--home-support);margin:12px 0 22px}
+
+/* Escala a responder: o único aviso com cor; borda dourada em vez de amarelo. */
+.emp-app .shift-prompt{
+  gap:10px;
+  padding:16px;
+  background:#fbf3e3;
+  border:1px solid #e8d6ad;
+  border-left:4px solid var(--home-gold);
+  border-radius:10px;
+}
+.emp-app .shift-prompt>b{font:700 19px/1.25 "Playfair Display",Georgia,serif;color:var(--home-ink)}
+.emp-app .shift-prompt-yes{border-radius:12px}
+.emp-app .shift-prompt-hint{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:15px;color:var(--home-support)}
+.emp-app .shift-prompt-hint .text-button{min-height:44px;margin-left:0;padding:0 16px;font-size:15px;border-color:#dcc9a0}
+
+/* ---------- Blocos de apoio: brancos, sem sombra, filete quente ---------- */
+.emp-app [data-emp-view="ponto"] .emp-card{border:1px solid var(--home-line);border-radius:10px;box-shadow:none}
+.emp-app .emp-welcome-open-btn{
+  min-height:60px;
+  padding:12px 14px;
+  border:1px solid var(--home-line);
+  border-left:3px solid var(--home-wine);
+  border-radius:10px;
+}
+.emp-app .emp-welcome-open-btn b{font-size:16px;color:var(--home-ink)}
+.emp-app .emp-welcome-open-btn small{font-size:14px;line-height:1.35;color:var(--home-support)}
+.emp-app .emp-welcome-close{min-width:44px;min-height:44px;color:var(--home-support);font-size:18px}
+.emp-app .emp-card.employee-reservations-card{padding:0}
+.emp-app .employee-reservations-toggle{min-height:56px;font-size:16px;color:var(--home-wine)}
+.emp-app .employee-clock-history h3{font:700 18px/1.2 "Playfair Display",Georgia,serif;color:var(--home-ink);margin-bottom:6px}
+.emp-app .employee-clock-history .muted{font-size:15px;color:var(--home-support)}
+.emp-app .clock-history-row{border-bottom-color:var(--home-line)}
+.emp-app .clock-history-row b{font-size:15px;color:var(--home-ink)}
+.emp-app .clock-history-row small{font-size:13px;color:var(--home-support)}
+.emp-app .clock-history-row>strong{font-size:15px;color:var(--home-ink);font-variant-numeric:tabular-nums}
+.emp-app .emp-help>summary{min-height:44px;font-size:15px;color:var(--home-support)}
+.emp-app .emp-help[open]>summary{color:var(--home-wine)}
+
+/* ---------- Menu inferior: no papel; aba ativa marcada por um filete bordô em cima ---------- */
+.emp-app .emp-tabbar{background:#f7f6f2fa;border-top-color:var(--home-line);box-shadow:none}
+.emp-app .emp-tabbar button,.emp-app .emp-tabbar [data-emp-more]{color:var(--home-support)}
+.emp-app .emp-tabbar button span{font-size:12px}
+.emp-app .emp-tabbar button.is-active,.emp-app .emp-tabbar [data-emp-more].is-active,.emp-app .emp-tabbar [data-emp-more][aria-expanded=true]{color:var(--home-wine)}
+.emp-app .emp-tabbar button.is-active::before{
+  content:"";
+  position:absolute;
+  top:-6px;
+  left:50%;
+  width:28px;
+  height:3px;
+  margin-left:-14px;
+  border-radius:0 0 3px 3px;
+  background:var(--home-wine);
+}
+.emp-app .emp-badge{border-color:var(--home-paper)}
+@media(max-width:380px){.emp-app .emp-tabbar button span{font-size:11.5px}}
+
+/* Menu da conta, aberto pelo cabeçalho. */
+.emp-app .emp-account-body{border-color:var(--home-line);border-radius:12px}
+.emp-app .emp-account-body .status-panel b{font-size:15px}
+.emp-app .emp-account-body .status-panel small{font-size:13px;line-height:1.4;color:var(--home-support)}
+.emp-app .emp-account-body .muted{font-size:14px;color:var(--home-support)}
+.emp-app .emp-account-body .emp-privacy-link{font-size:14px}
+
+/* Celular deitado: o rótulo encolhe para o botão continuar à vista. */
+@media(orientation:landscape) and (max-height:520px){
+  .emp-app [data-emp-view="ponto"] .emp-now{margin-top:8px;padding-top:12px}
+  .emp-app [data-emp-view="ponto"] .emp-now strong{font-size:clamp(38px,9vh,48px)}
+}
