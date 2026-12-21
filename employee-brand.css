@@ -64,3 +64,38 @@
 .shift-swap-status{display:inline-block;margin-top:6px;font-size:12px;padding:4px 10px;border-radius:999px;background:#fdf3e3;color:#7a4a12}
 .shift-swap-status.is-confirmed{background:#eaf4ec;color:#286b43}.shift-swap-status.is-declined{background:#f8eeec;color:#914b43}
 .swap-offer .btn-small{white-space:nowrap}
+
+/* Tela inicial do colaborador (aba Ponto): leitura no celular (21/12/2026).
+   Só apresentação. Textos de apoio saem do cinza-claro #8a92a0/#9aa1ad (~3:1 no branco)
+   para #5f6673 (~5,9:1) e de 9–12 px para 13–15 px; ações pequenas ganham 44 px de toque.
+   Para desfazer: apagar este bloco e voltar a ?v= deste CSS no index.html. */
+.emp-app .emp-hello small{font-size:11px;letter-spacing:1.6px;color:#8c6a5f}
+.emp-app .emp-hello b{font-size:18px}
+.emp-app .emp-account>summary{min-height:48px}
+.emp-app .emp-account-caret{color:#5f6673;font-size:18px;padding:8px}
+.emp-app .emp-account-body .status-panel b{font-size:15px}
+.emp-app .emp-account-body .status-panel small{font-size:13px;line-height:1.4;color:#5f6673}
+.emp-app .emp-account-body .muted{font-size:14px;color:#5f6673}
+.emp-app .emp-account-body .emp-privacy-link{font-size:14px}
+.emp-app .emp-now small{margin-top:10px;font-size:15px;color:#5f6673}
+.emp-app .clock-status b{font-size:16px}
+.emp-app .clock-status small{font-size:14px;color:#5f6673;margin-top:3px}
+.emp-app .emp-clock-btn small{font-size:14px;opacity:.92}
+.emp-app .emp-hint{font-size:14px;line-height:1.45;color:#5f6673;margin:12px 0 20px}
+.emp-app .shift-prompt{gap:10px}
+.emp-app .shift-prompt>b{font-size:17px;line-height:1.3}
+.emp-app .shift-prompt-hint{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:15px;color:#4a5160}
+.emp-app .shift-prompt-hint .text-button{min-height:44px;margin-left:0;padding:0 16px;font-size:15px}
+.emp-app .emp-welcome-open-btn{min-height:60px;padding:12px 14px}
+.emp-app .emp-welcome-open-btn b{font-size:16px}
+.emp-app .emp-welcome-open-btn small{font-size:14px;line-height:1.35;color:#5f6673}
+.emp-app .emp-welcome-close{min-width:44px;min-height:44px;color:#5f6673;font-size:18px}
+.emp-app .emp-card.employee-reservations-card{padding:0}
+.emp-app .employee-reservations-toggle{font-size:16px}
+.emp-app .employee-clock-history h3{font-size:15px}
+.emp-app .clock-history-row b{font-size:14px}
+.emp-app .clock-history-row small{font-size:13px;color:#5f6673}
+.emp-app .employee-clock-history .muted{font-size:15px;color:#5f6673}
+.emp-app .emp-help>summary{min-height:44px;font-size:15px;color:#5f6673}
+.emp-app .emp-tabbar button span{font-size:12px}
+@media(max-width:380px){.emp-app .emp-tabbar button span{font-size:11.5px}}
