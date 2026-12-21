@@ -68,3 +68,12 @@ edição, a folha "Mais", o login e a reserva pública. Em cada uma verifica:
 
 Como rodar: ver o cabeçalho do script. É emulação no navegador: não substitui o teste em
 aparelho real (teclado real, barra do sistema do Android, notch do iPhone, fonte ampliada do sistema).
+
+## Leitura da tela inicial do colaborador (21/12/2026)
+
+Bloco no fim de `employee-brand.css`, só visual e restrito a `.emp-app`:
+textos de apoio da aba Ponto (data, "Pronto para começar", "Só registra no Città", aviso de
+boas-vindas, "Como funciona o ponto", menu da conta) passam de cinza-claro (~3:1) para
+`#5f6673` (~5,9:1) e de 9–12 px para 13–15 px; rótulos do menu inferior vão de 11 para 12 px;
+"Responder dia a dia", o ✕ do aviso e a seta do menu da conta ganham 44 px de toque; o cartão
+"Reservas do dia" perde o espaço vazio interno. Para desfazer: apagar o bloco e voltar a `?v=`.
