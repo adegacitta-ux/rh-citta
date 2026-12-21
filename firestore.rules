@@ -1207,6 +1207,22 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Equipe por área: número ideal de pessoas por função (Gestão › Equipe). Só o RH lê e grava.
+    match /app_settings/equipe_areas {
+      allow get: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['ideal','updatedAt','updatedBy'])
+        && request.resource.data.ideal is map
+        && request.resource.data.ideal.keys().hasOnly(['garcom','bar','cozinha','fritadeira'])
+        && (!('garcom' in request.resource.data.ideal) || (request.resource.data.ideal.garcom is int && request.resource.data.ideal.garcom >= 0 && request.resource.data.ideal.garcom <= 50))
+        && (!('bar' in request.resource.data.ideal) || (request.resource.data.ideal.bar is int && request.resource.data.ideal.bar >= 0 && request.resource.data.ideal.bar <= 50))
+        && (!('cozinha' in request.resource.data.ideal) || (request.resource.data.ideal.cozinha is int && request.resource.data.ideal.cozinha >= 0 && request.resource.data.ideal.cozinha <= 50))
+        && (!('fritadeira' in request.resource.data.ideal) || (request.resource.data.ideal.fritadeira is int && request.resource.data.ideal.fritadeira >= 0 && request.resource.data.ideal.fritadeira <= 50))
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
     // Boas-vindas: texto editado pelo RH (Academia › Boas-vindas). Todos leem; só o RH grava.
     match /app_settings/boasvindas {
       allow get: if signedIn();
