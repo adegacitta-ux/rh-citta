@@ -5,7 +5,7 @@ import {
   normalizeConfig, DEFAULT_FAQ, WEEKDAYS, PUBLIC_RESERVATION_URL, autoReplyText,
   formatPhoneBR, whatsappLink, confirmationLink, holdAnswer, formatDateBR, reminderLink, phoneInText,
   ARRIVAL_WINDOW, ARRIVAL_WINDOW_SHORT, rejectionMessage, cancellationMessage, alternativeMessage, messageLink
-} from "./reservas-publico.mjs?v=20261220-semhorario1";
+} from "./reservas-publico.mjs?v=20261221-manualwhats1";
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, serverTimestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
@@ -552,7 +552,7 @@ function renderReservationData() {
       ? (cancelled && item.calendarSyncStatus !== "synced"
         ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-retry-rh-sync="' + escapeHtml(item.id) + '">Tentar remover da agenda</button></div>'
         : !cancelled
-          ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small" type="button" data-edit-rh-reservation="' + escapeHtml(item.id) + '">Editar</button><button class="btn btn-outline btn-small" type="button" data-retry-rh-sync="' + escapeHtml(item.id) + '">Tentar sincronizar</button><button class="btn btn-outline btn-small" type="button" data-cancel-rh-reservation="' + escapeHtml(item.id) + '">Cancelar</button><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>'
+          ? '<div class="reservation-row-actions">' + manualWhatsAppButtons(item, isToday) + '<button class="btn btn-outline btn-small" type="button" data-edit-rh-reservation="' + escapeHtml(item.id) + '">Editar</button><button class="btn btn-outline btn-small" type="button" data-retry-rh-sync="' + escapeHtml(item.id) + '">Tentar sincronizar</button><button class="btn btn-outline btn-small" type="button" data-cancel-rh-reservation="' + escapeHtml(item.id) + '">Cancelar</button><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>'
           : "") : "";
     // Vindas da agenda: com grupos, cada nome tem "Remover" (apaga a linha no Google). Sem grupos, só dá para ocultar no RH.
     const genericDelete = !cancelled && item.source !== "site" && item.source !== "rh_manual" && !guests.length
@@ -568,6 +568,16 @@ function renderReservationData() {
 // Botão de lembrete no dia: abre o WhatsApp com "te esperamos hoje" (sem telefone, a pessoa escolhe o contato).
 function reminderButton(reservation) {
   return '<a class="btn btn-outline btn-small rv-remind" href="' + escapeHtml(reminderLink(reservation, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">⏰ Lembrar</a>';
+}
+// Reserva manual (já entra confirmada): botão para mandar a confirmação pelo WhatsApp e, no dia, o lembrete.
+// Usa o WhatsApp cadastrado ou um número escrito na observação; sem número, a pessoa escolhe o contato.
+function manualWhatsAppButtons(item, isToday) {
+  const contact = { ...item, phone: onlyDigitsPhone(item.phone) || phoneInText(item.note || item.description) };
+  return '<a class="btn btn-dark btn-small rv-whats" href="' + escapeHtml(confirmationLink(contact, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">💬 Confirmar no WhatsApp</a>' +
+    (isToday ? reminderButton(contact) : '');
+}
+function onlyDigitsPhone(value) {
+  return phoneInText(value) || String(value || "").replace(/\D/g, "");
 }
 // Pedido sem confirmação: sugere outra data pelo WhatsApp (não muda nada no sistema).
 function suggestSiteAlternative(id) {
