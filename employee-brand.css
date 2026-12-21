@@ -64,3 +64,14 @@
 .shift-swap-status{display:inline-block;margin-top:6px;font-size:12px;padding:4px 10px;border-radius:999px;background:#fdf3e3;color:#7a4a12}
 .shift-swap-status.is-confirmed{background:#eaf4ec;color:#286b43}.shift-swap-status.is-declined{background:#f8eeec;color:#914b43}
 .swap-offer .btn-small{white-space:nowrap}
+
+/* Logo do Città (Ronan, 21/12/2026). Marcação em marca.mjs; arte em marca/ (WebP 1x/2x).
+   Telas de entrada: logo completo. Menu da gestão e topo do colaborador: só o símbolo da taça,
+   no lugar do antigo "C". Os fundos (cartão branco, menu claro, topo branco) dão contraste à
+   taça; não precisa de fundo extra. Só visual. */
+.auth-brand.auth-brand-logo{display:inline-flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:26px}
+.auth-brand-logo .brand-logo{display:block;width:104px;height:auto}
+.auth-brand-logo small{margin-top:0;color:#8a7f7a;font-size:8px;letter-spacing:2px}
+.brand-mark.brand-mark-img{width:auto;height:auto;border:0;border-radius:0;background:none}
+.brand-mark-img .brand-symbol{display:block;width:52px;height:auto}
+.emp-top-symbol{display:block;flex-shrink:0;width:42px;height:auto}
