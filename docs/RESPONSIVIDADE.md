@@ -78,11 +78,15 @@ boas-vindas, "Como funciona o ponto", menu da conta) passam de cinza-claro (~3:1
 "Responder dia a dia", o ✕ do aviso e a seta do menu da conta ganham 44 px de toque; o cartão
 "Reservas do dia" perde o espaço vazio interno. Para desfazer: apagar o bloco e voltar a `?v=`.
 
-## Proposta visual da tela inicial: "rótulo de vinho" (21/12/2026)
+## App do colaborador com as cores do logo (21/12/2026)
 
 `employee-home.css`, carregado depois de `employee-responsive.css`, só visual e restrito a `.emp-app`.
-O bloco do horário vira um rótulo: hora em Playfair Display dentro de um quadro com filete duplo
-dourado. O resto fica quieto: fundo no papel da marca (#f7f6f2), blocos brancos sem sombra,
-cinza quente #625a55 nos textos de apoio, "Registrar saída" na tinta #2b2622 (antes laranja) e
-um filete bordô marcando a aba ativa. Dourado só em filetes, nunca em texto (contraste 2,7:1).
-Para desfazer: tirar o `<link>` do `employee-home.css` do `index.html`.
+Pedido do responsável: sair do marrom/bordô e deixar o app mais leve e descontraído, com as cores do logo.
+- Cores do logo: vinho-escuro das letras `#380008` (texto), framboesa `#c21f55` (ação principal; o
+  `#d82860` do logo fica em detalhes), rosa clarinho `#fdeef3` (fundos), verde-folha `#356650`
+  ("Registrar saída", escala, "Trabalhando") e `#6b5258` nos textos de apoio. O rosa claro `#e880a0`
+  só em enfeites e bordas (contraste baixo para texto).
+- Fonte: Nunito em tudo no app do colaborador (títulos e hora em peso 800–900). A gestão e o login
+  continuam com DM Sans e Playfair.
+- `--brand-purple` dentro de `.emp-app` passa a ser framboesa, então os botões escuros antigos acompanham.
+- Para desfazer: tirar o `<link>` do `employee-home.css` do `index.html` (e a Nunito do link do Google Fonts).
