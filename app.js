@@ -8,7 +8,7 @@ import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, spec
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261214-voutodos1";
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
-import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView, unavailableByDate, unavailableConflictWarning, shiftsToDeclineOn } from "./escala-mes.mjs?v=20261220-naovou1";
+import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, shiftDaySummary, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView, unavailableByDate, unavailableConflictWarning, shiftsToDeclineOn } from "./escala-mes.mjs?v=20261221-recolher1";
 import { SWAP_STATUS, canRequestSwap, buildSwapRequest, swapsICanCover, swapView, approvedShiftPatch } from "./trocas.mjs?v=20261220-troca1";
 import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
 import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPauloIso, rainLabel, weatherIcon, WEATHER_CACHE_KEY } from "./weather.mjs?v=20261214-tempo1";
@@ -2591,15 +2591,17 @@ async function loadActiveAgenda(){
   const {upcoming:upcomingShifts,past:pastShifts}=splitShiftsByDay(shiftRows,workDayKeyAt());
   const offByDate=unavailableByDate(agendaUnavailableRows,names);
   const offLine=date=>{const off=offByDate.get(date);return off?.length?`<p class="shift-day-off"><b>Não podem vir:</b> ${off.map(p=>escapeHtml(p.name)+(p.reason?` <small>— motivo: ${escapeHtml(p.reason)}</small>`:"")).join(", ")}</p>`:"";};
+  // Nomes recolhidos por dia; ao recarregar (cancelar, editar...), os dias que estavam abertos continuam abertos.
+  const openDays=new Set([...list.querySelectorAll("details[data-shift-names][open]")].map(d=>d.dataset.shiftNames));
   const renderShiftDays=rows=>Object.entries(groupByDate(rows)).map(([date,dayShifts])=>`
    <section class="shift-day-group" data-whatsapp-group>
     <div class="shift-day-heading"><b>${date==="sem-data"?"Data não definida":dateLabel(date)}</b><span>${dayShifts.length} ${dayShifts.length===1?"pessoa escalada":"pessoas escaladas"}</span>${whatsappDayActions(date,dayShifts,employeesById)}</div>${offLine(date)}
-    <div class="shift-day-people">${dayShifts.map(s=>{
+    <details class="shift-day-names" data-shift-names="${escapeHtml(date)}"${openDays.has(date)?" open":""}><summary><span class="shift-names-label"></span><small>${shiftDaySummary(dayShifts)}</small></summary><div class="shift-day-people">${dayShifts.map(s=>{
      const response=s.responseStatus||"pending";
      const responseLabel=response==="confirmed"?"Confirmado":response==="declined"?"Recusado":"Pendente";
      const responseClass=response==="confirmed"?"is-confirmed":response==="declined"?"is-declined":"is-pending";
      return `<article class="agenda-row" data-whatsapp-name="${escapeHtml(names[s.uid]||"")}"><div><b>${escapeHtml(names[s.uid]||"Freelancer")}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${responseClass}">${responseLabel}</span>${response==="pending"||response==="confirmed"?shiftWhatsAppButton(s,employeesById.get(s.uid)):""}${s.status!=="cancelled"&&(s.date||"")>=todayKey()?`<span class="shift-row-actions"><button type="button" class="text-button" data-edit-shift="${escapeHtml(s.id)}">Editar</button><button type="button" class="text-button shift-cancel" data-cancel-shift="${escapeHtml(s.id)}">Cancelar</button></span>`:""}</div><span class="agenda-tag ${s.status==="cancelled"?"unavailable-tag":""}">${s.status==="cancelled"?"Cancelada":"Escalado"}</span></article>`;
-    }).join("")}</div>
+    }).join("")}</div></details>
    </section>`).join("");
   const pastDays=new Set(pastShifts.map(s=>s.date)).size;
   list.innerHTML=shiftRows.length

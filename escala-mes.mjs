@@ -72,6 +72,14 @@ export function splitShiftsByDay(shifts = [], today) {
   return { upcoming, past };
 }
 
+// Resumo do dia recolhido na lista de escalas: "3 confirmados • 1 pendente • 1 cancelada".
+export function shiftDaySummary(shifts = []) {
+  const n = { confirmed: 0, pending: 0, declined: 0, cancelled: 0 };
+  for (const s of shifts) n[s.status === "cancelled" ? "cancelled" : s.responseStatus in n ? s.responseStatus : "pending"]++;
+  const labels = { confirmed: ["confirmado", "confirmados"], pending: ["pendente", "pendentes"], declined: ["recusado", "recusados"], cancelled: ["cancelada", "canceladas"] };
+  return Object.keys(n).filter(k => n[k]).map(k => n[k] + " " + labels[k][n[k] === 1 ? 0 : 1]).join(" • ");
+}
+
 // Aviso mensal no WhatsApp: agrupa por pessoa as escalas do mês (de hoje em diante),
 // sem canceladas nem recusadas. signature muda quando a escala da pessoa muda,
 // para o botão voltar a "Avisar" depois de uma edição ou de um dia novo.
