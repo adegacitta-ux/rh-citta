@@ -16,8 +16,9 @@ import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentV
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261216-gestaoadd1";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261217-retirarxp2";
-import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261221-boaspraticas1";
+import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261221-areas1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
+import { buildTeamAreas, normalizeIdeals, areaStatus, IDEAL_MAX } from "./equipe-areas.mjs?v=20261221-areas1";
 import { BACKUP_COLLECTIONS } from "./backup.mjs?v=20261219-backupacad1";
 import { pendingReservationsNotice, arrivedIds, feedbackNotice } from "./dash-reservas.mjs?v=20261220-novareserva1";
 import { isAndroidInstalledApp } from "./nav-inferior.mjs?v=20261219-design1";
@@ -4142,7 +4143,7 @@ function pageTemplate(view){
  return `<div class="welcome-row"><div><div class="eyebrow">${p[0]}</div><h1>${p[1]}</h1><p class="muted">${p[2]}</p></div><span class="demo-tag">PRÓXIMA ETAPA</span></div><div class="panel"><div class="empty-state"><span class="empty-symbol">◇</span><b>${p[1]}</b><p>${p[3]}</p></div></div>`;
 }
 function employeesTemplate(){
- return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Equipe</h1><p class='muted'>Cadastre freelancers ou aprove quem se cadastrou pelo app. Cadastros novos também aparecem em Hoje.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label><label>Valor da hora (R$)<input id='manualEmployeeRate' inputmode='decimal' maxlength='10' required placeholder='Ex.: 15,00'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Equipe cadastrada</h2></div><div class='employee-list-actions'><select id='employeeStatusFilter' aria-label='Filtrar colaboradores'><option value='all'>Todos os cadastros</option><option value='active'>Ativos</option><option value='inactive'>Inativos</option><option value='pending'>Pendentes</option><option value='rejected'>Recusados</option></select><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
+ return "<div class='welcome-row'><div><div class='eyebrow'>EQUIPE DO CITTÀ</div><h1>Equipe</h1><p class='muted'>Cadastre freelancers ou aprove quem se cadastrou pelo app. Cadastros novos também aparecem em Hoje.</p></div><span class='demo-tag'>CADASTRO E APROVAÇÃO</span></div><div class='panel team-areas-panel' id='teamAreasPanel'><div class='eyebrow'>EQUIPE POR ÁREA</div><h2>Quantas pessoas em cada área</h2><p class='muted'>Carregando…</p></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>CADASTRO INTERNO</div><h2>Novo freelancer</h2></div></div><form id='manualEmployeeForm' class='goal-form'><div class='goal-fields'><label>Nome completo<input id='manualEmployeeName' maxlength='100' required></label><label>Celular / WhatsApp<input id='manualEmployeePhone' type='tel' maxlength='25' placeholder='Opcional'></label><label>E-mail Google (opcional)<input id='manualEmployeeEmail' type='email' maxlength='120'></label><label>Data de admissão<input id='manualEmployeeAdmission' type='date' required></label><label>Aniversário (DD/MM)<input id='manualEmployeeBirthday' maxlength='5' placeholder='DD/MM' pattern='^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[0-2])$'></label><label>Chave PIX (opcional)<input id='manualEmployeePix' maxlength='120'></label><label>Valor da hora (R$)<input id='manualEmployeeRate' inputmode='decimal' maxlength='10' required placeholder='Ex.: 15,00'></label></div><p class='form-error' id='manualEmployeeError' role='alert'></p><button class='btn btn-dark' id='saveManualEmployee' type='submit'>Cadastrar freelancer ativo</button></form></div><div class='panel'><div class='panel-heading'><div><div class='eyebrow'>EQUIPE E SOLICITAÇÕES</div><h2>Equipe cadastrada</h2></div><div class='employee-list-actions'><select id='employeeStatusFilter' aria-label='Filtrar colaboradores'><option value='all'>Todos os cadastros</option><option value='active'>Ativos</option><option value='inactive'>Inativos</option><option value='pending'>Pendentes</option><option value='rejected'>Recusados</option></select><button class='btn btn-outline' id='reloadEmployees'>Atualizar lista</button></div></div><div id='employeeList' class='employee-list'><p class='muted'>Carregando cadastros...</p></div></div>";
 }
 async function saveManualEmployee(event){
  event.preventDefault();if(!currentAdmin)return;
@@ -4224,11 +4225,42 @@ async function moveInternalEmployeeFields(docs){
   await batch.commit();
  }
 }
+// Painel "Equipe por área": lê employees.roles (já carregados acima) e o número ideal em app_settings/equipe_areas.
+let teamAreaIdeals=null,teamAreaRows=[],teamAreasOpen=new Set();
+async function loadTeamAreaIdeals(){
+ if(teamAreaIdeals)return teamAreaIdeals;
+ try{const snap=await getDoc(doc(db,"app_settings","equipe_areas"));teamAreaIdeals=normalizeIdeals(snap.exists()?snap.data().ideal:null);}
+ catch(error){console.warn("RH Città - não foi possível ler o número ideal por área:",error);return {};}
+ return teamAreaIdeals;
+}
+async function renderTeamAreas(rows){
+ teamAreaRows=rows;
+ const panel=document.getElementById("teamAreasPanel");if(!panel)return;
+ const ideals=await loadTeamAreaIdeals(),r=buildTeamAreas(rows,ideals);
+ if(!document.body.contains(panel))return;
+ const summary=`${r.total} ${r.total===1?"pessoa ativa":"pessoas ativas"}`+(r.multi?` • ${r.multi} em mais de uma área`:"")+(r.missingTotal?` • <b class='team-areas-missing'>faltam ${r.missingTotal} para o ideal</b>`:"");
+ const card=a=>{const st=areaStatus(a);return `<details class="team-area tone-${st.tone}" data-area="${a.id}" ${teamAreasOpen.has(a.id)?"open":""}><summary><span class="team-area-emoji" aria-hidden="true">${a.emoji}</span><span class="team-area-name">${escapeHtml(a.label)}</span><span class="team-area-count"><b>${a.count}</b>${a.ideal?`<small>de ${a.ideal}</small>`:""}</span><span class="team-area-status">${escapeHtml(st.text)}</span></summary>${a.people.length?`<ul>${a.people.map(p=>`<li><span>${escapeHtml(p.name)}</span>${p.others?.length?`<small>também ${escapeHtml(p.others.join(", "))}</small>`:""}</li>`).join("")}</ul>`:`<p class="muted">Ninguém ativo nesta área.</p>`}</details>`;};
+ const idealInputs=r.areas.filter(a=>a.id!=="sem_area").map(a=>`<label>${a.emoji} ${escapeHtml(a.label)}<input type="number" inputmode="numeric" min="0" max="${IDEAL_MAX}" step="1" name="ideal_${a.id}" value="${a.ideal||""}" placeholder="—"></label>`).join("");
+ panel.innerHTML=`<div class='eyebrow'>EQUIPE POR ÁREA</div><h2>Quantas pessoas em cada área</h2><p class='muted team-areas-summary'>${summary}</p><div class="team-areas-grid">${r.areas.map(card).join("")}</div><p class="muted team-areas-hint">Toque na área para ver quem é. A área vem das <b>Funções</b> marcadas na ficha (Editar); quem tem mais de uma conta em cada.</p><details class="team-areas-ideal"><summary>Definir número ideal por área</summary><form id="teamIdealForm"><div class="team-ideal-fields">${idealInputs}</div><p class="form-error" id="teamIdealError" role="alert"></p><button class="btn btn-dark" type="submit">Salvar ideal</button></form></details>`;
+ panel.querySelectorAll("details.team-area").forEach(d=>d.addEventListener("toggle",()=>{if(d.open)teamAreasOpen.add(d.dataset.area);else teamAreasOpen.delete(d.dataset.area);}));
+ panel.querySelector("#teamIdealForm").addEventListener("submit",saveTeamAreaIdeals);
+}
+async function saveTeamAreaIdeals(event){
+ event.preventDefault();
+ const form=event.currentTarget,msg=form.querySelector("#teamIdealError"),button=form.querySelector("button[type=submit]");
+ const ideal={};let bad=false;
+ form.querySelectorAll("input[name^='ideal_']").forEach(i=>{const v=i.value.trim();if(!v)return;const n=Number(v);if(!Number.isInteger(n)||n<0||n>IDEAL_MAX)bad=true;else if(n>0)ideal[i.name.slice(6)]=n;});
+ if(bad){msg.textContent=`Use números inteiros de 0 a ${IDEAL_MAX}.`;return;}
+ button.disabled=true;msg.textContent="";
+ try{await setDoc(doc(db,"app_settings","equipe_areas"),{ideal,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});teamAreaIdeals=normalizeIdeals(ideal);await renderTeamAreas(teamAreaRows);}
+ catch(error){console.error(error);msg.textContent="Não foi possível salvar o número ideal. Tente de novo.";button.disabled=false;}
+}
 async function loadEmployees(){
  const target=document.getElementById("employeeList");if(!target)return;target.innerHTML="<p class='muted'>Carregando cadastros...</p>";
- try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){employeeCache.clear();target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
+ try{const snap=await getDocs(collection(db,"employees"));if(snap.empty){employeeCache.clear();renderTeamAreas([]).catch(()=>{});target.innerHTML="<p class='muted'>Nenhum cadastro recebido.</p>";return;}
   const rows=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||((a.fullName||"").localeCompare(b.fullName||"","pt-BR")));
   employeeCache=new Map(rows.map(p=>[p.id,p]));
+  renderTeamAreas(rows).catch(error=>console.warn("RH Città - painel por área:",error));
   // Aceite da política de privacidade (LGPD) da versão atual. Falha aqui não impede a lista.
   let consents=null;
   try{const cs=await getDocs(query(collection(db,"privacy_consents"),where("version","==",PRIVACY_VERSION)));consents=consentsByUid(cs.docs.map(d=>d.data()));}catch(error){console.warn("RH Città - não foi possível ler os aceites de privacidade:",error);}

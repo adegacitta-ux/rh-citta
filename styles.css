@@ -1943,3 +1943,20 @@ button.gm-stage{cursor:pointer}
 .unavailable-day-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 6px}
 .unavailable-day-heading span{font-size:12px;color:#77756f}
 .swap-panel{margin-top:16px}.swap-admin-row.is-ready{background:#fdf8ee}
+/* Equipe por área (Gestão › Equipe) */
+.team-areas-summary{margin:4px 0 14px}.team-areas-missing{color:#9a3932}
+.team-areas-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.team-area{background:#fff;border:1px solid var(--line);border-left:4px solid #c9bfae;border-radius:10px;min-width:0}
+.team-area.tone-ok{border-left-color:#65875e}.team-area.tone-low{border-left-color:#713c36}.team-area.tone-warn{border-left-color:#b28b4f}
+.team-area summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"e n c" "e s c";align-items:center;column-gap:10px;padding:12px 14px;min-height:56px}
+.team-area summary::-webkit-details-marker{display:none}
+.team-area-emoji{grid-area:e;font-size:22px}.team-area-name{grid-area:n;font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.team-area-status{grid-area:s;font-size:11px;color:#85847b}.team-area.tone-low .team-area-status{color:#713c36;font-weight:600}
+.team-area-count{grid-area:c;text-align:right;line-height:1}.team-area-count b{font-family:"Playfair Display",serif;font-size:26px;color:#713c36}.team-area-count small{display:block;font-size:10px;color:#85847b;margin-top:2px}
+.team-area ul{list-style:none;margin:0;padding:0 14px 10px;border-top:1px solid var(--line)}
+.team-area li{padding:9px 0;border-bottom:1px solid #f0ede6;font-size:13px}.team-area li:last-child{border-bottom:0}
+.team-area li small{display:block;font-size:11px;color:#85847b;margin-top:2px}.team-area>p{padding:0 14px 12px;margin:0}
+.team-areas-hint{font-size:11px;margin:12px 0 6px}
+.team-areas-ideal summary{cursor:pointer;font-size:13px;color:#713c36;font-weight:600;padding:8px 0;min-height:44px;display:flex;align-items:center}
+.team-ideal-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin:6px 0}
+.team-ideal-fields input{width:100%}
