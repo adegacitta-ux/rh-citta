@@ -11,10 +11,10 @@ import {
   collection, doc, getDoc, getDocs, query, where, runTransaction, serverTimestamp, setDoc, writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
-  ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, lessonStates, courseSummary, badgeList,
+  ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, extraSeedCourses, lessonStates, courseSummary, badgeList,
   earnedBadges, newAttempt, attemptStillValid, progressAfterVideo, mergeProgress, moneyEarned, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX,
   welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, teamProgress, progressAfterWatch, shouldSaveWatch, cleanCourse, cleanLesson, newId, selectQuestions
-} from "./academia.mjs?v=20261215-equipe1";
+} from "./academia.mjs?v=20261221-boaspraticas1";
 import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { playPlim } from "./som.mjs?v=20261214-som1";
 
@@ -478,6 +478,7 @@ export async function renderAcademyAdmin(body, employees = [], isCurrent = () =>
   try {
     await loadAdminCatalog();
     if (!ad.catalog.courses.length) await importStarterCourse();
+    await importExtraCourses();
     await moveAnswerKeys();
   } catch (e) {
     console.error(e);
@@ -526,6 +527,27 @@ async function importStarterCourse() {
     const { lesson, key } = splitAnswerKey(data);
     batch.set(doc(db, LESSONS, id), { ...lesson, createdAt: serverTimestamp(), createdBy: uid(), updatedAt: serverTimestamp(), updatedBy: uid() });
     batch.set(doc(db, KEYS, id), { answers: key.answers, updatedAt: serverTimestamp(), updatedBy: uid() });
+  }
+  await batch.commit();
+  await loadAdminCatalog();
+}
+
+// Cursos prontos novos (ex.: Boas práticas): entram uma vez, como rascunho, se o id ainda não existe.
+// Arquivar não apaga, então um curso que o RH arquivou não volta.
+async function importExtraCourses() {
+  const have = new Set(ad.catalog.courses.map((c) => c.id));
+  const missing = extraSeedCourses().filter((x) => !have.has(x.course.id));
+  if (!missing.length) return;
+  const batch = writeBatch(db);
+  for (const { course, lessons } of missing) {
+    const { id, ...data } = course;
+    batch.set(doc(db, COURSES, id), { ...data, createdAt: serverTimestamp(), createdBy: uid(), updatedAt: serverTimestamp(), updatedBy: uid() });
+    for (const l of lessons) {
+      const { id: lid, ...ldata } = l;
+      const { lesson, key } = splitAnswerKey(ldata);
+      batch.set(doc(db, LESSONS, lid), { ...lesson, createdAt: serverTimestamp(), createdBy: uid(), updatedAt: serverTimestamp(), updatedBy: uid() });
+      batch.set(doc(db, KEYS, lid), { answers: key.answers, updatedAt: serverTimestamp(), updatedBy: uid() });
+    }
   }
   await batch.commit();
   await loadAdminCatalog();
