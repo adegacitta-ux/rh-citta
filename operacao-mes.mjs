@@ -11,6 +11,14 @@ export const STAFF_ROLES = [
   { key: "fryer", label: "Fritadeira", short: "F", healthy: 25, match: /fritadeira|fritura/i }
 ];
 
+// Funções da ficha (employees.roles) → setor do dimensionamento.
+const PROFILE_ROLE_KEYS = { garcom: "waiters", bar: "bar", cozinha: "kitchen", fritadeira: "fryer" };
+
+export function profileRoleKeys(roles) {
+  const list = Array.isArray(roles) ? roles : [];
+  return Object.keys(PROFILE_ROLE_KEYS).filter(id => list.includes(id)).map(id => PROFILE_ROLE_KEYS[id]);
+}
+
 export function staffRoleKey(role) {
   const text = String(role || "");
   // Fritadeira antes de cozinha: "cozinha (fritadeira)" conta como fritadeira.
@@ -51,7 +59,10 @@ export function staffNeeded(people) {
 }
 
 // Escala do dia: quem vai (confirmado ou aguardando) e quem respondeu Não posso.
-export function dayTeamSummary(shifts, names) {
+// O setor vem da função escrita na escala; se ela estiver vazia, vem das Funções marcadas na ficha
+// (roles: { uid: ["garcom", ...] }). Quem tem várias funções na ficha conta uma vez só, no setor
+// dela em que mais falta gente no dia (need: resultado de staffNeeded).
+export function dayTeamSummary(shifts, names, roles, need) {
   const list = (shifts || []).filter(item => item.status !== "cancelled");
   const label = uid => (names && names[uid]) || "Freelancer";
   const people = list.map(item => ({
@@ -59,9 +70,22 @@ export function dayTeamSummary(shifts, names) {
     name: label(item.uid),
     role: item.role || "",
     roleKey: staffRoleKey(item.role),
+    fromProfile: false,
+    profileKeys: String(item.role || "").trim() ? [] : profileRoleKeys(roles && roles[item.uid]),
     response: item.responseStatus === "confirmed" || item.responseStatus === "declined" ? item.responseStatus : "pending"
   })).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   const active = people.filter(item => item.response !== "declined");
+  const missingIn = key => {
+    const target = need ? need.byRole.find(role => role.key === key).needed : 0;
+    return target - active.filter(item => item.roleKey === key).length;
+  };
+  // Primeiro quem só tem uma função; quem tem várias cobre o que sobrar.
+  people.filter(item => item.profileKeys.length).sort((a, b) => a.profileKeys.length - b.profileKeys.length).forEach(item => {
+    item.roleKey = item.profileKeys.reduce((best, key) => missingIn(key) > missingIn(best) ? key : best);
+    item.role = STAFF_ROLES.find(role => role.key === item.roleKey).label;
+    item.fromProfile = true;
+  });
+  people.forEach(item => { delete item.profileKeys; });
   const byRole = STAFF_ROLES.map(role => ({ key: role.key, label: role.label, short: role.short, count: active.filter(item => item.roleKey === role.key).length }));
   return {
     people,
@@ -88,24 +112,24 @@ export function teamStatus(needed, team) {
   return team.scheduled >= needed ? "ok" : "short";
 }
 
-export function buildOperationDay({ date, reservations, settings, shifts, unavailable, names }) {
+export function buildOperationDay({ date, reservations, settings, shifts, unavailable, names, roles }) {
   const booking = dayReservationSummary((reservations || []).filter(item => item.date === date), settings);
   const need = staffNeeded(booking.people);
-  const team = dayTeamSummary((shifts || []).filter(item => item.date === date), names);
+  const team = dayTeamSummary((shifts || []).filter(item => item.date === date), names, roles, need);
   const off = dayUnavailable((unavailable || []).filter(item => item.date === date), names);
   return { date, booking, need, team, off, status: teamStatus(need.total, team) };
 }
 
 // fromDate (opcional, AAAA-MM-DD): os alertas do resumo (equipe abaixo do previsto, sem resposta)
 // só contam deste dia em diante, porque dia que já passou não tem mais o que fazer.
-export function buildOperationMonth({ month, reservations, settings, shifts, unavailable, names, fromDate = "" }) {
+export function buildOperationMonth({ month, reservations, settings, shifts, unavailable, names, roles, fromDate = "" }) {
   const [year, number] = String(month).split("-").map(Number);
   const total = new Date(Date.UTC(year, number, 0)).getUTCDate();
   const days = [];
   for (let day = 1; day <= total; day++) {
     const date = month + "-" + String(day).padStart(2, "0");
     const daySettings = (settings || []).find(item => item.date === date) || {};
-    days.push(buildOperationDay({ date, reservations, settings: daySettings, shifts, unavailable, names }));
+    days.push(buildOperationDay({ date, reservations, settings: daySettings, shifts, unavailable, names, roles }));
   }
   return {
     days,

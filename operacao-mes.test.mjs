@@ -100,3 +100,31 @@ test("mês: dias, deslocamento da semana e alertas só a partir de hoje", () => 
   assert.equal(month.totals.pendingResponses, 1);
   assert.equal(month.days[26].status, "extra");
 });
+
+test("setor pela ficha quando a escala não tem função escrita", () => {
+  const roles = { a: ["garcom"], b: ["bar"], c: ["garcom", "cozinha"], d: [], e: ["garcom"], f: ["fritadeira"] };
+  const shifts = ["a", "b", "c", "d", "e", "f"].map(uid => ({ uid, role: "", responseStatus: uid === "f" ? "declined" : "confirmed" }));
+  shifts[4].role = "Cozinha"; // o que está escrito na escala vale mais que a ficha
+  const team = dayTeamSummary(shifts, {}, roles, staffNeeded(57)); // precisa 3 garçons, 2 bar, 2 cozinha, 3 fritadeira
+  assert.deepEqual(team.byRole.map(r => r.count), [2, 1, 1, 0]);
+  assert.equal(team.others, 1); // sem função na escala nem na ficha
+  assert.equal(team.scheduled, 5); // ninguém conta duas vezes
+  const c = team.people.find(p => p.uid === "c");
+  assert.equal(c.role, "Garçons");
+  assert.equal(c.fromProfile, true);
+  assert.equal(team.people.find(p => p.uid === "e").fromProfile, false);
+  assert.equal(team.people.find(p => p.uid === "f").roleKey, "fryer");
+});
+
+test("quem tem várias funções vai para o setor com mais falta, sem depender da ordem", () => {
+  const roles = { a: ["garcom", "cozinha"], b: ["garcom"] };
+  const shifts = [{ uid: "a" }, { uid: "b" }];
+  const need = staffNeeded(20); // 1 de cada
+  assert.deepEqual(dayTeamSummary(shifts, {}, roles, need).byRole.map(r => r.count), [1, 0, 1, 0]);
+  assert.deepEqual(dayTeamSummary(shifts.slice().reverse(), {}, roles, need).byRole.map(r => r.count), [1, 0, 1, 0]);
+});
+
+test("função escrita que não é um dos quatro setores continua em outras funções", () => {
+  const team = dayTeamSummary([{ uid: "a", role: "Caixa" }], {}, { a: ["garcom"] }, staffNeeded(20));
+  assert.equal(team.others, 1);
+});
