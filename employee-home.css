@@ -231,16 +231,7 @@
 }
 .auth-screen,.auth-screen *,.cookie-bar,.cookie-bar *{font-family:"Nunito","DM Sans",Arial,sans-serif}
 .auth-screen .auth-card{border:2px solid #f6cfdc;border-radius:24px;box-shadow:0 18px 50px #c21f551a}
-/* Marca: círculo framboesa com anel verde, como o avatar do app. */
-.auth-screen .brand-mark{
-  border:0;
-  color:#fff;
-  font:800 22px/1 "Nunito","DM Sans",Arial,sans-serif;
-  background:linear-gradient(135deg,#e8507f,#d82860 55%,#a8174a);
-  box-shadow:0 0 0 2px #fff,0 0 0 4px #407860;
-}
-.auth-screen .auth-brand strong{font-size:18px;font-weight:800;letter-spacing:.2px;text-transform:lowercase;color:#c21f55}
-.auth-screen .auth-brand strong::first-letter{text-transform:uppercase}
+/* Logo completo do Città no topo (marca.mjs); o subtítulo "GESTÃO DE PESSOAS" fica legível. */
 .auth-screen .auth-brand small{font-size:13px;letter-spacing:0;text-transform:lowercase;color:#6b5258}
 .auth-screen .auth-brand small::first-letter{text-transform:uppercase}
 .auth-screen .eyebrow{font-size:12px;letter-spacing:1px;color:#356650}

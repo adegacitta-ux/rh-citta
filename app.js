@@ -22,6 +22,7 @@ import { buildTeamAreas, normalizeIdeals, areaStatus, IDEAL_MAX } from "./equipe
 import { BACKUP_COLLECTIONS } from "./backup.mjs?v=20261219-backupacad1";
 import { pendingReservationsNotice, arrivedIds, feedbackNotice } from "./dash-reservas.mjs?v=20261220-novareserva1";
 import { isAndroidInstalledApp } from "./nav-inferior.mjs?v=20261219-design1";
+import { authBrandHtml, sidebarBrandInnerHtml, brandSymbolHtml } from "./marca.mjs?v=20261221-logo1";
 import { PRIVACY_VERSION, PRIVACY_POLICY_URL, PRIVACY_SUMMARY, COOKIE_NOTICE_KEY, consentDocId, consentCacheKey, consentsByUid, employeeConsent } from "./privacidade.mjs?v=20261213-lgpd1";
 import { PAYOUT_PERCENT_OPTIONS, normalizePayoutPercent, servicePayoutAmount, serviceNightCollected, serviceNightPercent, buildRecipientChoices, buildHourlyServiceShares, serviceNightMethod, formatShareHours } from "./taxa.mjs?v=20261213-horas1";
 
@@ -72,7 +73,7 @@ function setToday(){
 function renderLogin(message="Entre com sua conta Google para continuar."){
   shell.innerHTML=`
     <main class="auth-screen"><section class="auth-card">
-      <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
+      ${authBrandHtml()}
       <div class="eyebrow">ACESSO SEGURO</div><h1>RH Città</h1>
       <p class="muted" id="authMessage">${escapeHtml(message)}</p>
       ${iosAppRedirectLogin?"":iosInstalledApp()?`<div class="auth-ios-note" id="iosLoginNote"><b>No iPhone, entre pelo Safari.</b><span>Pelo ícone da tela inicial o login do Google fica com a tela preta. Toque abaixo para abrir no Safari e entre por lá.</span><a class="btn btn-dark auth-submit" href="${escapeHtml(safariAppLink())}">Abrir no Safari</a><small>Se não abrir: abra o Safari e digite <b>${escapeHtml(location.host+location.pathname)}</b></small></div>`:""}
@@ -111,7 +112,7 @@ async function privacyAccepted(user){
 function renderPrivacyConsent(user){
   shell.innerHTML=`
     <main class="auth-screen"><section class="auth-card privacy-card">
-      <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
+      ${authBrandHtml()}
       <div class="eyebrow">PRIVACIDADE • LGPD</div><h1>Seus dados no Città</h1>
       <p class="muted">Antes de continuar, veja o que o app guarda e por quê. Só você e o RH do Città veem seus dados.</p>
       <ul class="privacy-list">${PRIVACY_SUMMARY.map(i=>`<li><span aria-hidden="true">${i.icon}</span><div><b>${escapeHtml(i.title)}</b> ${escapeHtml(i.text)}</div></li>`).join("")}</ul>
@@ -182,7 +183,7 @@ function authError(error){
 function renderRegistration(user){
   shell.innerHTML=`
     <main class="auth-screen"><section class="auth-card">
-      <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
+      ${authBrandHtml()}
       <div class="eyebrow">PRIMEIRO ACESSO</div><h1>Seu cadastro</h1>
       <p class="muted">Complete seus dados para solicitar acesso à equipe do Città. Seus dados serão enviados para aprovação do responsável.</p>
       <form id="employeeForm" class="employee-form">
@@ -223,7 +224,7 @@ function renderRegistration(user){
 function renderInactiveEmployee(user,profile){
  shell.innerHTML=`
   <main class="auth-screen"><section class="auth-card">
-   <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
+   ${authBrandHtml()}
    <div class="eyebrow">ACESSO ENCERRADO</div><h1>Cadastro inativo</h1>
    <p class="muted">O cadastro de ${escapeHtml(profile.fullName||user.displayName||"colaborador")} está inativo no RH Città. O acesso aos módulos da equipe está bloqueado.</p>
    <div class="status-panel"><span class="status-dot"></span><div><b>Cadastro inativo</b><small>Se você acredita que isso é um engano, fale com a administração do Città.</small></div></div>
@@ -234,7 +235,7 @@ function renderInactiveEmployee(user,profile){
 function renderPending(user,profile){
   shell.innerHTML=`
     <main class="auth-screen"><section class="auth-card">
-      <div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div>
+      ${authBrandHtml()}
       <div class="eyebrow">CADASTRO EM ANÁLISE</div><h1>Obrigado, ${escapeHtml(profile.fullName||user.displayName||"")}</h1>
       <p class="muted">Seu cadastro foi recebido e está aguardando aprovação do responsável pelo RH Città. Você poderá acessar os recursos da equipe após a liberação.</p>
       <div class="status-panel"><span class="status-dot"></span><div><b>Aguardando aprovação</b><small>Não é necessário enviar o cadastro novamente.</small></div></div>
@@ -398,6 +399,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
             <button class="emp-logout" id="logoutBtn" type="button">Sair da conta</button>
           </div>
         </details>
+        ${brandSymbolHtml({className:"emp-top-symbol"})}
       </header>
 
       <section class="emp-view" data-emp-view="ponto" id="employeeClockPanel">
@@ -708,7 +710,7 @@ async function showPaymentNotice(employeeId,payments){
  box.querySelector("[data-pay-notice=ganhos]")?.focus();
 }
 function renderError(user){
-  shell.innerHTML=`<main class="auth-screen"><section class="auth-card"><div class="auth-brand"><span class="brand-mark">C</span><div><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></div></div><div class="eyebrow">FALHA DE CONEXÃO</div><h1>Não foi possível verificar o acesso</h1><p class="muted">Houve um problema ao consultar a autorização da sua conta. Verifique a internet e tente novamente. Isso não significa que seu acesso foi removido.</p><button class="btn btn-dark auth-submit" id="retryBtn">Tentar novamente</button><button class="text-button" id="logoutBtn">Sair</button></section></main>`;
+  shell.innerHTML=`<main class="auth-screen"><section class="auth-card">${authBrandHtml()}<div class="eyebrow">FALHA DE CONEXÃO</div><h1>Não foi possível verificar o acesso</h1><p class="muted">Houve um problema ao consultar a autorização da sua conta. Verifique a internet e tente novamente. Isso não significa que seu acesso foi removido.</p><button class="btn btn-dark auth-submit" id="retryBtn">Tentar novamente</button><button class="text-button" id="logoutBtn">Sair</button></section></main>`;
   document.getElementById("retryBtn").addEventListener("click",()=>checkAccess(user));
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth));
 }
@@ -1242,7 +1244,7 @@ let navListenerAttached=false;
 function renderAdmin(){
   shell.innerHTML=`
     <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#" data-view="dashboard"><span class="brand-mark">C</span><span><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></span></a>
+      <a class="brand" href="#" data-view="dashboard">${sidebarBrandInnerHtml()}</a>
       <div class="side-label">DIA A DIA</div>
       <nav class="main-nav" aria-label="Dia a dia">
         <button class="nav-item active" data-view="dashboard">◫　Hoje</button>
