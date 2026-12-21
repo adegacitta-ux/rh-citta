@@ -34,10 +34,13 @@ const firebaseConfig = {
 
 export const firebaseApp = initializeApp(firebaseConfig);
 
-// App Check DESLIGADO (10/12/2026): a chave do reCAPTCHA respondeu 400 (appCheck/recaptcha-error)
-// e a tela ficou em "Carregando...". Para religar, corrija a chave no console e troque para true.
-const APP_CHECK_ENABLED = false;
-const APP_CHECK_SITE_KEY = "6LdRbkQuAAAAAFqN7m2lqjBIQ6aGIZZSJl6OBMtv";
+// App Check religado (21/12/2026) em modo MONITORAMENTO (o Firestore não exige o token no console).
+// O 400 de 10/12 (appCheck/recaptcha-error) vinha da chave copiada errada: "I" maiúsculo e "l"
+// minúsculo trocados. A chave certa é a "RH Città Web" do console (Fraud Defense > Chaves), que
+// precisa listar os domínios rh.cittaboteco.com.br, rh-citta.web.app, rh-citta.firebaseapp.com e
+// adegacitta-ux.github.io. Para desligar de novo: troque para false.
+const APP_CHECK_ENABLED = true;
+const APP_CHECK_SITE_KEY = "6LdRbkQuAAAAAFqN7m2IqjBIQ6aGlZZSJl6OBMtv";
 export const appCheck = APP_CHECK_ENABLED ? initializeAppCheck(firebaseApp, {
   provider: new ReCaptchaEnterpriseProvider(APP_CHECK_SITE_KEY),
   isTokenAutoRefreshEnabled: true
