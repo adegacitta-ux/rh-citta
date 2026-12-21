@@ -77,3 +77,19 @@ boas-vindas, "Como funciona o ponto", menu da conta) passam de cinza-claro (~3:1
 `#5f6673` (~5,9:1) e de 9–12 px para 13–15 px; rótulos do menu inferior vão de 11 para 12 px;
 "Responder dia a dia", o ✕ do aviso e a seta do menu da conta ganham 44 px de toque; o cartão
 "Reservas do dia" perde o espaço vazio interno. Para desfazer: apagar o bloco e voltar a `?v=`.
+
+## App do colaborador com as cores do logo (21/12/2026)
+
+`employee-home.css`, carregado depois de `employee-responsive.css`, só visual e restrito a `.emp-app`.
+Pedido do responsável: sair do marrom/bordô e deixar o app mais leve e descontraído, com as cores do logo.
+- Cores do logo: vinho-escuro das letras `#380008` (texto), framboesa `#c21f55` (ação principal; o
+  `#d82860` do logo fica em detalhes), rosa clarinho `#fdeef3` (fundos), verde-folha `#356650`
+  ("Registrar saída", escala, "Trabalhando") e `#6b5258` nos textos de apoio. O rosa claro `#e880a0`
+  só em enfeites e bordas (contraste baixo para texto).
+- Fonte: Nunito em tudo no app do colaborador (títulos e hora em peso 800–900). O painel da gestão
+  continua com DM Sans e Playfair.
+- Telas de entrada (login, privacidade, primeiro acesso, aguardando aprovação, falha de conexão) e
+  aviso de cookies também usam as cores do logo e a Nunito. O login é o mesmo para colaboradores e
+  gestão; o painel da gestão, depois do login, não muda.
+- `--brand-purple` dentro de `.emp-app` passa a ser framboesa, então os botões escuros antigos acompanham.
+- Para desfazer: tirar o `<link>` do `employee-home.css` do `index.html` (e a Nunito do link do Google Fonts).
