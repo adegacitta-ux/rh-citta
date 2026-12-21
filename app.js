@@ -16,9 +16,9 @@ import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentV
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261216-gestaoadd1";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261217-retirarxp2";
-import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261221-areas1";
+import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261221-menu1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
-import { buildTeamAreas, normalizeIdeals, areaStatus, IDEAL_MAX } from "./equipe-areas.mjs?v=20261221-areas1";
+import { buildTeamAreas, normalizeIdeals, areaStatus, IDEAL_MAX } from "./equipe-areas.mjs?v=20261221-menu1";
 import { BACKUP_COLLECTIONS } from "./backup.mjs?v=20261219-backupacad1";
 import { pendingReservationsNotice, arrivedIds, feedbackNotice } from "./dash-reservas.mjs?v=20261220-novareserva1";
 import { isAndroidInstalledApp } from "./nav-inferior.mjs?v=20261219-design1";
@@ -39,7 +39,7 @@ import {
   collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, arrayUnion, writeBatch, serverTimestamp, Timestamp, query, where, orderBy, limit, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-const viewNames={dashboard:"Hoje",painel:"Dashboard",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",checklists:"Checklists",academia:"Academia",compras:"Lista de compras",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
+const viewNames={dashboard:"Hoje",painel:"Resultados do mês",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",checklists:"Checklists",academia:"Academia",compras:"Lista de compras",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
 const shell=document.querySelector(".app-shell");
 let currentAdmin=false;
 let agendaShiftUnsubscribe=null;
@@ -1243,22 +1243,37 @@ function renderAdmin(){
   shell.innerHTML=`
     <aside class="sidebar" id="sidebar">
       <a class="brand" href="#" data-view="dashboard"><span class="brand-mark">C</span><span><strong>CITTÀ</strong><small>GESTÃO DE PESSOAS</small></span></a>
-      <div class="side-label">GESTÃO</div>
-      <nav class="main-nav" aria-label="Navegação principal">
+      <div class="side-label">DIA A DIA</div>
+      <nav class="main-nav" aria-label="Dia a dia">
         <button class="nav-item active" data-view="dashboard">◫　Hoje</button>
-        <button class="nav-item" data-view="painel">▥　Dashboard</button>
+      </nav>
+      <div class="side-label side-label-group">PLANEJAR</div>
+      <nav class="main-nav" aria-label="Planejar">
+        <button class="nav-item" data-view="reservations">▣　Reservas<span class="nav-badge" id="navReservationsBadge" hidden></span></button>
         <button class="nav-item" data-view="availability">▦　Escala</button>
-        <button class="nav-item" data-view="checklists">☑　Checklists</button>
-        <button class="nav-item" data-view="academia">🎓　Academia</button>
-        <button class="nav-item" data-view="compras">🛒　Lista de compras</button>
+      </nav>
+      <div class="side-label side-label-group">FECHAR</div>
+      <nav class="main-nav" aria-label="Fechar">
         <button class="nav-item" data-view="timeclock">◷　Ponto</button>
         <button class="nav-item" data-view="payments">▤　Pagamentos</button>
+      </nav>
+      <div class="side-label side-label-group">EQUIPE</div>
+      <nav class="main-nav" aria-label="Equipe">
         <button class="nav-item" data-view="employees">♙　Equipe</button>
+        <button class="nav-item" data-view="academia">🎓　Academia</button>
         <button class="nav-item" data-view="goals">◎　Metas coletivas</button>
-        <button class="nav-item" data-view="reservations">▣　Reservas<span class="nav-badge" id="navReservationsBadge" hidden></span></button>
         <button class="nav-item" data-view="feedback">♡　Sugestões e reclamações<span class="nav-badge" id="navFeedbackBadge" hidden></span></button>
       </nav>
-      <div class="side-label side-label-more">MAIS</div>
+      <div class="side-label side-label-group">OPERAÇÃO</div>
+      <nav class="main-nav" aria-label="Operação">
+        <button class="nav-item" data-view="checklists">☑　Checklists</button>
+        <button class="nav-item" data-view="compras">🛒　Lista de compras</button>
+      </nav>
+      <div class="side-label side-label-group">RESULTADOS</div>
+      <nav class="main-nav" aria-label="Resultados">
+        <button class="nav-item" data-view="painel">▥　Resultados do mês</button>
+      </nav>
+      <div class="side-label side-label-group">MAIS</div>
       <nav class="main-nav" aria-label="Outras telas">
         <button class="nav-item" data-view="recruitment">♧　Banco de talentos</button>
       </nav>
@@ -1506,7 +1521,7 @@ async function loadDashboard(){
 // --- Dashboard: visão do período (custo da equipe, pago x em aberto, horas, faturamento e meta) ---
 // Lê só o período escolhido: ponto, pagamentos do dia, taxa das noites, equipe e 1 doc da meta.
 function painelTemplate(){
- return `<div class="welcome-row"><div><div class="eyebrow">VISÃO DO PERÍODO</div><h1>Dashboard</h1><p class="muted">Quanto a equipe custou, o que já foi pago e como foram as noites.</p></div></div>
+ return `<div class="welcome-row"><div><div class="eyebrow">VISÃO DO PERÍODO</div><h1>Resultados do mês</h1><p class="muted">Quanto a equipe custou, o que já foi pago e como foram as noites.</p></div></div>
  <div class="panel painel-toolbar"><div class="pay-quick" role="group" aria-label="Período"><button class="btn btn-outline" type="button" data-painel-range="week">7 dias</button><button class="btn btn-outline" type="button" data-painel-range="month">Este mês</button><button class="btn btn-outline" type="button" data-painel-range="last">Mês passado</button></div><details class="pay-more"><summary>Outro período</summary><div class="pay-period"><label>De<input id="painelFrom" type="date"></label><label>Até<input id="painelTo" type="date"></label></div></details></div>
  <div id="painelBody"><p class="muted">Carregando...</p></div>`;
 }

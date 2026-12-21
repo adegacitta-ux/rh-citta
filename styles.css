@@ -1960,3 +1960,7 @@ button.gm-stage{cursor:pointer}
 .team-areas-ideal summary{cursor:pointer;font-size:13px;color:#713c36;font-weight:600;padding:8px 0;min-height:44px;display:flex;align-items:center}
 .team-ideal-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin:6px 0}
 .team-ideal-fields input{width:100%}
+
+/* Menu da Gestão em blocos que seguem o fluxo (Hoje → Planejar → Fechar...). */
+.side-label-group{margin-top:14px;padding-bottom:6px}
+.sidebar{overflow-y:auto}.sidebar>*{flex-shrink:0}
