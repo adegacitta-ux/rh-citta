@@ -254,4 +254,7 @@ test("RESERVAS duplicado no dia: usa sempre o da equipe, nunca o criado pela fun
   assert.equal(pickDailyReservationsEvent([{ ...equipe, status: "cancelled" }, funcao], "2026-12-21"), funcao);
   assert.equal(pickDailyReservationsEvent([{ id: "y", summary: " reservas ", status: "confirmed" }], "2026-12-21").id, "y");
   assert.equal(pickDailyReservationsEvent([show], "2026-12-21"), null);
+  const singular = { id: "abc", summary: "Reserva", status: "confirmed" };
+  assert.equal(pickDailyReservationsEvent([funcao, singular], "2026-12-21"), singular);
+  assert.equal(pickDailyReservationsEvent([{ id: "z", summary: "Reserva Maria", status: "confirmed" }], "2026-12-21"), null);
 });

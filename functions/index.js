@@ -39,14 +39,14 @@ async function calendar(method, url, data, headers = {}) {
 }
 
 // Localiza o evento diário "RESERVAS" (o que a equipe criou ou o que a função criou).
-// Lê todas as páginas: a agenda pode devolver página incompleta com nextPageToken mesmo abaixo de
-// maxResults; ler só a primeira fez a função não achar o RESERVAS da equipe e criar outro (21/12/2026).
+// Aceita "RESERVA" ou "RESERVAS" (21/12/2026: o da equipe estava "Reserva" e a função criou outro).
+// Lê todas as páginas: a agenda pode devolver página incompleta com nextPageToken.
 async function findDailyReservationsEvent(date) {
   const items = [];
   let pageToken = "";
   do {
     const params = new URLSearchParams({
-      singleEvents: "true", maxResults: "250", showDeleted: "false", q: "RESERVAS",
+      singleEvents: "true", maxResults: "2500", showDeleted: "false",
       timeMin: date + "T00:00:00-03:00", timeMax: plusDays(date, 1) + "T00:00:00-03:00"
     });
     if (pageToken) params.set("pageToken", pageToken);
