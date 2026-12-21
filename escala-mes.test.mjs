@@ -54,6 +54,13 @@ test("splitShiftsByDay hides past days only", async () => {
   assert.deepEqual(upcoming.map(s => s.date), ["2026-12-10", "2026-12-11", "2026-12-19", undefined]);
 });
 
+test("shiftDaySummary counts answers and keeps cancelled apart", async () => {
+  const { shiftDaySummary } = await import("./escala-mes.mjs");
+  assert.equal(shiftDaySummary([{ responseStatus: "confirmed" }, { responseStatus: "confirmed" }, {}, { responseStatus: "declined" }, { status: "cancelled", responseStatus: "pending" }]),
+    "2 confirmados • 1 pendente • 1 recusado • 1 cancelada");
+  assert.equal(shiftDaySummary([]), "");
+});
+
 test("month notice groups upcoming shifts per person, skipping cancelled/declined/past", async () => {
   const { noticeMonths, monthNoticePeople } = await import("./escala-mes.mjs");
   const rows = [
