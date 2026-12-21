@@ -52,6 +52,7 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 ## App no celular (PWA)
 - O RH Città pode ser instalado na tela inicial (Android: Chrome › Instalar app; iPhone: Safari › Compartilhar › Adicionar à Tela de Início). Passo a passo em `docs/INSTALAR-APP.md`; detalhes técnicos em `docs/PLANO-PWA.md`.
 - `sw.js` guarda só arquivos públicos (nunca Firestore, login ou APIs do Google). Ao alterar o `sw.js`, troque `SW_VERSION`.
+- Ícones (`favicon.ico` e `icons/`): ilustração do logo do Città, gerados por `scripts/gerar-icones.py` (ver `docs/PLANO-PWA.md`).
 
 ## Tecnologia
 - HTML, CSS e JavaScript ES modules, hospedados no GitHub Pages e, em migração, no Firebase Hosting (`rh.cittaboteco.com.br`, ver `docs/DOMINIO-PROPRIO.md`).

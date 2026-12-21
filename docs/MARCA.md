@@ -19,7 +19,8 @@ Estilos: fim de `employee-brand.css` (seção "Logo do Città").
 - `marca/citta-simbolo-60.webp` e `-120.webp` (1x/2x): só a ilustração da taça, sem o texto,
   que fica ilegível em tamanho pequeno.
 - Origem: `citta-logo.webp` (1892×1892, fundo transparente) do repositório `citta-portal`.
-  O símbolo é o recorte da ilustração acima do texto, sem o acento do "À" que invadia o recorte.
+  O símbolo é o recorte da ilustração acima do texto, sem o acento do "À" que invadia o recorte:
+  o mesmo recorte de `scripts/gerar-icones.py` (ícones do app). Aqui fica sem fundo, para o app.
 
 ## Contraste
 
