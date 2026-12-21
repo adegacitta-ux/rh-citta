@@ -20,6 +20,7 @@ Endereço: **https://rh.cittaboteco.com.br/**
 - **Ponto precisa de internet e de GPS ligado.** Sem internet o app abre e avisa, mas não marca o ponto.
 - Quando aparecer **"Nova versão do RH Città disponível"**, toque em **Atualizar**.
 - Celular emprestado ou de outra pessoa: toque em **Sair** ao terminar.
+- Ícone ainda é o antigo (pessoas com crachá)? No iPhone, segure o ícone › **Remover app** › **Remover da Tela de Início** e adicione de novo pelo Safari. No Android ele costuma trocar sozinho em até alguns dias; se não trocar, desinstale e instale de novo. Os dados ficam no servidor, nada se perde (só é preciso entrar com o Google de novo).
 
 ## Texto pronto para mandar no grupo
 > Pessoal, agora dá para instalar o RH Città como app no celular 📲
