@@ -176,3 +176,9 @@ test("noite lotada: pedido aceito, mas cliente é avisado que a equipe do boteco
   const r = validateReservation({ name: "Ana", phone: "19999999999", date: "2026-12-22", people: 4, privacy: true }, cfg, "2026-12-20", 50);
   assert.ok(r.ok, r.errors.join(","));
 });
+
+test("confirmação sem telefone abre o WhatsApp para escolher o contato", () => {
+  const link = confirmationLink({ name: "Bianca Procópio", date: "2026-12-21", people: 5 });
+  assert.ok(link.startsWith("https://wa.me/?text=Ol%C3%A1%2C%20Bianca"));
+  assert.ok(decodeURIComponent(link).includes("*confirmada*"));
+});

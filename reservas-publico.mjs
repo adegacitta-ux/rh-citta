@@ -183,8 +183,10 @@ export function confirmationMessage(reservation, holdText = "") {
   ].filter(Boolean).join("\n");
 }
 
+// Sem telefone (ex.: reserva manual sem WhatsApp): abre o WhatsApp para escolher o contato.
 export function confirmationLink(reservation, holdText = "") {
-  return whatsappLink(reservation.phone) + "?text=" + encodeURIComponent(confirmationMessage(reservation, holdText));
+  const phone = onlyDigits(reservation.phone);
+  return (phone ? whatsappLink(phone) : "https://wa.me/") + "?text=" + encodeURIComponent(confirmationMessage(reservation, holdText));
 }
 
 // Resposta da dúvida "até que horas segura a mesa" (para a mensagem e a tela final).
