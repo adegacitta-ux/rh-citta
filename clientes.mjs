@@ -1,7 +1,7 @@
 // Cadastro de clientes das reservas: regras puras, sem Firebase, para testar com `node --test`.
 // A lista é montada na hora a partir de `reservations` (site e manuais do RH). A coleção `customers`
 // guarda só o que a gestão digita: { name, phone, birthday "MM-DD", notes } em customers/{telefone}.
-import { onlyDigits, addDays, phoneInText, weekdayOf, ADDRESS_URL } from "./reservas-publico.mjs";
+import { onlyDigits, addDays, phoneInText, weekdayOf } from "./reservas-publico.mjs";
 
 // Até esta data o formulário do site prometia usar nome e WhatsApp "só para esta reserva".
 // Pedidos do site enviados antes dela não entram no cadastro. Ajustar para o dia da publicação do texto novo.
@@ -175,8 +175,8 @@ export function birthdayMessage(name) {
 export const FOLLOWUP_DAYS = 7;
 // O mesmo cliente não recebe outro pedido dentro deste prazo (campo `feedbackAskedAt` na reserva).
 export const FOLLOWUP_REST_DAYS = 90;
-// Página do Città no Google Maps (mesmo link da resposta automática do WhatsApp).
-export const REVIEW_URL = ADDRESS_URL;
+// Link "Pedir avaliações" do Perfil da Empresa no Google (enviado pelo Ronan em 22/12/2026): abre direto a avaliação do Città.
+export const REVIEW_URL = "https://search.google.com/local/writereview?placeid=ChIJ9aa4nJOByJQRBQXkcl9IstY";
 
 // Datas de visita que ainda valem o pedido: de ontem até FOLLOWUP_DAYS dias atrás.
 export function followUpDates(today) {
