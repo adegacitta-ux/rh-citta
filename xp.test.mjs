@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cleanTaskXp, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, xpBalance, XP_TASK_MAX, brasiliaParts, punctualityDay, punctualityEvent, recognitionEvent, unseenRecognitions, LEVELS, workedHoursPoints, workedHoursEvent, hoursToClaim, WORKED_HOURS, falseMarkLoss, lossWithinBalance, xpRemovedFrom, unseenPenalties } from "./xp.mjs";
+import { cleanTaskXp, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, xpBalance, XP_TASK_MAX, brasiliaParts, punctualityDay, punctualityEvent, recognitionEvent, unseenRecognitions, LEVELS, workedHoursPoints, workedHoursEvent, hoursToClaim, WORKED_HOURS, falseMarkLoss, lossWithinBalance, xpRemovedFrom, unseenPenalties, strikeFor, talkAlerts, penaltyExplanation, penaltyNextStep, sadUntil } from "./xp.mjs";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs";
 
 const item = { id: "t_T1_emp_sS1", employeeId: "emp", title: "Repor vinhos", xpPoints: 10 };
@@ -201,4 +201,48 @@ test("aviso de penalidade: só descontos novos, não vistos e depois da estreia"
     mk("antes", "2026-12-21T22:00:00Z"), mk("amais", "2026-12-23T22:00:00Z", 10), mk("outro", "2026-12-23T22:00:00Z", -5, { eventType: "recognition" }),
   ], ["visto"], Date.parse("2026-12-25T12:00:00Z"));
   assert.deepEqual(list.map((e) => e.idempotencyKey), ["a", "b"]);
+});
+
+const falsa = (workDay, strike = 1, extra = {}) => ({ employeeId: "e", workDay, status: "cancelled", corrections: [{ action: "undone", strike, at: new Date(workDay + "T23:00:00Z") }], ...extra });
+test("marcou e não fez: dobro na 2ª noite em 30 dias, triplo da 3ª em diante", () => {
+  const item = { employeeId: "e", workDay: "2027-01-20", xpPoints: 10 };
+  assert.equal(strikeFor(item, []), 1);
+  assert.equal(strikeFor(item, [falsa("2027-01-20")]), 1); // mesma noite = mesma vez
+  assert.equal(strikeFor(item, [falsa("2027-01-10"), falsa("2027-01-10")]), 2);
+  assert.equal(strikeFor(item, [falsa("2027-01-10"), falsa("2027-01-05")]), 3);
+  assert.equal(strikeFor(item, [falsa("2026-12-21")]), 1); // 30 dias depois não conta mais
+  assert.equal(strikeFor(item, [falsa("2027-01-10", 1, { employeeId: "outro" })]), 1);
+  assert.equal(strikeFor(item, [falsa("2027-01-10", 1, { corrections: [{ action: "reject" }] })]), 1);
+  assert.equal(strikeFor(item, [falsa("2027-01-10", 0)]), 1); // de antes da regra
+  assert.deepEqual([1, 2, 3, 7].map((s) => falseMarkLoss(item, s)), [10, 20, 30, 30]);
+  assert.equal(falseMarkLoss({ ...item, xpAwarded: 10 }, 2), 30);
+});
+
+test("alerta para conversar: 3ª vez, some com Já conversei e volta se repetir", () => {
+  const now = Date.parse("2027-01-21T12:00:00Z");
+  const items = [falsa("2027-01-10", 2), falsa("2027-01-20", 3)];
+  assert.deepEqual(talkAlerts(items, {}, now), [{ employeeId: "e", strike: 3 }]);
+  assert.deepEqual(talkAlerts(items.slice(0, 1), {}, now), []);
+  assert.deepEqual(talkAlerts(items, { e: now }, now), []);
+  assert.deepEqual(talkAlerts([...items, falsa("2027-01-22", 4)], { e: now }, now + 2 * 86400000), [{ employeeId: "e", strike: 4 }]);
+  assert.deepEqual(talkAlerts(items, {}, now + 31 * 86400000), []);
+});
+
+test("explicação do desconto para o colaborador", () => {
+  const detail = { title: "Varrer", workDay: "2027-01-20", reason: "Salão sujo", points: 10, refunded: 0, strike: 2 };
+  const text = penaltyExplanation({ points: -20, detail }).join("\n");
+  assert.match(text, /“Varrer” como feita em 2027-01-20/);
+  assert.match(text, /10 XP × 2 = 20 XP, porque foi a 2ª vez em 30 dias/);
+  assert.doesNotMatch(text, /zero|aprovada/);
+  assert.match(penaltyExplanation({ points: -5, detail: { ...detail, refunded: 10 } }).join(" "), /10 XP que ela deu.*saldo ficou em zero/);
+  assert.deepEqual(penaltyExplanation({ points: -5, reason: "Atraso" }), ["Atraso"]);
+  assert.match(penaltyNextStep(1), /dobro/); assert.match(penaltyNextStep(2), /triplo/); assert.match(penaltyNextStep(3), /conversar/);
+});
+
+test("capivara triste por 24 horas depois do desconto", () => {
+  const at = new Date("2027-01-20T22:00:00Z");
+  assert.equal(sadUntil([{ eventType: "task_adjustment", points: -10, status: "active", createdAt: at }]), at.getTime() + 86400000);
+  assert.equal(sadUntil([{ eventType: "task_adjustment", points: 10, status: "active", createdAt: at }]), 0);
+  assert.match(capivaraSVG(3, { sad: true }), /cap-sad/);
+  assert.doesNotMatch(capivaraSVG(3), /cap-sad/);
 });

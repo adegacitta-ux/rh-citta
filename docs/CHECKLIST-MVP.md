@@ -148,10 +148,14 @@ Pedido do Ronan: quem marca como feita uma tarefa que não fez perde XP, em vez 
 
 - **Para aprovar › ✕** abre o motivo e dois botões: **Não fez: tirar N XP** (N = pontos da tarefa) e **Só não aprovar** (sem desconto, para engano ou dúvida).
 - **Não foi feita** numa tarefa já aprovada tira o XP que ela deu **mais** os pontos dela, para o resultado ser igual (−N) ao de quem foi pego na aprovação.
+- **Repetição** (ideia aceita pelo Ronan em 22/12, no lugar de um redutor nos dias seguintes): 2ª vez em 30 dias desconta o **dobro**; da 3ª em diante, o **triplo**, e a gestão recebe o alerta **"Converse com …"** (Checklists › Hoje e painel Hoje) até tocar em "Já conversei" (`app_settings/checklist.talked`).
+- "Vez" é a noite de trabalho: várias tarefas da mesma noite contam como uma vez. Contam só as descontadas por esta regra (`corrections[].strike`), nunca as antigas.
+- **Explicação**: o evento guarda `detail` (tarefa, noite, motivo, pontos, vez). O aviso e o "Entenda o desconto" do histórico de XP mostram o que houve, a conta e o que acontece se repetir.
+- **Capivara triste** por 24 horas depois de um desconto (aviso, Checklist e Meu Desenvolvimento).
 - O saldo nunca fica negativo: se a pessoa tem menos XP que o desconto, zera.
 - Sempre é o RH que decide, com motivo. Nada é automático, e tarefa não marcada continua só sem ganhar.
 - Fica em `corrections[].xpRemoved` na tarefa e num evento `task_adjustment` ("Tarefa não feita: …"). Usa as regras que já existiam; não há regra nem função nova. Não vale para tarefas recusadas antes desta mudança.
 - O colaborador vê "✖ Não aprovada: motivo · −N XP" e o desconto no histórico de XP.
 - **Aviso de penalidade**: ao abrir o app, "Você foi penalizado(a): −N XP" com o motivo, uma vez por desconto neste aparelho (`localStorage rhCittaPenaltySeen:{emp}`, últimos 14 dias, só descontos a partir de 22/12/2026 16h30). Vale para todo desconto do RH, também os de "Retirar XP" e "Corrigir XP".
 - **Aviso no celular** (função `xpNoCelular`): mesmo desconto, para quem ativou os avisos, sem o motivo na tela bloqueada. Precisa publicar as funções.
-- Testes: `node --test` 426/426; emulador do checklist 194/194; telas no emulador em 360, 390 e 430 px.
+- Testes: `node --test` 430/430; emulador do checklist 194/194; telas no emulador em 360, 390 e 430 px.

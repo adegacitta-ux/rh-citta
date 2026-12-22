@@ -12,7 +12,7 @@ const BORDO = "#713c36";
 const GOLD = "#d4a94f";
 const GOLD_LIGHT = "#f2d58a";
 
-function face(confident) {
+function face(confident, sad) {
   return `
   <g class="cap-face">
     <ellipse cx="74" cy="58" rx="7.5" ry="6" fill="${FUR_DARK}"/><ellipse cx="74" cy="59" rx="4.5" ry="3.5" fill="#e9b7a0"/>
@@ -20,12 +20,12 @@ function face(confident) {
     <rect x="58" y="54" width="84" height="64" rx="28" fill="${FUR}"/>
     <rect x="68" y="86" width="64" height="34" rx="17" fill="${SNOUT}"/>
     <ellipse cx="90" cy="98" rx="4" ry="2.6" fill="#3b241a"/><ellipse cx="110" cy="98" rx="4" ry="2.6" fill="#3b241a"/>
-    <path d="M92 109 q8 6 16 0" fill="none" stroke="#3b241a" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="${sad ? "M91 114 q9 -8 18 0" : "M92 109 q8 6 16 0"}" fill="none" stroke="#3b241a" stroke-width="2.6" stroke-linecap="round"/>
     <g class="cap-eyes">
       <ellipse cx="84" cy="78" rx="5.2" ry="6" fill="#2a1a12"/><circle cx="85.8" cy="75.8" r="1.9" fill="#fff"/>
       <ellipse cx="116" cy="78" rx="5.2" ry="6" fill="#2a1a12"/><circle cx="117.8" cy="75.8" r="1.9" fill="#fff"/>
     </g>
-    ${confident ? `<path d="M77 68 l12 2" stroke="${FUR_DARK}" stroke-width="2.6" stroke-linecap="round"/><path d="M123 68 l-12 2" stroke="${FUR_DARK}" stroke-width="2.6" stroke-linecap="round"/>` : ""}
+    ${sad ? `<g class="cap-sad"><path d="M75 71 l13 -6" stroke="${FUR_DARK}" stroke-width="3" stroke-linecap="round"/><path d="M125 71 l-13 -6" stroke="${FUR_DARK}" stroke-width="3" stroke-linecap="round"/><path d="M80 86 q-5 8 0 10 q5 -2 0 -10z" fill="#7cc4ea" stroke="#4d9cc7" stroke-width=".8"/></g>` : confident ? `<path d="M77 68 l12 2" stroke="${FUR_DARK}" stroke-width="2.6" stroke-linecap="round"/><path d="M123 68 l-12 2" stroke="${FUR_DARK}" stroke-width="2.6" stroke-linecap="round"/>` : ""}
     <ellipse cx="73" cy="92" rx="6" ry="3.6" fill="#f0a08f" opacity=".55"/><ellipse cx="127" cy="92" rx="6" ry="3.6" fill="#f0a08f" opacity=".55"/>
   </g>`;
 }
@@ -109,8 +109,8 @@ export const CAPIVARA_LEVEL_TEXT = {
 };
 export const CAPIVARA_MAX_LEVEL = 5;
 
-// SVG do mascote no nível (1–5). size em px; title acessível opcional.
-export function capivaraSVG(level = 1, { size = 120, title = "" } = {}) {
+// SVG do mascote no nível (1–5). sad: rosto triste (depois de uma penalidade). size em px; title acessível opcional.
+export function capivaraSVG(level = 1, { size = 120, title = "", sad = false } = {}) {
   const lv = Math.min(CAPIVARA_MAX_LEVEL, Math.max(1, Math.round(Number(level)) || 1));
   const scale = lv === 1 ? 0.84 : 1;
   const parts = [
@@ -121,7 +121,7 @@ export function capivaraSVG(level = 1, { size = 120, title = "" } = {}) {
     body(),
     lv >= 2 ? apron(lv >= 4) : "",
     lv >= 3 ? scarfAndPin() : "",
-    face(lv >= 3),
+    face(lv >= 3, sad),
     lv === 1 ? sprout() : "",
     lv >= 4 ? crown() : "",
     lv === 5 ? crownGem() : "",
