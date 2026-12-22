@@ -189,6 +189,8 @@ opcional que o cliente vê. **Voltar a abrir** desfaz.
 - O formulário do site recusa a data, e as regras do Firestore também (`reservationDateOk`).
 - Calendário mensal mostra "Fechado"; o dia não conta como falta de equipe nem aparece no aviso de Hoje.
 - Escala avisa e pede confirmação ao escalar ou repetir a semana; no "Fixo no mês" o dia fica de fora.
+- Também aparece na agenda "RH Città — Freelancers" (ver AGENDA-FREELANCERS.md) e no site cittaboteco.com.br, que lê só
+  `closedDates` desta configuração pública. Se o App Check do Firestore passar a exigir token, o aviso do site para de aparecer.
 - Nada é cancelado sozinho: reservas e escalas que já existiam aparecem no aviso do dia para a gestão resolver.
 - "Dias da semana fechados" segue igual e só vale para as reservas do site.
 - **Salvar página** grava com `merge` para não apagar os dias marcados.
