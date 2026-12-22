@@ -3,6 +3,7 @@
 Cópia automática, só de ida, do RH para o Google (`functions/escala-agenda.mjs`):
 
 - **Escalas e indisponibilidades:** um evento de dia inteiro por data ("Equipe Città • N escalado(s) • N indisponível(is)").
+  N escalado(s) não conta quem recusou; a pessoa continua na lista do dia, como RECUSADO.
   Mudou no RH, o dia é refeito em segundos. Dia vazio perde o evento. Só de ontem em diante.
 - **Aniversários:** um evento por colaborador ativo, todo ano, com dia e mês, sem idade nem ano. Usa `birthday` ou, sem ele,
   `birthDate`. Ficha alterada, inativada ou sem data: a agenda acompanha em até uma hora.

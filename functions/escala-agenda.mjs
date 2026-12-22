@@ -31,6 +31,8 @@ export function buildDailyAgenda(date, shifts, availability, employees) {
     .sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name));
   const off = availability.filter(active).map(a => ({ ...a, name: name(a) })).sort((a, b) => a.name.localeCompare(b.name));
   if (!work.length && !off.length) return null;
+  // O título conta só quem não recusou; quem recusou continua na lista, como RECUSADO.
+  const coming = work.filter(s => s.responseStatus !== "declined").length;
   const answer = { confirmed: "CONFIRMADO", declined: "RECUSADO" };
   const lines = ["EQUIPE CITTA — " + date, "", "ESCALAS",
     ...(work.length ? work.map(s => "• " + s.name + " — " + timeLabel(s) + (s.role ? " — " + s.role : "") + " — " + (answer[s.responseStatus] || "PENDENTE")) : ["Nenhuma escala cadastrada."]),
@@ -38,9 +40,9 @@ export function buildDailyAgenda(date, shifts, availability, employees) {
     ...(off.length ? off.map(a => "• " + a.name + " — " + (a.syncSource === "google" ? "marcado na agenda" : "informou no app") + " — motivo: " + (String(a.reason || "").trim() || "não informado")) : ["Nenhuma indisponibilidade informada."]),
     "", "RH_CITTA_DAILY_AGENDA:" + date];
   return {
-    shiftCount: work.length, availabilityCount: off.length,
+    shiftCount: coming, availabilityCount: off.length,
     event: {
-      summary: "Equipe Città • " + work.length + " escalado(s) • " + off.length + " indisponível(is)",
+      summary: "Equipe Città • " + coming + " escalado(s) • " + off.length + " indisponível(is)",
       description: lines.join("\n"), start: { date }, end: { date: plusDays(date, 1) },
       extendedProperties: { private: { rhDailyAgendaDate: date, rhSource: "rh-citta", rhType: "daily-agenda" } }
     }
