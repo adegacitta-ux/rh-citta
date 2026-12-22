@@ -463,6 +463,15 @@ function closedDayPending({ reservations, people, scheduled }) {
     scheduled ? scheduled + (scheduled === 1 ? " pessoa na escala" : " pessoas na escala") : ""
   ].filter(Boolean).join(" e ");
 }
+// O Google não é avisado pelo RH: o lembrete leva à busca do Città, onde a conta dona do perfil vê "Editar perfil".
+const GOOGLE_PROFILE_URL = "https://www.google.com/search?q=Citt%C3%A0+Boteco+de+Vinhos+Limeira";
+let reopenedDate = "";
+function googleHoursNote(date, closed) {
+  const day = date.slice(8) + "/" + date.slice(5, 7);
+  return '<div class="closed-day-google"><p><b>' + (closed ? 'Marque ' + day + ' como fechado no Google também.' : 'Se ' + day + ' está fechado no Google, apague a data lá.') + '</b>' +
+    '<small>Com a conta Google do Città: Editar perfil › Horário › Horários especiais.</small></p>' +
+    '<a class="btn btn-outline btn-small" href="' + GOOGLE_PROFILE_URL + '" target="_blank" rel="noopener noreferrer">Abrir no Google</a></div>';
+}
 function closedDayBox(date, counts) {
   const past = date < todayInSaoPaulo();
   const label = closedDateLabel(publicConfig.closedDates, date);
@@ -470,9 +479,9 @@ function closedDayBox(date, counts) {
   const warn = text => '<p class="closed-day-warn">⚠ ' + escapeHtml(text) + '</p>';
   if (label) return '<div class="closed-day is-closed"><div><b>' + escapeHtml(label) + '</b><small>O site não aceita pedidos para esta data.</small></div>' +
     (past ? '' : '<button type="button" class="btn btn-outline btn-small" data-reopen-day="' + date + '">Voltar a abrir</button>') +
-    (pending && !past ? warn("Ainda há " + pending + ". Nada foi cancelado: avise os clientes e a equipe.") : '') + '</div>';
+    (pending && !past ? warn("Ainda há " + pending + ". Nada foi cancelado: avise os clientes e a equipe.") : '') + (past ? '' : googleHoursNote(date, true)) + '</div>';
   if (past) return "";
-  if (closedFormDate !== date) return '<div class="closed-day"><button type="button" class="btn btn-outline btn-small" data-close-day-form="' + date + '">Marcar sem expediente</button></div>';
+  if (closedFormDate !== date) return '<div class="closed-day"><button type="button" class="btn btn-outline btn-small" data-close-day-form="' + date + '">Marcar sem expediente</button>' + (reopenedDate === date ? googleHoursNote(date, false) : '') + '</div>';
   return '<div class="closed-day is-form"><label>Motivo (opcional, o cliente vê no site)<input data-close-day-reason maxlength="' + CLOSED_REASON_MAX + '" placeholder="Ex.: Natal"></label>' +
     (pending ? warn("Este dia já tem " + pending + ". Nada será cancelado sozinho.") : '') +
     '<div class="closed-day-actions"><button type="button" class="btn btn-dark btn-small" data-close-day="' + date + '">Marcar ' + date.slice(8) + '/' + date.slice(5, 7) + ' sem expediente</button>' +
@@ -496,6 +505,7 @@ async function setClosedDay(date, reason) {
     updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid
   }, { merge: true });
   closedFormDate = "";
+  reopenedDate = reason === null ? date : "";
   // Relê só as datas: o quadro da página pode estar com edições ainda não salvas.
   const snap = await getDoc(doc(db, "reservation_public", "config"));
   publicConfig.closedDates = normalizeConfig(snap.data()).closedDates;

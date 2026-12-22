@@ -191,6 +191,9 @@ opcional que o cliente vê. **Voltar a abrir** desfaz.
 - Escala avisa e pede confirmação ao escalar ou repetir a semana; no "Fixo no mês" o dia fica de fora.
 - Também aparece na agenda "RH Città — Freelancers" (ver AGENDA-FREELANCERS.md) e no site cittaboteco.com.br, que lê só
   `closedDates` desta configuração pública. Se o App Check do Firestore passar a exigir token, o aviso do site para de aparecer.
+- O Google (Maps e busca) não é atualizado pelo RH. O dia marcado mostra um lembrete com o botão **Abrir no Google**, que abre a
+  busca do Città; com a conta dona do perfil, aparece "Editar perfil". Ao tocar em **Voltar a abrir**, o lembrete pede para apagar a
+  data lá. O RH não sabe se isso foi feito, por isso o lembrete continua no dia marcado.
 - Nada é cancelado sozinho: reservas e escalas que já existiam aparecem no aviso do dia para a gestão resolver.
 - "Dias da semana fechados" segue igual e só vale para as reservas do site.
 - **Salvar página** grava com `merge` para não apagar os dias marcados.
