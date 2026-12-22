@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { contactFromText, findCustomer, askedBeforeNotice, attendanceOf, canMarkAttendance, customerKey, buildCustomers, searchCustomers, phoneForName, parseBirthday, formatBirthday, validateCustomer, SITE_CUSTOMERS_SINCE, daysToBirthday, upcomingBirthdays, birthdayKeys, birthdayNotice, birthdayMessage } from "./clientes.mjs";
+import { contactFromText, findCustomer, askedBeforeNotice, attendanceOf, canMarkAttendance, customerKey, buildCustomers, searchCustomers, phoneForName, parseBirthday, formatBirthday, validateCustomer, SITE_CUSTOMERS_SINCE, daysToBirthday, upcomingBirthdays, birthdayKeys, birthdayNotice, birthdayMessage, followUps, followUpDates, followUpNotice, followUpMessage, REVIEW_URL } from "./clientes.mjs";
 
 const TODAY = "2026-12-28";
 const NEW = new Date("2026-12-24T12:00:00-03:00"), OLD = new Date("2026-12-20T12:00:00-03:00");
@@ -156,4 +156,35 @@ test("aviso da tela Hoje e mensagem pronta, sem prometer brinde", () => {
   assert.match(birthdayMessage("Ana Lima"), /^Oi, Ana! .*\n.*feliz aniversário/);
   assert.match(birthdayMessage(""), /^Oi! /);
   assert.doesNotMatch(birthdayMessage("Ana"), /brinde|desconto|grátis|cortesia/i);
+});
+
+test("depois da visita: só quem veio, de ontem a 7 dias, uma vez por cliente", () => {
+  const now = Date.parse(TODAY + "T12:00:00-03:00");
+  const visit = (id, phone, extra = {}) => ({ id, source: "rh_manual", name: id, phone, date: "2026-12-27", status: "confirmed", attendance: "came", createdAt: OLD, ...extra });
+  const list = items => followUps(buildCustomers(items, [], TODAY), TODAY, now).map(i => [i.reservationId, i.asked]);
+  assert.deepEqual([followUpDates(TODAY)[0], followUpDates(TODAY).at(-1), followUpDates(TODAY).length], ["2026-12-27", "2026-12-21", 7]);
+  assert.deepEqual(list([
+    visit("ok", "19911110001"), visit("ok-antes", "19911110001", { date: "2026-12-22" }),
+    visit("hoje", "19911110002", { date: TODAY }), visit("antiga", "19911110003", { date: "2026-12-20" }),
+    visit("faltou", "19911110004", { attendance: "no_show" }), visit("sem-marcar", "19911110005", { attendance: "" }),
+    visit("cancelada", "19911110006", { status: "cancelled" }), visit("sem-fone", ""),
+    visit("site-aviso-antigo", "19911110007", { source: "site" })
+  ]), [["ok", false]]);
+  // Pedido aberto agora continua na lista, para desfazer; pedido há menos de 90 dias não se repete.
+  assert.deepEqual(list([visit("a", "19911110001", { feedbackAskedAt: new Date(now) }), visit("b", "19911110002")]), [["b", false], ["a", true]]);
+  const old = days => visit("velha", "19911110001", { date: "2026-08-01", feedbackAskedAt: new Date(now - days * 86400000) });
+  assert.deepEqual(list([visit("nova", "19911110001"), old(89)]), []);
+  assert.deepEqual(list([visit("nova", "19911110001"), old(91)]), [["nova", false]]);
+});
+
+test("depois da visita: aviso e mensagem igual para todos, sem brinde nem nota", () => {
+  assert.equal(followUpNotice([]), null);
+  assert.equal(followUpNotice([{ asked: true }]), null);
+  assert.match(followUpNotice([{ asked: false }]).title, /^1 cliente /);
+  assert.match(followUpNotice([{ asked: false }, { asked: false }, { asked: true }]).title, /^2 clientes /);
+  const text = followUpMessage("Ana Lima", "2026-12-26");
+  assert.match(text, /^Oi, Ana! /);
+  assert.match(text, /visita no sábado!/);
+  assert.ok(text.endsWith(REVIEW_URL));
+  assert.doesNotMatch(text, /brinde|desconto|grátis|cortesia|estrela|se gostou/i);
 });

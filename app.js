@@ -6,8 +6,8 @@ import { renderReservationsPage } from "./reservations.js?v=20261222-semexpedien
 import { teamGapDays, TEAM_GAP_DAYS } from "./operacao-mes.mjs?v=20261222-semexpediente1";
 import { normalizeClosedDates, isClosedDate, closedDateLabel } from "./reservas-publico.mjs?v=20261222-semexpediente1";
 import { mountAdminPushInvite } from "./admin-push.js?v=20261222-convite1";
-import { renderCustomersPage } from "./clientes.js?v=20261222-aniversario1";
-import { birthdayKeys, birthdayNotice } from "./clientes.mjs?v=20261222-aniversario1";
+import { renderCustomersPage, loadFollowUps } from "./clientes.js?v=20261222-opiniao1";
+import { birthdayKeys, birthdayNotice, followUpNotice } from "./clientes.mjs?v=20261222-opiniao1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
@@ -1376,6 +1376,7 @@ function dashboardTemplate(){
  <div id="dashPushInvite"></div>
  <div id="dashFeedback"></div>
  <div id="dashCustomerBirthdays"></div>
+ <div id="dashFollowUps"></div>
  <div id="dashTeamGaps"></div>
  <div id="dashAbsences"></div>
  <div id="dashWeather"></div>
@@ -1485,6 +1486,14 @@ async function loadDashCustomerBirthdays(){
   box.innerHTML=notice?`<button type="button" class="panel dash-ck-review" data-view="customers"><span>🎂</span><div><b>${escapeHtml(notice.title)}</b><small>${escapeHtml(notice.detail)}</small></div><i>›</i></button>`:"";
  }catch(error){console.warn("RH Città - aniversário de clientes:",error?.code||error);box.innerHTML="";}
 }
+// Clientes que vieram nos últimos dias e ainda não receberam o pedido de opinião.
+async function loadDashFollowUps(){
+ const box=document.getElementById("dashFollowUps");if(!box)return;
+ try{
+  const notice=followUpNotice(await loadFollowUps());
+  box.innerHTML=notice?`<button type="button" class="panel dash-ck-review" data-view="customers"><span>💬</span><div><b>${escapeHtml(notice.title)}</b><small>${escapeHtml(notice.detail)}</small></div><i>›</i></button>`:"";
+ }catch(error){console.warn("RH Città - depois da visita:",error?.code||error);box.innerHTML="";}
+}
 // Lista de compras da equipe: quantos itens esperam compra (uma consulta).
 async function loadDashShopping(){
  const box=document.getElementById("dashShopping");if(!box)return;
@@ -1549,7 +1558,7 @@ async function loadDashboard(){
   set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");
   const pending=people.filter(p=>p.status==="pending").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||"","pt-BR"));
   set("dashPendingCount",pending.length);
-  loadDashChecklistReview();loadDashShopping();loadDashAbsences(names);loadDashCustomerBirthdays();loadDashTeamGaps(people,names);
+  loadDashChecklistReview();loadDashShopping();loadDashAbsences(names);loadDashCustomerBirthdays();loadDashFollowUps();loadDashTeamGaps(people,names);
   const fbBox=document.getElementById("dashFeedback"),fb=feedbackNotice(feedback.docs.map(d=>d.data()));
   setNavBadge("navFeedbackBadge",fb?fb.count:0);
   if(fbBox)fbBox.innerHTML=fb?`<button type="button" class="panel dash-ck-review${fb.complaints?" dash-feedback-complaint":""}" data-view="feedback"><span>💬</span><div><b>${escapeHtml(fb.title)}</b><small>${escapeHtml(fb.detail)}</small></div><i>›</i></button>`:"";
