@@ -23,6 +23,14 @@ O aviso abre o app, onde o cartão com o botão Vou já aparece no topo do Ponto
 - Escala para amanhã criada depois do meio-dia não tem lembrete; a pessoa recebe só o aviso de escala nova.
 - Não muda a escala nem a resposta. Texto e envio em `functions/escala-lembrete.mjs`; horário em `functions/index.js`.
 
+## Lembrete semanal da Academia (lembreteAcademiaSemanal)
+Toda terça às 15h (Brasília), quem começou um curso publicado e está há 7 dias ou mais sem mexer na Academia recebe
+"🎓 Que tal 8 min de aula hoje? · Uvas · aula 2 de 4 · vale 50 XP. Toque para continuar."
+Se o vídeo já foi visto: "🎓 Falta só a avaliação da sua aula". O aviso abre o app; a aula é a mesma do cartão "Continuar aula" do Ponto.
+- Não recebem: quem nunca começou, quem mexeu em algum curso nos últimos 7 dias, quem terminou, quem está na pausa de 24 h, cadastro inativo.
+- Repete toda terça enquanto a pessoa continuar parada. Só chega a quem ligou os avisos (`withoutPush` no registro conta os demais).
+- Não muda progresso, XP nem R$ (o texto não fala em dinheiro). Texto e envio em `functions/academia-lembrete.mjs`; dia e horário em `functions/index.js`.
+
 ## Como funciona
 - `push.js`: pede permissão, pega o token do aparelho (Firebase Cloud Messaging, chave `VAPID_KEY`) e grava em
   `push_tokens/{colaborador}` `{employeeId, tokens[≤5], updatedAt}`. Regras: só a própria pessoa lê/grava; o RH não.

@@ -5,6 +5,7 @@
 // 2b) escala nova -> aviso no celular do colaborador que ligou os avisos (escalaNoCelular);
 // 2c) todo dia ao meio-dia -> lembrete a quem está escalado para amanhã e não respondeu (lembreteEscalaVespera);
 // 2d) escala ou indisponibilidade mudou -> agenda "RH Città — Freelancers" (e conferência de hora em hora);
+// 2e) terça às 15h -> lembrete a quem começou um curso da Academia e parou há 7 dias (lembreteAcademiaSemanal);
 // 3) Academia: corrige a avaliação no servidor e credita XP e R$ por aula (academiaCorrigir).
 // A agenda precisa estar compartilhada com a conta de serviço da função ("Fazer alterações nos eventos").
 // Passo a passo: docs/RESERVAS-AGENDA.md
@@ -24,6 +25,7 @@ import { CALENDAR_ID, eventIdFor, eventSummary, isCalendarManagedReservation, re
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 import { escalaNotice, recentNewShifts } from "./escala-aviso.mjs";
 import { enviarLembretes } from "./escala-lembrete.mjs";
+import { enviarLembretesAcademia } from "./academia-lembrete.mjs";
 import { createAgendaSync, shiftDates, availabilityDates } from "./escala-agenda.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
 import { updateReservationDescription } from "./reservas-diarias.mjs";
@@ -353,6 +355,15 @@ export const lembreteEscalaVespera = onSchedule({ schedule: "0 12 * * *", timeZo
     onError: (employeeId, error) => logger.error("Lembrete da véspera falhou", { employeeId, message: error?.message }),
   });
   logger.info("Lembrete da véspera", { date, ...total });
+});
+
+// Terça às 15h: convida quem começou um curso da Academia e está há 7 dias sem mexer.
+export const lembreteAcademiaSemanal = onSchedule({ schedule: "0 15 * * 2", timeZone: TIME_ZONE, timeoutSeconds: 120 }, async () => {
+  const total = await enviarLembretesAcademia({
+    db: getFirestore(), messaging: getMessaging(), arrayRemove: FieldValue.arrayRemove,
+    onError: (employeeId, error) => logger.error("Lembrete da Academia falhou", { employeeId, message: error?.message }),
+  });
+  logger.info("Lembrete da Academia", total);
 });
 
 // ---- Escalas e indisponibilidades -> agenda "RH Città — Freelancers" (docs/AGENDA-FREELANCERS.md) ----

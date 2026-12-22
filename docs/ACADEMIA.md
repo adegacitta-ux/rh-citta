@@ -37,3 +37,4 @@
 - Escolha (`nextLesson` em `academia.mjs`): curso em que a pessoa mexeu por último; se nenhum começou, o primeiro da ordem. Vídeo já assistido vira "Falta só a avaliação".
 - Não aparece: antes de concluir as boas-vindas (vale o aviso "Novo por aqui?"), com tudo concluído, com a aula em pausa de 24 h ou se a leitura falhar. O ✕ esconde até o dia seguinte, naquele celular (localStorage).
 - Só curso Publicado entra. Sem coleção nem regra nova; a leitura é a mesma da tela Academia, feita ao abrir o app e reaproveitada por 30 min.
+- Lembrete semanal no celular para quem parou no meio: `docs/AVISOS-XP.md`.
