@@ -2005,3 +2005,10 @@ a.rv-whats{background:#1f8f4e;border-color:#1f8f4e;color:#fff;text-decoration:no
 .reservation-attendance [data-attendance="came"][aria-pressed="true"]{background:#3f6d3b;border-color:#3f6d3b;color:#fff}
 .reservation-attendance [data-attendance="no_show"][aria-pressed="true"]{background:var(--wine,#713c36);border-color:var(--wine,#713c36);color:#fff}
 @media(max-width:560px){.reservation-attendance>span{flex-basis:100%}.reservation-attendance .btn{flex:1}}
+
+/* Nome do cliente nas reservas: abre o cadastro */
+.customer-link{justify-self:start;max-width:100%;min-height:36px;padding:6px 0;border:0;background:none;color:var(--wine,#713c36);font:inherit;font-size:15px;font-weight:700;text-align:left;text-decoration:underline;text-decoration-color:#713c3655;text-underline-offset:4px;overflow-wrap:anywhere;cursor:pointer}
+.customer-focus{display:grid;gap:12px;margin-top:12px}
+.customer-focus[hidden]{display:none}
+.customer-focus>.btn{justify-self:start}
+.customer-focus h3{margin:4px 0 0}

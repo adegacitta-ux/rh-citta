@@ -1,7 +1,7 @@
 // Cadastro de clientes das reservas: regras puras, sem Firebase, para testar com `node --test`.
 // A lista é montada na hora a partir de `reservations` (site e manuais do RH). A coleção `customers`
 // guarda só o que a gestão digita: { name, phone, birthday "MM-DD", notes } em customers/{telefone}.
-import { onlyDigits, addDays } from "./reservas-publico.mjs";
+import { onlyDigits, addDays, phoneInText } from "./reservas-publico.mjs";
 
 // Até esta data o formulário do site prometia usar nome e WhatsApp "só para esta reserva".
 // Pedidos do site enviados antes dela não entram no cadastro. Ajustar para o dia da publicação do texto novo.
@@ -91,6 +91,25 @@ export function phoneForName(customers, name) {
   const term = fold(name);
   const found = term ? customers.filter(item => fold(item.name) === term) : [];
   return found.length === 1 ? found[0].key : "";
+}
+
+// Linha da agenda, ex.: "Paula +55 19 99999-1234": separa o nome do telefone escrito junto.
+export function contactFromText(name, note = "") {
+  const clean = String(name || "").replace(/(?:\+?55\s*)?\(?\d{2}\)?[\s.-]*9?\d{4}[\s.-]?\d{4}/, "").replace(/\s+/g, " ").trim();
+  return { name: clean, phone: phoneInText(name + " " + note) };
+}
+
+// Cliente de uma reserva: pelo WhatsApp; sem WhatsApp, só se um único cliente tiver exatamente esse nome.
+export function findCustomer(customers, contact) {
+  const phone = customerKey(contact.phone);
+  const key = phone || phoneForName(customers, contact.name);
+  return { customer: customers.find(item => item.key === key) || null, byName: !phone && Boolean(key) };
+}
+
+// Pedido do site feito quando o formulário prometia usar os dados "só para esta reserva".
+export function askedBeforeNotice(reservation, since = SITE_CUSTOMERS_SINCE) {
+  const created = millis(reservation.createdAt);
+  return reservation.source === "site" && (created === null || created < millis(since));
 }
 
 // "5/3" ou "05-03" -> "03-05" (mês-dia). "" = vazio; null = inválido.
