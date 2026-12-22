@@ -9,9 +9,9 @@ cd "$(dirname "$0")/.."
 
 read -rp "E-mail que recebe os avisos (mais de um: separe por vírgula): " PARA
 read -rsp "Senha de app do Google (16 letras; não aparece na tela): " SENHA; echo
-SENHA="${SENHA//[[:space:]]/}"
+SENHA=$(printf %s "$SENHA" | tr -cd a-zA-Z)
 [[ "$PARA" == *@*.* ]] || { echo "E-mail inválido. Nada mudou."; exit 1; }
-[[ ${#SENHA} -eq 16 ]] || { echo "A senha de app tem 16 letras. Nada mudou."; exit 1; }
+[[ ${#SENHA} -eq 16 ]] || { echo "A senha de app tem 16 letras, recebi ${#SENHA}. Nada mudou."; exit 1; }
 
 gcloud services enable secretmanager.googleapis.com --project "$PROJ"
 guardar() { # nome, valor: cria o segredo se faltar e grava a versão nova
