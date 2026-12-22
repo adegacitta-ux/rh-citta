@@ -5,6 +5,7 @@ import { buildCustomers, searchCustomers, phoneForName, validateCustomer, format
 import { formatPhoneBR, whatsappLink, formatDateBR, saoPauloToday } from "./reservas-publico.mjs?v=20261221-manualwhats1";
 
 const STATUS = { pending: "a confirmar", confirmed: "confirmada", arrived: "compareceu", cancelled: "cancelada", released: "liberada" };
+const INTRO = "Montado sozinho com os pedidos do site e as reservas do RH que têm WhatsApp. Só a gestão vê.";
 let customers = [];
 let loading = null;
 
@@ -77,10 +78,16 @@ async function removeCustomer(host, key) {
   setMessage(host, item.name + " saiu do cadastro.");
 }
 
-export async function openCustomers(host) {
+// Página própria, aberta pelo menu lateral (a aba Clientes de Reservas mostra a mesma lista).
+export function renderCustomersPage(container) {
+  container.innerHTML = '<div class="welcome-row"><div><div class="eyebrow">CADASTRO</div><h1>Clientes</h1><p class="muted">' + INTRO + '</p></div><span class="demo-tag">ACESSO ADMINISTRATIVO</span></div><section></section>';
+  return openCustomers(container.querySelector("section"), false);
+}
+
+export async function openCustomers(host, heading = true) {
   if (!host.dataset.ready) {
     host.dataset.ready = "1";
-    host.innerHTML = '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">CADASTRO</div><h2>Clientes</h2><p class="muted">Montado sozinho com os pedidos do site e as reservas do RH que têm WhatsApp. Só a gestão vê.</p></div></div>' +
+    host.innerHTML = '<div class="panel">' + (heading ? '<div class="panel-heading"><div><div class="eyebrow">CADASTRO</div><h2>Clientes</h2><p class="muted">' + INTRO + '</p></div></div>' : '') +
       '<label class="customer-search">Buscar por nome ou telefone<input id="customerSearch" type="search" autocomplete="off"></label>' +
       '<p class="muted"><span id="customerCount"></span></p><p class="muted" id="customerStatus" role="status"></p><div id="customerList"></div></div>';
     host.querySelector("#customerSearch").addEventListener("input", () => renderList(host));

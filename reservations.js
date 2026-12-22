@@ -11,7 +11,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 import { buildOperationMonth } from "./operacao-mes.mjs?v=20261221-setor1";
-import { openCustomers, bindCustomerAutofill, forgetCustomers } from "./clientes.js?v=20261222-clientes1";
+import { openCustomers, bindCustomerAutofill, forgetCustomers } from "./clientes.js?v=20261222-menuclientes1";
 import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261218-reservas1";
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";

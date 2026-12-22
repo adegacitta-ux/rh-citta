@@ -130,7 +130,7 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
 
 ## Cadastro de clientes (22/12/2026)
 
-- Tela **Reservas › Clientes**, só para a gestão. A lista é montada ao abrir a aba, juntando pelo WhatsApp as reservas
+- Menu lateral **Clientes** (Planejar) ou aba **Reservas › Clientes**, só para a gestão. A lista é montada ao abrir a aba, juntando pelo WhatsApp as reservas
   do site e as manuais dos últimos 12 meses. Não há função nem cópia: a coleção `customers/{telefone}` guarda só o que a
   gestão digita (nome, aniversário dia/mês, observações).
 - Reservas digitadas direto na agenda e reservas manuais sem WhatsApp não entram.
