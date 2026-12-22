@@ -3,6 +3,7 @@ import { playPlim, soundOn, setSoundOn, unlockSound } from "./som.mjs?v=20261214
 import { pushState, disablePush } from "./push.js?v=20261214-sair2";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
 import { renderReservationsPage } from "./reservations.js?v=20261222-equipedia1";
+import { renderCustomersPage } from "./clientes.js?v=20261222-menuclientes1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
@@ -40,7 +41,7 @@ import {
   collection, doc, getDoc, getDocs, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, arrayUnion, writeBatch, serverTimestamp, Timestamp, query, where, orderBy, limit, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-const viewNames={dashboard:"Hoje",painel:"Resultados do mês",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",checklists:"Checklists",academia:"Academia",compras:"Lista de compras",reservations:"Reservas",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
+const viewNames={dashboard:"Hoje",painel:"Resultados do mês",employees:"Equipe",goals:"Metas coletivas",availability:"Escala",checklists:"Checklists",academia:"Academia",compras:"Lista de compras",reservations:"Reservas",customers:"Clientes",recruitment:"Banco de talentos",feedback:"Sugestões e reclamações",timeclock:"Ponto",payments:"Pagamentos"};
 const shell=document.querySelector(".app-shell");
 let currentAdmin=false;
 let agendaShiftUnsubscribe=null;
@@ -1254,6 +1255,7 @@ function renderAdmin(){
       <div class="side-label side-label-group">PLANEJAR</div>
       <nav class="main-nav" aria-label="Planejar">
         <button class="nav-item" data-view="reservations">▣　Reservas<span class="nav-badge" id="navReservationsBadge" hidden></span></button>
+        <button class="nav-item" data-view="customers">☺　Clientes</button>
         <button class="nav-item" data-view="availability">▦　Escala</button>
       </nav>
       <div class="side-label side-label-group">FECHAR</div>
@@ -4435,6 +4437,7 @@ function navigate(view){
  }else if(view==="academia"){renderAcademyPage(content);
  }else if(view==="compras"){renderShoppingAdmin(content);
  }else if(view==="reservations"){renderReservationsPage(content);
+ }else if(view==="customers"){renderCustomersPage(content);
  }else if(view==="recruitment"){content.innerHTML=pageTemplate(view);bindRecruitment();
  }else if(view==="feedback"){content.innerHTML=pageTemplate(view);bindFeedback();
  }else if(view==="timeclock"||view==="payments"){content.innerHTML=pageTemplate(view);mountPayrollTabs(view);if(view==="timeclock")bindTimeClockPage();else bindPaymentsPage();
