@@ -1616,7 +1616,10 @@ button.gm-stage{cursor:pointer}
 .rv-site-pending-panel{border-color:#ecd3a8;background:#fffaf1}
 .rv-site-pending-panel h2{margin-bottom:4px}
 .rv-reminder-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;background:#fff8e6;border:1px solid #ecd9a6;font-size:13px;color:#5d4a1f}
-.reservation-guests li span.rv-guest-end{display:flex;align-items:center;gap:8px;flex:none}
+.reservation-guests li{flex-wrap:wrap}
+.reservation-guests li > span:first-child{flex:1 1 200px;justify-items:start}
+.reservation-guests li span.rv-guest-end{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;flex:0 1 auto;margin-left:auto}
+a.rv-whats{background:#1f8f4e;border-color:#1f8f4e;color:#fff;text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap}
 .rv-remind{text-decoration:none;display:inline-flex;align-items:center;border-color:#1f8f4e;color:#1f6f3e;white-space:nowrap}
 /* Academia — vários cursos e gestão pelo RH */
 .ac-course.is-link{display:block;width:100%;border:1px solid #f0ede6;cursor:pointer;font-family:inherit;margin-bottom:12px}
