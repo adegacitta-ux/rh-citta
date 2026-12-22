@@ -146,4 +146,8 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
 - **Excluir do cadastro** apaga nome, aniversário e observações e guarda só a data da exclusão, com o telefone como id.
   A pessoa volta apenas se fizer uma reserva nova. As reservas em si não são apagadas.
 - Acesso: regra geral do RH em `firestore.rules` (colaborador e público não leem; testes em `tests/reservas-publico-rules.emulator.mjs`).
+- Em **Reservas**, tocar no nome do cliente (site, manual do RH ou grupo da agenda) abre o cadastro dele. Sem cadastro, abre
+  um novo já preenchido; o WhatsApp é obrigatório, porque é a chave. Sem WhatsApp na reserva, procura por nome igual e avisa.
+  Grupo da agenda salvo assim entra no cadastro, mas a reserva da agenda não aparece no histórico nem conta como visita.
+- Pedido do site anterior ao aviso novo só entra no cadastro se a gestão salvar; a tela lembra de perguntar ao cliente antes.
 - Em **Nova reserva**, digitar o nome de um cliente completa o WhatsApp quando só há uma pessoa com aquele nome.

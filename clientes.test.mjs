@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { attendanceOf, canMarkAttendance, customerKey, buildCustomers, searchCustomers, phoneForName, parseBirthday, formatBirthday, validateCustomer, SITE_CUSTOMERS_SINCE } from "./clientes.mjs";
+import { contactFromText, findCustomer, askedBeforeNotice, attendanceOf, canMarkAttendance, customerKey, buildCustomers, searchCustomers, phoneForName, parseBirthday, formatBirthday, validateCustomer, SITE_CUSTOMERS_SINCE } from "./clientes.mjs";
 
 const TODAY = "2026-12-28";
 const NEW = new Date("2026-12-24T12:00:00-03:00"), OLD = new Date("2026-12-20T12:00:00-03:00");
@@ -109,4 +109,25 @@ test("marcação só em reserva confirmada do site ou manual, no dia ou depois",
   assert.deepEqual([ana.visits, ana.missed], [0, 0]);
   assert.equal(attendanceOf({ status: "arrived" }), "came");
   assert.equal(attendanceOf({ status: "arrived", attendance: "no_show" }), "no_show");
+});
+
+test("linha da agenda: separa nome e telefone", () => {
+  assert.deepEqual(contactFromText("Paula Lima +55 19 99999-1234"), { name: "Paula Lima", phone: "19999991234" });
+  assert.deepEqual(contactFromText("Bombom"), { name: "Bombom", phone: "" });
+  assert.deepEqual(contactFromText("Bia", "(19) 98888-7777"), { name: "Bia", phone: "19988887777" });
+});
+
+test("acha o cliente da reserva pelo WhatsApp e, sem ele, só por nome único", () => {
+  const list = buildCustomers([site(), site({ name: "Bia", phone: "19988887777" }), site({ name: "Bia", phone: "19977776666" })], [], TODAY);
+  assert.equal(findCustomer(list, { name: "Outro", phone: "+55 19 99999-1234" }).customer.name, "Ana Lima");
+  assert.equal(findCustomer(list, { name: "Ana Lima", phone: "19911110000" }).customer, null);
+  const byName = findCustomer(list, { name: "ana lima", phone: "" });
+  assert.deepEqual([byName.customer.key, byName.byName], ["19999991234", true]);
+  assert.equal(findCustomer(list, { name: "Bia", phone: "" }).customer, null);
+});
+
+test("pedido antigo do site pede confirmação antes de salvar", () => {
+  assert.equal(askedBeforeNotice(site({ createdAt: OLD })), true);
+  assert.equal(askedBeforeNotice(site()), false);
+  assert.equal(askedBeforeNotice({ source: "rh_manual", createdAt: OLD }), false);
 });
