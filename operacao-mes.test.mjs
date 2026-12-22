@@ -165,3 +165,33 @@ test("scaleNeedNote: resumo da noite para a Escala", async () => {
   assert.match(scaleNeedNote(need, need.total), /completa\.$/);
   assert.doesNotMatch(scaleNeedNote(need, null), /escala/);
 });
+
+test("teamGapDays: só dias em que quem estava escalado recusou e ficou faltando gente", async () => {
+  const { teamGapDays } = await import("./operacao-mes.mjs");
+  const names = { a: "Ana Souza", b: "Bruno Lima", c: "Carla Dias" };
+  const no = (date, uid, extra = {}) => ({ date, uid, responseStatus: "declined", ...extra });
+  const yes = (date, uid) => ({ date, uid, responseStatus: "confirmed" });
+  const run = (shifts, reservations = [], settings = []) =>
+    teamGapDays({ shifts, reservations, settings, names, roles: {}, from: "2026-12-22", to: "2027-01-05" });
+
+  // Única pessoa recusou, vira o ano, em ordem.
+  const empty = run([no("2027-01-01", "a"), no("2026-12-24", "a")]);
+  assert.deepEqual(empty.map(day => day.title), ["Quinta, 24/12: ninguém na escala", "Sexta, 01/01: ninguém na escala"]);
+  assert.equal(empty[0].detail, "Ana não vai");
+  assert.equal(empty[0].note, "");
+
+  // Sem escala nenhuma (mesmo com reserva), recusa cancelada, passado e além do prazo: sem aviso.
+  assert.deepEqual(run([], [{ date: "2026-12-25", people: 10 }]), []);
+  assert.deepEqual(run([no("2026-12-24", "a", { status: "cancelled" }), no("2026-12-21", "a"), no("2027-01-06", "a")]), []);
+
+  // Alguém ficou na escala: sem reservas não avisa; com reservas, só se faltar gente.
+  const partial = [no("2026-12-26", "a"), no("2026-12-26", "b"), yes("2026-12-26", "c")];
+  assert.deepEqual(run(partial), []);
+  const [short] = run(partial, [{ date: "2026-12-26", people: 10, status: "confirmed" }]);
+  assert.equal(short.empty, false);
+  assert.equal(short.title, "Sábado, 26/12: 1 de 4 na escala");
+  assert.equal(short.detail, "Ana e Bruno não vão • 10 pessoas reservadas");
+  assert.match(short.note, /faltam 3\.$/);
+  assert.deepEqual(run([no("2026-12-26", "a"), ...["b", "c", "d", "e"].map(uid => yes("2026-12-26", uid))], [{ date: "2026-12-26", people: 10 }]), []);
+  assert.deepEqual(run(partial, [{ date: "2026-12-26", people: 10, status: "cancelled" }]), []);
+});

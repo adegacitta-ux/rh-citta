@@ -1738,6 +1738,11 @@ a.rv-whats{background:#1f8f4e;border-color:#1f8f4e;color:#fff;text-decoration:no
 .dash-absence-row.is-good b{color:#1d6b41}
 .dash-absence-row.is-past{opacity:.6}
 .dash-absence-row small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.dash-gap-row{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:52px;padding:10px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.dash-gap-row b{display:block;font-size:15px;color:#a1281b}
+.dash-gap-row small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.dash-gap-go{flex:none;font-weight:700;font-size:13px;color:#713c36}
+.dash-gaps>small{display:block;margin-top:10px;font-size:12px}
 
 /* Botão Sair no topo do painel: no celular o avatar sai para caber o Sair. */
 .top-logout{flex-shrink:0}

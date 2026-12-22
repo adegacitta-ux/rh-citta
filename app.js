@@ -2,7 +2,8 @@ import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { playPlim, soundOn, setSoundOn, unlockSound } from "./som.mjs?v=20261214-som1";
 import { pushState, disablePush } from "./push.js?v=20261222-convite1";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
-import { renderReservationsPage } from "./reservations.js?v=20261222-convite1";
+import { renderReservationsPage } from "./reservations.js?v=20261222-semequipe1";
+import { teamGapDays, TEAM_GAP_DAYS } from "./operacao-mes.mjs?v=20261222-semequipe1";
 import { mountAdminPushInvite } from "./admin-push.js?v=20261222-convite1";
 import { renderCustomersPage } from "./clientes.js?v=20261222-aniversario1";
 import { birthdayKeys, birthdayNotice } from "./clientes.mjs?v=20261222-aniversario1";
@@ -1374,6 +1375,7 @@ function dashboardTemplate(){
  <div id="dashPushInvite"></div>
  <div id="dashFeedback"></div>
  <div id="dashCustomerBirthdays"></div>
+ <div id="dashTeamGaps"></div>
  <div id="dashAbsences"></div>
  <div id="dashWeather"></div>
  <div class="stats-grid today-grid">
@@ -1408,6 +1410,7 @@ function bindDashboard(){
   const one=event.target.closest("[data-absence-seen]");if(one){markAbsencesSeen([one.dataset.absenceSeen],one);return;}
   const all=event.target.closest("[data-absence-seen-all]");if(all)markAbsencesSeen([...document.querySelectorAll("#dashAbsences [data-absence-seen]")].map(b=>b.dataset.absenceSeen),all);
  });
+ document.getElementById("dashTeamGaps").addEventListener("click",event=>{const gap=event.target.closest("[data-team-gap]");if(gap)window.rhCittaOpenScaleForDate(gap.dataset.teamGap,"",[],gap.dataset.scaleNote||"");});
  document.getElementById("dashApprovals").addEventListener("click",async event=>{const b=event.target.closest("[data-dash-approve]");if(!b)return;await approveEmployee(b.dataset.dashApprove,b);loadDashboard();});
  bindServiceForm();bindPayScreen();loadDashboard();loadDashWeather();watchDashReservations();mountAdminPushInvite(document.getElementById("dashPushInvite"),auth.currentUser?.uid);
 }
@@ -1503,6 +1506,19 @@ async function loadDashChecklistReview(){
   if(talk)box.innerHTML+=`<button type="button" class="panel dash-ck-review" data-view="checklists"><span>⚠️</span><div><b>Conversar com ${talk} pessoa${talk===1?"":"s"} sobre o checklist</b><small>3ª vez ou mais em 30 dias que marca tarefa sem fazer</small></div><i>›</i></button>`;
  }catch(e){console.warn("RH Città - checklist para aprovar:",e?.code||e);box.innerHTML="";}
 }
+// Próximos dias que ficaram sem equipe porque quem estava escalado respondeu que não vai. Só leitura.
+async function loadDashTeamGaps(people,names){
+ const box=document.getElementById("dashTeamGaps");if(!box)return;
+ const from=workDayKeyAt(),to=addDaysToDateKey(from,TEAM_GAP_DAYS);
+ const read=async name=>(await getDocs(query(collection(db,name),where("date",">=",from),where("date","<=",to)))).docs.map(d=>d.data());
+ try{
+  const shifts=await read("shifts");
+  if(!shifts.some(s=>s.status!=="cancelled"&&s.responseStatus==="declined")){box.innerHTML="";return;}
+  const [reservations,settings]=await Promise.all([read("reservations"),read("reservation_day_settings")]);
+  const gaps=teamGapDays({shifts,reservations,settings,names,roles:Object.fromEntries(people.map(p=>[p.id,p.roles])),from,to});
+  box.innerHTML=gaps.length?`<div class="panel dash-absences dash-gaps"><div class="eyebrow">⚠ FALTA EQUIPE NOS PRÓXIMOS DIAS</div>${gaps.map(g=>`<button type="button" class="dash-gap-row" data-team-gap="${escapeHtml(g.date)}" data-scale-note="${escapeHtml(g.note)}"><span><b>${escapeHtml(g.title)}</b><small>${escapeHtml(g.detail)}</small></span><span class="dash-gap-go">Escalar ›</span></button>`).join("")}<small class="muted">Não vai abrir ou já resolveu? Cancele na Escala o turno de quem não vai, e o dia sai daqui.</small></div>`:"";
+ }catch(error){console.warn("RH Città - dias sem equipe:",error?.code||error);box.innerHTML='<p class="muted">Não foi possível conferir se falta equipe nos próximos dias. Toque em Atualizar.</p>';}
+}
 async function loadDashboard(){
  const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};
  const night=workDayKeyAt();
@@ -1527,7 +1543,7 @@ async function loadDashboard(){
   set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");
   const pending=people.filter(p=>p.status==="pending").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||"","pt-BR"));
   set("dashPendingCount",pending.length);
-  loadDashChecklistReview();loadDashShopping();loadDashAbsences(names);loadDashCustomerBirthdays();
+  loadDashChecklistReview();loadDashShopping();loadDashAbsences(names);loadDashCustomerBirthdays();loadDashTeamGaps(people,names);
   const fbBox=document.getElementById("dashFeedback"),fb=feedbackNotice(feedback.docs.map(d=>d.data()));
   setNavBadge("navFeedbackBadge",fb?fb.count:0);
   if(fbBox)fbBox.innerHTML=fb?`<button type="button" class="panel dash-ck-review${fb.complaints?" dash-feedback-complaint":""}" data-view="feedback"><span>💬</span><div><b>${escapeHtml(fb.title)}</b><small>${escapeHtml(fb.detail)}</small></div><i>›</i></button>`:"";
@@ -4533,7 +4549,7 @@ window.rhCittaOpenScaleForDate = function(date, role, employeeIds=[], needNote="
  const error=document.getElementById("shiftError");
  if(error)error.textContent=employeeIds.length
   ? employeeIds.length+" freelancer(s) selecionado(s) para "+(role||"a escala")+". Confira e confirme a convocação."
-  : "Data selecionada na visão de Reservas.";
+  : "Data já selecionada: "+dateLabel(date||todayKey())+".";
  const note=document.getElementById("shiftNeedNote");
  if(note){note.textContent=needNote||"";note.hidden=!needNote;}
  // "Quem não pode vir" fica acima do formulário: leva direto à nova escala, já com a data.
