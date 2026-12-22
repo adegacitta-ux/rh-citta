@@ -2,8 +2,9 @@ import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { playPlim, soundOn, setSoundOn, unlockSound } from "./som.mjs?v=20261214-som1";
 import { pushState, disablePush } from "./push.js?v=20261214-sair2";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
-import { renderReservationsPage } from "./reservations.js?v=20261222-atalhos1";
-import { renderCustomersPage } from "./clientes.js?v=20261222-abrircliente1";
+import { renderReservationsPage } from "./reservations.js?v=20261222-aniversario1";
+import { renderCustomersPage } from "./clientes.js?v=20261222-aniversario1";
+import { birthdayKeys, birthdayNotice } from "./clientes.mjs?v=20261222-aniversario1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
@@ -1369,6 +1370,7 @@ function dashboardTemplate(){
  return `<div class="welcome-row"><div><div class="eyebrow">ROTINA DO DIA</div><h1>Hoje</h1><p class="muted">Noite de ${escapeHtml(nightLabel(night))}${night!==todayKey()?" (até as 6h vale a noite anterior)":""}.</p></div><div><button class="btn btn-outline" id="refreshDashboard" type="button">Atualizar</button></div></div>
  <div id="dashReservations"></div>
  <div id="dashFeedback"></div>
+ <div id="dashCustomerBirthdays"></div>
  <div id="dashAbsences"></div>
  <div id="dashWeather"></div>
  <div class="stats-grid today-grid">
@@ -1467,6 +1469,15 @@ function renderDashWeather(box,data,at,stale){
 }
 function rainLevelClass(prob,mm){return prob>=60||mm>=2?"likely":prob>=30||mm>=0.3?"maybe":"none";}
 // Tarefas do checklist esperando aprovação (o XP só entra quando o RH aprova). Uma consulta só.
+// Clientes que fazem aniversário hoje: uma consulta que só lê os cadastros com essa data.
+async function loadDashCustomerBirthdays(){
+ const box=document.getElementById("dashCustomerBirthdays");if(!box)return;
+ try{
+  const snap=await getDocs(query(collection(db,"customers"),where("birthday","in",birthdayKeys(saoPauloIso().slice(0,10)))));
+  const notice=birthdayNotice(snap.docs.map(d=>d.data().name));
+  box.innerHTML=notice?`<button type="button" class="panel dash-ck-review" data-view="customers"><span>🎂</span><div><b>${escapeHtml(notice.title)}</b><small>${escapeHtml(notice.detail)}</small></div><i>›</i></button>`:"";
+ }catch(error){console.warn("RH Città - aniversário de clientes:",error?.code||error);box.innerHTML="";}
+}
 // Lista de compras da equipe: quantos itens esperam compra (uma consulta).
 async function loadDashShopping(){
  const box=document.getElementById("dashShopping");if(!box)return;
@@ -1507,7 +1518,7 @@ async function loadDashboard(){
   set("dashGoal",goal.exists()?Number(goal.data().percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"—");
   const pending=people.filter(p=>p.status==="pending").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||"","pt-BR"));
   set("dashPendingCount",pending.length);
-  loadDashChecklistReview();loadDashShopping();loadDashAbsences(names);
+  loadDashChecklistReview();loadDashShopping();loadDashAbsences(names);loadDashCustomerBirthdays();
   const fbBox=document.getElementById("dashFeedback"),fb=feedbackNotice(feedback.docs.map(d=>d.data()));
   setNavBadge("navFeedbackBadge",fb?fb.count:0);
   if(fbBox)fbBox.innerHTML=fb?`<button type="button" class="panel dash-ck-review${fb.complaints?" dash-feedback-complaint":""}" data-view="feedback"><span>💬</span><div><b>${escapeHtml(fb.title)}</b><small>${escapeHtml(fb.detail)}</small></div><i>›</i></button>`:"";

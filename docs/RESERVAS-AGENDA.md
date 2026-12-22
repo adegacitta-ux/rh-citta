@@ -151,3 +151,7 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
   Grupo da agenda salvo assim entra no cadastro, mas a reserva da agenda não aparece no histórico nem conta como visita.
 - Pedido do site anterior ao aviso novo só entra no cadastro se a gestão salvar; a tela lembra de perguntar ao cliente antes.
 - Em **Nova reserva**, digitar o nome de um cliente completa o WhatsApp quando só há uma pessoa com aquele nome.
+- **Aniversários**: no topo de Clientes ficam os de hoje e os dos próximos 30 dias. No dia, o botão **Dar parabéns** abre o WhatsApp
+  com a mensagem pronta (`birthdayMessage`), que a gestão confere e envia; nada sai sozinho e o RH não registra se foi enviada.
+  A tela **Hoje** mostra um aviso quando há aniversariante, com uma consulta que só lê os cadastros daquela data. 29/02 vale
+  28/02 em ano comum. A mensagem não promete brinde nem desconto. O formulário do site não pede a data: quem preenche é a gestão.

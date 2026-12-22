@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { contactFromText, findCustomer, askedBeforeNotice, attendanceOf, canMarkAttendance, customerKey, buildCustomers, searchCustomers, phoneForName, parseBirthday, formatBirthday, validateCustomer, SITE_CUSTOMERS_SINCE } from "./clientes.mjs";
+import { contactFromText, findCustomer, askedBeforeNotice, attendanceOf, canMarkAttendance, customerKey, buildCustomers, searchCustomers, phoneForName, parseBirthday, formatBirthday, validateCustomer, SITE_CUSTOMERS_SINCE, daysToBirthday, upcomingBirthdays, birthdayKeys, birthdayNotice, birthdayMessage } from "./clientes.mjs";
 
 const TODAY = "2026-12-28";
 const NEW = new Date("2026-12-24T12:00:00-03:00"), OLD = new Date("2026-12-20T12:00:00-03:00");
@@ -130,4 +130,30 @@ test("pedido antigo do site pede confirmação antes de salvar", () => {
   assert.equal(askedBeforeNotice(site({ createdAt: OLD })), true);
   assert.equal(askedBeforeNotice(site()), false);
   assert.equal(askedBeforeNotice({ source: "rh_manual", createdAt: OLD }), false);
+});
+
+test("aniversário: conta os dias, vira o ano e trata 29/02", () => {
+  assert.equal(daysToBirthday("12-28", TODAY), 0);
+  assert.equal(daysToBirthday("01-02", TODAY), 5);
+  assert.equal(daysToBirthday("12-27", TODAY), 364);
+  assert.equal(daysToBirthday("", TODAY), null);
+  assert.equal(daysToBirthday("02-29", "2027-02-28"), 0);
+  assert.equal(daysToBirthday("02-29", "2028-02-28"), 1);
+  assert.deepEqual(birthdayKeys("2027-02-28"), ["02-28", "02-29"]);
+  assert.deepEqual(birthdayKeys("2028-02-28"), ["02-28"]);
+  assert.deepEqual(birthdayKeys("2028-02-29"), ["02-29"]);
+});
+
+test("aniversariantes: hoje primeiro, até 30 dias, sem quem não tem data", () => {
+  const list = [["Zeca", "12-28"], ["Bia", "01-27"], ["Caio", "01-28"], ["Duda", ""], ["Ana", "12-28"]].map(([name, birthday]) => ({ name, birthday }));
+  assert.deepEqual(upcomingBirthdays(list, TODAY).map(c => [c.name, c.daysLeft]), [["Ana", 0], ["Zeca", 0], ["Bia", 30]]);
+});
+
+test("aviso da tela Hoje e mensagem pronta, sem prometer brinde", () => {
+  assert.equal(birthdayNotice([]), null);
+  assert.equal(birthdayNotice(["Ana Lima"]).title, "Hoje é aniversário de Ana Lima");
+  assert.match(birthdayNotice(["D", "A", "C", "B"]).detail, /^A, B, C e mais 1\. /);
+  assert.match(birthdayMessage("Ana Lima"), /^Oi, Ana! .*\n.*feliz aniversário/);
+  assert.match(birthdayMessage(""), /^Oi! /);
+  assert.doesNotMatch(birthdayMessage("Ana"), /brinde|desconto|grátis|cortesia/i);
 });
