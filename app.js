@@ -16,7 +16,7 @@ import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentV
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261216-gestaoadd1";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261222-escala1";
-import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261221-menu1";
+import { mountAcademy, refreshAcademy, refreshLessonCard, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261222-continuar1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { buildTeamAreas, normalizeIdeals, areaStatus, IDEAL_MAX } from "./equipe-areas.mjs?v=20261221-menu1";
 import { BACKUP_COLLECTIONS } from "./backup.mjs?v=20261222-clientes1";
@@ -281,6 +281,7 @@ function showEmployeeTab(id){
  if(id==="desenvolvimento")refreshEmployeeDevelopment();
  if(id==="compras")refreshEmployeeShopping();
  if(id==="academia")refreshAcademy();
+ if(id==="ponto")refreshLessonCard();
  window.scrollTo?.(0,0);
 }
 // Abas principais embaixo; as demais ficam no botão "Mais" (cabe em 360 px).
@@ -411,6 +412,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         <p class="emp-hint">📍 Só registra no Città (até 100 m)</p>
         <div class="shift-prompt-slot" data-shift-prompt="ponto" hidden></div>
         <div id="employeeWelcomeBanner"></div>
+        <div id="employeeLessonCard"></div>
         <div class="emp-card employee-reservations-card"><button class="employee-reservations-toggle" id="employeeReservationsToggle" type="button" aria-expanded="false"><span>📅 Reservas do dia</span><span aria-hidden="true">⌄</span></button><div id="employeeReservationsContent" class="employee-reservations-content" hidden><p class="muted">Carregando reservas…</p></div></div>
         <div class="emp-card employee-clock-history"><h3>Últimos registros</h3><div id="employeeClockHistory"><p class="muted">Carregando…</p></div></div>
         ${employeeHelp("Como funciona o ponto",["Registre entrada e saída no Città. O horário e a localização GPS são registrados automaticamente.","A marcação só é liberada dentro de 100 m do Città, com precisão do GPS de até 50 m.","Se passar de 02h30 com a saída em aberto, aparece um aviso. Se esqueceu de marcar o horário real, avise o RH para corrigir."])}
@@ -548,7 +550,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   }
   loadEmployeeAgenda(user,employeeId);
   if(goalsOpen)mountEmployeeChecklist({employeeId,profile});
-  mountAcademy({employeeId,openWelcome:()=>showEmployeeTab("boasvindas")});
+  mountAcademy({employeeId,openWelcome:()=>showEmployeeTab("boasvindas"),openAcademy:()=>showEmployeeTab("academia")});
   mountEmployeeShopping({employeeId,profile});
   document.getElementById("unavailableForm").addEventListener("submit",event=>submitUnavailable(event,user,employeeId));
   document.getElementById("myUnavailable").addEventListener("click",event=>{

@@ -31,3 +31,9 @@
 - RH edita em Academia › Boas-vindas › "Editar boas-vindas" (título, abertura, partes, primeiros passos, texto do botão). Prévia "Ver como a equipe vê".
 - Fica em `app_settings/boasvindas` (todos leem; só o RH grava). Sem documento, vale o texto padrão de `boas-vindas.mjs`. "Voltar ao texto padrão" regrava o padrão.
 - Mudar o texto não pede para ninguém concluir de novo.
+
+## Cartão "Continuar aula" no Ponto (22/12/2026)
+- Abaixo do ponto, convida para a próxima aula liberada ("Que tal 5 min de aula?") e abre direto nela. Os minutos, o XP e o R$ são os da aula, cadastrados pelo RH.
+- Escolha (`nextLesson` em `academia.mjs`): curso em que a pessoa mexeu por último; se nenhum começou, o primeiro da ordem. Vídeo já assistido vira "Falta só a avaliação".
+- Não aparece: antes de concluir as boas-vindas (vale o aviso "Novo por aqui?"), com tudo concluído, com a aula em pausa de 24 h ou se a leitura falhar. O ✕ esconde até o dia seguinte, naquele celular (localStorage).
+- Só curso Publicado entra. Sem coleção nem regra nova; a leitura é a mesma da tela Academia, feita ao abrir o app e reaproveitada por 30 min.
