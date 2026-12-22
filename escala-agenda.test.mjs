@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createAgendaSync, buildDailyAgenda, shiftDates, availabilityDates, handmadeEntry, buildBirthday, birthdayEventId, dailyAgendaEventId, SYNC_DOC } from "./functions/escala-agenda.mjs";
+import { createAgendaSync, buildDailyAgenda, shiftDates, availabilityDates, handmadeEntry, buildBirthday, birthdayEventId, dailyAgendaEventId, closedDatesChanged, SYNC_DOC } from "./functions/escala-agenda.mjs";
 
 const TODAY = "2026-12-22", D = "2026-12-23";
 const FieldValue = { serverTimestamp: () => "agora", delete: () => undefined };
@@ -175,4 +175,32 @@ test("título não conta quem recusou, mas a lista mostra; todos recusaram mant�
   assert.equal(day.event.summary, "Equipe Città • 1 escalado(s) • 0 indisponível(is)");
   assert.match(day.event.description, /• Bia — .*RECUSADO/);
   assert.equal(buildDailyAgenda(D, [{ uid: "bia", responseStatus: "declined" }], [], people).event.summary, "Equipe Città • 0 escalado(s) • 0 indisponível(is)");
+});
+
+test("dia sem expediente: marca, mantém quem está na escala e volta ao normal", async () => {
+  const EMPTY = "2026-12-25", CONFIG = "reservation_public/config";
+  const env = fakeEnv({ ...base(), [CONFIG]: { open: true, closedDates: { [D]: "Natal", [EMPTY]: "", "2026-12-01": "passado" } } });
+  await env.sync.syncAll(TODAY);
+  assert.equal(env.google.get(evId).summary, "🚫 Sem expediente (Natal) • 1 escalado(s) • 0 indisponível(is)");
+  assert.match(env.google.get(evId).description, /SEM EXPEDIENTE \(NATAL\)\n\nESCALAS\n• Ana Souza/);
+  assert.equal(env.google.get(dailyAgendaEventId(EMPTY)).summary, "🚫 Sem expediente");
+  assert.equal(env.google.has(dailyAgendaEventId("2026-12-01")), false);
+  const writes = env.log.length;
+  await env.sync.syncAll(TODAY);
+  await env.sync.syncDates([D, EMPTY], TODAY);
+  assert.equal(env.log.length, writes); // nada mudou, nada é regravado
+
+  const before = env.store.get(CONFIG);
+  env.store.set(CONFIG, { open: true, closedDates: {} });
+  const dates = closedDatesChanged(before, env.store.get(CONFIG));
+  assert.deepEqual(dates, ["2026-12-01", D, EMPTY]);
+  await env.sync.syncDates(dates, TODAY);
+  assert.equal(env.google.get(evId).summary, "Equipe Città • 1 escalado(s) • 0 indisponível(is)");
+  assert.equal(env.google.get(dailyAgendaEventId(EMPTY)).status, "cancelled");
+});
+
+test("closedDatesChanged: motivo trocado conta; outras mudanças da página não", () => {
+  assert.deepEqual(closedDatesChanged({ closedDates: { [D]: "" } }, { closedDates: { [D]: "Natal" } }), [D]);
+  assert.deepEqual(closedDatesChanged({ open: true, closedDates: { [D]: "x" } }, { open: false, closedDates: { [D]: "x" } }), []);
+  assert.deepEqual(closedDatesChanged(undefined, { open: true }), []);
 });

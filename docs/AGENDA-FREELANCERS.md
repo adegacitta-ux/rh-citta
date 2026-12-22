@@ -5,6 +5,9 @@ Cópia automática, só de ida, do RH para o Google (`functions/escala-agenda.mj
 - **Escalas e indisponibilidades:** um evento de dia inteiro por data ("Equipe Città • N escalado(s) • N indisponível(is)").
   N escalado(s) não conta quem recusou; a pessoa continua na lista do dia, como RECUSADO.
   Mudou no RH, o dia é refeito em segundos. Dia vazio perde o evento. Só de ontem em diante.
+- **Dia sem expediente** (marcado em Reservas, `closedDates`): o evento do dia vira "🚫 Sem expediente (motivo)", mesmo sem
+  ninguém na escala. Quem ainda estiver escalado continua na lista. "Voltar a abrir" traz o formato normal. Só RH › Google:
+  digitar isso na agenda não fecha o dia. Função `diaFechadoNaAgenda`.
 - **Aniversários:** um evento por colaborador ativo, todo ano, com dia e mês, sem idade nem ano. Usa `birthday` ou, sem ele,
   `birthDate`. Ficha alterada, inativada ou sem data: a agenda acompanha em até uma hora.
 - **Conferência de hora em hora** corrige o que tiver ficado diferente. O RH é a fonte: texto editado à mão no evento do dia

@@ -18,23 +18,40 @@ function changedDates(before, after, fields) {
 export const shiftDates = (before, after) => changedDates(before, after, ["date", "uid", "start", "end", "role", "status", "responseStatus"]);
 export const availabilityDates = (before, after) => changedDates(before, after, ["date", "uid", "reason", "status"]);
 
+// Dias sem expediente marcados em Reservas: reservation_public/config, closedDates { "AAAA-MM-DD": motivo }.
+export const CLOSED_DOC = "reservation_public/config";
+export function closedDatesOf(config) {
+  const raw = config?.closedDates;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return Object.fromEntries(Object.keys(raw).filter(isDate).map(date => [date, typeof raw[date] === "string" ? raw[date].trim().slice(0, 60) : ""]));
+}
+// Datas marcadas, desmarcadas ou com motivo trocado entre duas versões da configuração.
+export function closedDatesChanged(before, after) {
+  const a = closedDatesOf(before), b = closedDatesOf(after);
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(date => a[date] !== b[date]).sort();
+}
+
 function timeLabel(shift) {
   if (!shift.start || !shift.end) return "Horário não definido";
   return shift.start + " às " + shift.end + (shift.end < shift.start ? " (dia seguinte)" : "");
 }
 
 // Monta o evento do dia; null quando não sobra escala nem indisponibilidade de colaborador ativo.
-export function buildDailyAgenda(date, shifts, availability, employees) {
+// closed: motivo do dia sem expediente ("" = sem motivo; undefined = dia normal). Dia fechado sempre tem evento.
+export function buildDailyAgenda(date, shifts, availability, employees, closed) {
+  const isClosed = closed !== undefined;
   const active = item => item.status !== "cancelled" && employees.get(item.uid)?.status === "active";
   const name = item => employees.get(item.uid).fullName || "Freelancer";
   const work = shifts.filter(active).map(s => ({ ...s, name: name(s), start: s.start || "", end: s.end || "" }))
     .sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name));
   const off = availability.filter(active).map(a => ({ ...a, name: name(a) })).sort((a, b) => a.name.localeCompare(b.name));
-  if (!work.length && !off.length) return null;
+  if (!work.length && !off.length && !isClosed) return null;
   // O título conta só quem não recusou; quem recusou continua na lista, como RECUSADO.
   const coming = work.filter(s => s.responseStatus !== "declined").length;
   const answer = { confirmed: "CONFIRMADO", declined: "RECUSADO" };
-  const lines = ["EQUIPE CITTA — " + date, "", "ESCALAS",
+  const counts = coming + " escalado(s) • " + off.length + " indisponível(is)";
+  const closedLabel = "Sem expediente" + (closed ? " (" + closed + ")" : "");
+  const lines = ["EQUIPE CITTA — " + date, "", ...(isClosed ? [closedLabel.toUpperCase(), ""] : []), "ESCALAS",
     ...(work.length ? work.map(s => "• " + s.name + " — " + timeLabel(s) + (s.role ? " — " + s.role : "") + " — " + (answer[s.responseStatus] || "PENDENTE")) : ["Nenhuma escala cadastrada."]),
     "", "INDISPONIBILIDADES",
     ...(off.length ? off.map(a => "• " + a.name + " — " + (a.syncSource === "google" ? "marcado na agenda" : "informou no app") + " — motivo: " + (String(a.reason || "").trim() || "não informado")) : ["Nenhuma indisponibilidade informada."]),
@@ -42,7 +59,7 @@ export function buildDailyAgenda(date, shifts, availability, employees) {
   return {
     shiftCount: coming, availabilityCount: off.length,
     event: {
-      summary: "Equipe Città • " + coming + " escalado(s) • " + off.length + " indisponível(is)",
+      summary: isClosed ? "🚫 " + closedLabel + (work.length || off.length ? " • " + counts : "") : "Equipe Città • " + counts,
       description: lines.join("\n"), start: { date }, end: { date: plusDays(date, 1) },
       extendedProperties: { private: { rhDailyAgendaDate: date, rhSource: "rh-citta", rhType: "daily-agenda" } }
     }
@@ -117,11 +134,11 @@ export function createAgendaSync({ db, calendar, FieldValue }) {
   }
 
   async function loadDay(date) {
-    const [shiftSnap, offSnap] = await Promise.all(["shifts", "availability"].map(name => db.collection(name).where("date", "==", date).get()));
+    const [shiftSnap, offSnap, config] = await Promise.all([...["shifts", "availability"].map(name => db.collection(name).where("date", "==", date).get()), db.doc(CLOSED_DOC).get()]);
     const shifts = shiftSnap.docs.map(d => d.data()), off = offSnap.docs.map(d => d.data());
     const uids = [...new Set([...shifts, ...off].map(item => item.uid).filter(Boolean))];
     const people = await Promise.all(uids.map(uid => db.doc("employees/" + uid).get()));
-    return buildDailyAgenda(date, shifts, off, new Map(people.filter(p => p.exists).map(p => [p.id, p.data()])));
+    return buildDailyAgenda(date, shifts, off, new Map(people.filter(p => p.exists).map(p => [p.id, p.data()])), closedDatesOf(config.data())[date]);
   }
 
   async function insertEvent(id, wanted, label) {
@@ -214,11 +231,12 @@ export function createAgendaSync({ db, calendar, FieldValue }) {
     const imported = await importHandmade(events, employees);
     const [shifts, off, saved] = await Promise.all(["shifts", "availability", "calendar_daily_events"]
       .map(async name => (await db.collection(name).where("date", ">=", from).get()).docs.map(d => d.data())));
+    const closed = closedDatesOf((await db.doc(CLOSED_DOC).get()).data());
     const byDate = new Map(events.filter(e => privateOf(e).rhDailyAgendaDate >= from).map(e => [privateOf(e).rhDailyAgendaDate, e]));
-    const dates = new Set([...shifts, ...off, ...saved].map(item => item.date).filter(isDate).concat([...byDate.keys()]));
+    const dates = new Set([...shifts, ...off, ...saved].map(item => item.date).filter(isDate).concat([...byDate.keys()], Object.keys(closed).filter(date => date >= from)));
     let changed = 0;
     for (const date of [...dates].sort()) {
-      const day = buildDailyAgenda(date, shifts.filter(s => s.date === date), off.filter(a => a.date === date), employees);
+      const day = buildDailyAgenda(date, shifts.filter(s => s.date === date), off.filter(a => a.date === date), employees, closed[date]);
       const event = byDate.get(date);
       if (day && event && sameEvent(event, day.event)) continue;
       if (!day && !event && !saved.some(s => s.date === date)) continue;

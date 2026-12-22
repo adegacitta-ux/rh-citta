@@ -28,7 +28,7 @@ import { enviarReservaEmail } from "./reserva-email.mjs";
 import { escalaNotice, recentNewShifts } from "./escala-aviso.mjs";
 import { enviarLembretes } from "./escala-lembrete.mjs";
 import { enviarLembretesAcademia } from "./academia-lembrete.mjs";
-import { createAgendaSync, shiftDates, availabilityDates } from "./escala-agenda.mjs";
+import { createAgendaSync, shiftDates, availabilityDates, closedDatesChanged } from "./escala-agenda.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
 import { updateReservationDescription } from "./reservas-diarias.mjs";
 // Cópia local: o deploy envia só a pasta functions/ (um import de "../" quebraria todas as funções).
@@ -404,6 +404,10 @@ export const escalaNaAgenda = onDocumentWritten({ document: "shifts/{shiftId}", 
 
 export const indisponibilidadeNaAgenda = onDocumentWritten({ document: "availability/{availabilityId}", retry: true }, event =>
   copiarEscala("indisponibilidade", sync => sync.syncDates(availabilityDates(event.data?.before?.data(), event.data?.after?.data()), todaySP())));
+
+// Dia marcado (ou desmarcado) como sem expediente em Reservas.
+export const diaFechadoNaAgenda = onDocumentWritten({ document: "reservation_public/config", retry: true }, event =>
+  copiarEscala("dia sem expediente", sync => sync.syncDates(closedDatesChanged(event.data?.before?.data(), event.data?.after?.data()), todaySP())));
 
 // Botão "Sincronizar agora" da tela Escala: grava requestedAt e a função confere tudo.
 export const sincronizarAgendaFreelancers = onDocumentWritten({ document: "app_settings/agenda_freelancers", timeoutSeconds: 300 }, async event => {
