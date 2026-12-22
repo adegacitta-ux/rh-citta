@@ -1,7 +1,7 @@
 // Aba Clientes da tela Reservas (só gestão). Regras puras em clientes.mjs; documentação em docs/RESERVAS-AGENDA.md.
 import { auth, db } from "./firebase.js";
-import { collection, doc, getDocs, setDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { attendanceOf, canMarkAttendance, buildCustomers, customerKey, findCustomer, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart, upcomingBirthdays, birthdayMessage, BIRTHDAY_DAYS } from "./clientes.mjs?v=20261222-aniversario1";
+import { collection, doc, deleteField, documentId, getDocs, setDoc, updateDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { attendanceOf, canMarkAttendance, buildCustomers, customerKey, findCustomer, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart, upcomingBirthdays, birthdayMessage, BIRTHDAY_DAYS, followUps, followUpMessage, followUpDates, followUpRestStart, FOLLOWUP_DAYS } from "./clientes.mjs?v=20261222-opiniao1";
 import { formatPhoneBR, whatsappLink, messageLink, formatDateBR, saoPauloToday } from "./reservas-publico.mjs?v=20261221-manualwhats1";
 
 const STATUS = { pending: "a confirmar", confirmed: "confirmada", arrived: "compareceu", cancelled: "cancelada", released: "liberada" };
@@ -69,6 +69,45 @@ function renderBirthdays(host) {
     ? '<ul>' + list.map(row).join("") + '</ul>' + (list[0].daysLeft === 0 ? '<p class="muted">O WhatsApp abre com a mensagem pronta. Você confere e envia.</p>' : '')
     : '<p class="muted">Nenhum nos próximos ' + BIRTHDAY_DAYS + ' dias. Para aparecer aqui, abra o cliente e preencha o aniversário.</p>');
 }
+// Quem veio nos últimos dias: agradecer e pedir a opinião. O toque abre o WhatsApp e guarda que o pedido foi aberto.
+function renderFollowUps(host) {
+  const list = followUps(customers, saoPauloToday());
+  const row = item => '<li><span><b>' + escapeHtml(item.name) + '</b><small>' + (item.asked ? "✓ Pedido aberto no WhatsApp" : "Veio " + escapeHtml(formatDateBR(item.date))) + '</small></span>' +
+    (item.asked
+      ? '<button class="btn btn-outline btn-small" type="button" data-feedback-undo="' + escapeHtml(item.reservationId) + '" aria-label="' + escapeHtml("Desfazer: não enviei para " + item.name) + '">Não enviei</button>'
+      : '<a class="btn btn-dark btn-small" data-feedback-ask="' + escapeHtml(item.reservationId) + '" href="' + escapeHtml(messageLink(item.key, followUpMessage(item.name, item.date))) + '" target="_blank" rel="noopener" aria-label="' + escapeHtml("Pedir a opinião de " + item.name + " pelo WhatsApp") + '">💬 Pedir opinião</a>') + '</li>';
+  host.querySelector("#customerFollowUps").innerHTML = '<h3>💬 Depois da visita</h3>' + (list.length
+    ? '<ul>' + list.map(row).join("") + '</ul><p class="muted">O WhatsApp abre com a mensagem pronta. Você confere e envia. Peça a todos, não só a quem gostou: é regra do Google.</p>'
+    : '<p class="muted">Ninguém para agradecer agora. Quem for marcado como “Veio” na lista do dia aparece aqui no dia seguinte, por ' + FOLLOWUP_DAYS + ' dias.</p>');
+}
+async function setFeedbackAsked(host, id, asked) {
+  const item = customers.flatMap(customer => customer.history).find(reservation => reservation.id === id);
+  if (!item) return;
+  const before = item.feedbackAskedAt;
+  item.feedbackAskedAt = asked ? new Date() : null;
+  renderFollowUps(host);
+  try {
+    await updateDoc(doc(db, "reservations", id), asked
+      ? { feedbackAskedAt: serverTimestamp(), feedbackAskedBy: auth.currentUser.uid }
+      : { feedbackAskedAt: deleteField(), feedbackAskedBy: deleteField() });
+    setMessage(host, "");
+  } catch (error) { item.feedbackAskedAt = before; renderFollowUps(host); throw error; }
+}
+// Tela Hoje: lê só as visitas dos últimos dias, os pedidos já feitos e o cadastro de quem veio.
+export async function loadFollowUps() {
+  const today = saoPauloToday(), read = snap => snap.docs.map(item => ({ ...item.data(), id: item.id }));
+  const visits = read(await getDocs(query(collection(db, "reservations"), where("attendance", "==", "came"), where("date", "in", followUpDates(today)))));
+  const keys = [...new Set(visits.map(item => customerKey(item.phone)).filter(Boolean))];
+  if (!keys.length) return [];
+  const groups = [];
+  for (let i = 0; i < keys.length; i += 30) groups.push(keys.slice(i, i + 30));
+  const [asked, ...profiles] = await Promise.all([
+    getDocs(query(collection(db, "reservations"), where("feedbackAskedAt", ">", followUpRestStart()))),
+    ...groups.map(group => getDocs(query(collection(db, "customers"), where(documentId(), "in", group))))
+  ]);
+  const reservations = new Map([...visits, ...read(asked)].map(item => [item.id, item]));
+  return followUps(buildCustomers([...reservations.values()], profiles.flatMap(read), today), today);
+}
 function renderList(host) {
   const list = searchCustomers(customers, host.querySelector("#customerSearch").value);
   host.querySelector("#customerCount").textContent = plural(list.length, "cliente", "clientes");
@@ -89,7 +128,7 @@ function render(host) {
   const box = host.querySelector("#customerFocus");
   box.hidden = !focus;
   host.querySelector("#customerBrowse").hidden = Boolean(focus);
-  if (!focus) { box.innerHTML = ""; renderBirthdays(host); renderList(host); return; }
+  if (!focus) { box.innerHTML = ""; renderFollowUps(host); renderBirthdays(host); renderList(host); return; }
   const { customer, byName } = focus.isNew ? { customer: null, byName: false } : findCustomer(customers, focus);
   box.innerHTML = '<button class="btn btn-outline btn-small" type="button" data-customer-back>‹ Voltar às reservas</button>' +
     (customer
@@ -149,7 +188,7 @@ export async function openCustomers(host, heading = true, contact = null) {
     host.dataset.ready = "1";
     host.innerHTML = '<div class="panel">' + (heading ? '<div class="panel-heading"><div><div class="eyebrow">CADASTRO</div><h2>Clientes</h2><p class="muted">' + INTRO + '</p></div></div>' : '') +
       '<p class="muted" id="customerStatus" role="status"></p><div id="customerFocus" class="customer-focus" hidden></div>' +
-      '<div id="customerBrowse"><section id="customerBirthdays" class="customer-birthdays"></section><label class="customer-search">Buscar por nome ou telefone<input id="customerSearch" type="search" autocomplete="off"></label>' +
+      '<div id="customerBrowse"><section id="customerFollowUps" class="customer-birthdays"></section><section id="customerBirthdays" class="customer-birthdays"></section><label class="customer-search">Buscar por nome ou telefone<input id="customerSearch" type="search" autocomplete="off"></label>' +
       '<p class="muted"><span id="customerCount"></span></p><div id="customerList"></div></div></div>';
     host.querySelector("#customerSearch").addEventListener("input", () => renderList(host));
     host.addEventListener("submit", async event => {
@@ -166,6 +205,14 @@ export async function openCustomers(host, heading = true, contact = null) {
     host.addEventListener("click", async event => {
       if (event.target.closest("[data-customer-back]")) { focus?.onBack(); return; }
       if (event.target.closest("[data-customer-new]")) { focus = { ...focus, isNew: true }; setMessage(host, ""); render(host); return; }
+      const ask = event.target.closest("[data-feedback-ask]"), undo = event.target.closest("[data-feedback-undo]");
+      if (ask || undo) {
+        // Espera o navegador seguir o link antes de trocar o botão.
+        if (ask) await new Promise(resolve => setTimeout(resolve));
+        try { await setFeedbackAsked(host, ask ? ask.dataset.feedbackAsk : undo.dataset.feedbackUndo, Boolean(ask)); }
+        catch (error) { console.error(error); setMessage(host, "Não foi possível guardar o pedido de opinião: " + error.message, true); }
+        return;
+      }
       const button = event.target.closest("[data-remove-customer]");
       if (!button) return;
       try { await removeCustomer(host, button.closest("[data-customer]").dataset.customer); }

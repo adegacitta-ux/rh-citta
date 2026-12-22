@@ -173,3 +173,9 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
   com a mensagem pronta (`birthdayMessage`), que a gestão confere e envia; nada sai sozinho e o RH não registra se foi enviada.
   A tela **Hoje** mostra um aviso quando há aniversariante, com uma consulta que só lê os cadastros daquela data. 29/02 vale
   28/02 em ano comum. A mensagem não promete brinde nem desconto. O formulário do site não pede a data: quem preenche é a gestão.
+- **Depois da visita** (pedido do Ronan, 22/12/2026): no topo de Clientes ficam os clientes marcados **Veio** de ontem até 7 dias atrás. **Pedir opinião**
+  abre o WhatsApp com a mensagem pronta (`followUpMessage`): agradece, pede a opinião por ali e deixa o link que abre direto a avaliação do Città no Google (`REVIEW_URL`). Nada sai sozinho.
+  O toque grava `feedbackAskedAt` e `feedbackAskedBy` na reserva; **Não enviei** apaga os dois. O mesmo cliente não aparece de novo por 90 dias.
+  O RH guarda só que o pedido foi aberto; a resposta fica na conversa do WhatsApp. A tela **Hoje** avisa quantos faltam.
+  Regras do Google: pedir a todos do mesmo jeito (nunca só a quem gostou), sem brinde ou desconto em troca e sem pedir nota ou texto
+  (https://support.google.com/contributionpolicy/answer/7400114). Não mudar a mensagem ou o filtro contra isso.
