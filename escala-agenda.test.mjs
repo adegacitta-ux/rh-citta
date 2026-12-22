@@ -168,3 +168,11 @@ test("aniversário: cria uma vez, acompanha a ficha e sai quando a pessoa é ina
   await env.sync.syncAll(TODAY);
   assert.equal(env.google.get(id).status, "confirmed");
 });
+
+test("título não conta quem recusou, mas a lista mostra; todos recusaram mantém o evento", () => {
+  const people = new Map([["ana", { fullName: "Ana", status: "active" }], ["bia", { fullName: "Bia", status: "active" }]]);
+  const day = buildDailyAgenda(D, [{ uid: "ana" }, { uid: "bia", responseStatus: "declined" }], [], people);
+  assert.equal(day.event.summary, "Equipe Città • 1 escalado(s) • 0 indisponível(is)");
+  assert.match(day.event.description, /• Bia — .*RECUSADO/);
+  assert.equal(buildDailyAgenda(D, [{ uid: "bia", responseStatus: "declined" }], [], people).event.summary, "Equipe Città • 0 escalado(s) • 0 indisponível(is)");
+});
