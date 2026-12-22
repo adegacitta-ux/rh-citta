@@ -10,7 +10,7 @@ import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { buildOperationMonth, staffNeeded, dayTeamSummary, dayUnavailable, staffingPickerRows } from "./operacao-mes.mjs?v=20261222-equipedia1";
+import { buildOperationMonth, staffNeeded, dayTeamSummary, dayUnavailable, staffingPickerRows, scaleNeedNote } from "./operacao-mes.mjs?v=20261222-atalhos1";
 import { attendanceOf, canMarkAttendance, askedBeforeNotice, contactFromText } from "./clientes.mjs?v=20261222-abrircliente1";
 import { openCustomers, bindCustomerAutofill, forgetCustomers } from "./clientes.js?v=20261222-abrircliente1";
 import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261218-reservas1";
@@ -445,7 +445,7 @@ function renderOperationDayDetail(data) {
     : '<p class="muted">Ninguém avisou indisponibilidade.</p>';
   host.innerHTML = '<div class="op-detail-head"><div><div class="eyebrow">DIA SELECIONADO</div><h3>' + escapeHtml(sentenceCase(dateLabel(day.date))) + '</h3></div>' +
     '<div class="op-detail-actions"><button type="button" class="btn btn-dark btn-small" data-open-reservation-day="' + day.date + '">Ver reservas do dia</button>' +
-    '<button type="button" class="btn btn-outline btn-small" data-open-scale-day="' + day.date + '">Montar escala</button></div></div>' +
+    '<button type="button" class="btn btn-outline btn-small" data-open-scale-day="' + day.date + '" data-scale-note="' + escapeHtml(scaleNeedNote(day.need, day.team.scheduled)) + '">Montar escala</button></div></div>' +
     '<div class="op-detail-grid">' +
     '<section><h4>Reservas · ' + b.people + ' pessoas previstas</h4><ul class="op-lines">' + bookingLines + '</ul></section>' +
     '<section><h4>Equipe · ' + day.team.scheduled + ' de ' + day.need.total + ' necessários</h4><div class="op-roles">' + roles + '</div>' + people + '</section>' +
@@ -522,6 +522,12 @@ function staffingMarkup(people, team) {
       (names ? '<small class="reservation-staff-names">Na escala: ' + escapeHtml(names) + '</small>' : '') +
       '<small>Capacidade saudável com ' + count + ': ' + (count * role.healthy) + ' clientes</small><em>Toque para ver e escolher freelancer</em></button>';
   }).join("");
+}
+// Mesmo público usado no dimensionamento da tela (reservas + estimativa sem reserva).
+function scaleNoteForCurrentDay() {
+  const expected = reservationCounts().booked + Math.max(0, Number(daySettings.walkIns) || 0);
+  const team = dayTeam(expected);
+  return scaleNeedNote(staffNeeded(expected), team ? team.scheduled : null);
 }
 function staffingTeamNote(team) {
   if (!team) return '<p class="muted reservation-note">Não foi possível carregar a escala deste dia. Os números acima são só a previsão.</p>';
@@ -1224,7 +1230,7 @@ export async function renderReservationsPage(container) {
   document.getElementById("operationDayDetail").addEventListener("click", async event => {
     const scale = event.target.closest("[data-open-scale-day]");
     if (scale) {
-      if (typeof window.rhCittaOpenScaleForDate === "function") window.rhCittaOpenScaleForDate(scale.dataset.openScaleDay);
+      if (typeof window.rhCittaOpenScaleForDate === "function") window.rhCittaOpenScaleForDate(scale.dataset.openScaleDay, "", [], scale.dataset.scaleNote || "");
       else setStatus("Não foi possível abrir a escala. Atualize a página e tente novamente.", true);
       return;
     }
@@ -1244,7 +1250,7 @@ export async function renderReservationsPage(container) {
   document.getElementById("reservationStaffing").addEventListener("click", async event => {
     // O botão é recriado a cada atualização da lista, por isso o clique é tratado aqui (delegação).
     if (event.target.closest("#scheduleTeamForDate")) {
-      if (typeof window.rhCittaOpenScaleForDate === "function") window.rhCittaOpenScaleForDate(currentDate);
+      if (typeof window.rhCittaOpenScaleForDate === "function") window.rhCittaOpenScaleForDate(currentDate, "", [], scaleNoteForCurrentDay());
       else setStatus("Não foi possível abrir a escala. Atualize a página e tente novamente.", true);
       return;
     }

@@ -2012,3 +2012,9 @@ a.rv-whats{background:#1f8f4e;border-color:#1f8f4e;color:#fff;text-decoration:no
 .customer-focus[hidden]{display:none}
 .customer-focus>.btn{justify-self:start}
 .customer-focus h3{margin:4px 0 0}
+
+/* Fluxo da Gestão: resumo da noite ao vir de Reservas e atalho Ponto → Pagamento. */
+.shift-need-note{margin:8px 0 4px;padding:10px 12px;border-radius:6px;background:#f4efe3;border:1px solid #dfd1b4;color:#5d4c2f;font-size:13px;line-height:1.5}
+.flow-next{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:16px}
+.flow-next b,.flow-next small{display:block}.flow-next small{color:var(--muted);margin-top:4px;font-size:12px}
+@media(max-width:600px){.flow-next{flex-direction:column;align-items:stretch}.flow-next .btn{width:100%;min-height:44px}}
