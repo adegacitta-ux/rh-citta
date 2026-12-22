@@ -166,3 +166,14 @@ export function staffingPickerRows({ employees, team, off, roleKey }) {
     };
   }).sort((a, b) => Number(b.inSector) - Number(a.inSector) || a.name.localeCompare(b.name, "pt-BR"));
 }
+
+// Resumo curto que a Escala mostra ao vir de Reservas: quanto a noite pede e quanto já tem.
+export function scaleNeedNote(need, scheduled) {
+  const total = Math.max(0, Number(need?.total) || 0);
+  if (!total) return "";
+  const parts = (need.byRole || []).filter(role => role.needed > 0).map(role => role.label.toLowerCase() + " " + role.needed);
+  const have = Number.isFinite(scheduled) ? Math.max(0, scheduled) : null;
+  let text = "A noite pede " + total + (total === 1 ? " pessoa" : " pessoas") + (parts.length ? " (" + parts.join(", ") + ")" : "") + ".";
+  if (have !== null) text += have >= total ? " Já tem " + have + " na escala: completa." : " Já tem " + have + " na escala, faltam " + (total - have) + ".";
+  return text;
+}

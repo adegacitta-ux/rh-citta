@@ -154,3 +154,14 @@ test("quadro do setor: escalados primeiro e travados, com setor, resposta e quem
   assert.equal(rows.find(row => row.uid === "d").unavailable, true);
   assert.equal(rows.find(row => row.uid === "c").unavailable, false);
 });
+
+test("scaleNeedNote: resumo da noite para a Escala", async () => {
+  const { scaleNeedNote, staffNeeded } = await import("./operacao-mes.mjs");
+  assert.equal(scaleNeedNote(staffNeeded(0), 2), "");
+  const need = staffNeeded(60);
+  const note = scaleNeedNote(need, 1);
+  assert.match(note, new RegExp("^A noite pede " + need.total + " pessoas"));
+  assert.match(note, new RegExp("faltam " + (need.total - 1) + "\\.$"));
+  assert.match(scaleNeedNote(need, need.total), /completa\.$/);
+  assert.doesNotMatch(scaleNeedNote(need, null), /escala/);
+});

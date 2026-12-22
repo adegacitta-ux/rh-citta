@@ -2,7 +2,7 @@ import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { playPlim, soundOn, setSoundOn, unlockSound } from "./som.mjs?v=20261214-som1";
 import { pushState, disablePush } from "./push.js?v=20261214-sair2";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
-import { renderReservationsPage } from "./reservations.js?v=20261222-abrircliente1";
+import { renderReservationsPage } from "./reservations.js?v=20261222-atalhos1";
 import { renderCustomersPage } from "./clientes.js?v=20261222-abrircliente1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
@@ -20,7 +20,7 @@ import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, co
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261222-escala1";
 import { mountAcademy, refreshAcademy, refreshLessonCard, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261222-continuar1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
-import { buildTeamAreas, normalizeIdeals, areaStatus, IDEAL_MAX } from "./equipe-areas.mjs?v=20261221-menu1";
+import { buildTeamAreas, normalizeIdeals, areaStatus, IDEAL_MAX } from "./equipe-areas.mjs?v=20261222-atalhos1";
 import { BACKUP_COLLECTIONS } from "./backup.mjs?v=20261222-clientes1";
 import { pendingReservationsNotice, arrivedIds, feedbackNotice } from "./dash-reservas.mjs?v=20261220-novareserva1";
 import { isAndroidInstalledApp } from "./nav-inferior.mjs?v=20261219-design1";
@@ -2187,8 +2187,8 @@ function dateLabel(value){
 }
 function activeAgendaTemplate(){
  return `<div class="welcome-row"><div><div class="eyebrow">ESCALA DA EQUIPE</div><h1>Escala</h1><p class="muted">Monte a escala e consulte as indisponibilidades informadas pelos colaboradores.</p></div><span class="demo-tag">EQUIPE APROVADA</span></div>
- <div class="panel calendar-sync-panel"><div><div class="eyebrow">GOOGLE CALENDAR</div><h2>Sincronização da agenda</h2><p class="muted" id="calendarSyncIntro">Conecte a conta Google do Città para sincronizar as escalas com a agenda RH Città — Freelancers.</p></div><div class="calendar-sync-actions"><button class="btn btn-dark" id="connectGoogleCalendar" type="button">Conectar Google Calendar</button><button class="btn btn-outline" id="syncGoogleCalendar" type="button">Sincronizar agora</button></div><p class="calendar-sync-status" id="calendarSyncStatus" role="status">Ainda não conectado nesta sessão.</p><p class="calendar-sync-last" id="calendarLastSync" aria-live="polite"></p></div>
- <div class="panel agenda-editor"><div class="eyebrow">NOVA ESCALA</div><h2>Adicionar freelancer à agenda</h2>
+ <div class="panel unavailable-panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Quem não pode vir</h2><p class="muted">Dias que os freelancers marcaram no app que não podem trabalhar. Também aparecem em cada dia das escalas abaixo e ao escolher a data.</p><div id="unavailableList"><p class="muted">Carregando...</p></div></div>
+ <div class="panel agenda-editor" id="agendaEditor"><div class="eyebrow">NOVA ESCALA</div><h2>Adicionar freelancer à agenda</h2><p class="shift-need-note" id="shiftNeedNote" role="status" hidden></p>
  <form id="shiftForm" class="goal-form"><div class="goal-fields">
  <div class="shift-mode" role="group" aria-label="Como escalar"><button type="button" class="shift-mode-btn selected" data-shift-mode="day" aria-pressed="true">Um dia</button><button type="button" class="shift-mode-btn" data-shift-mode="month" aria-pressed="false">📅 Fixo no mês</button></div>
  <label id="shiftDateField">Data<input id="shiftDate" type="date" required><button type="button" class="text-button shift-repeat" id="repeatLastWeek">↻ Repetir a escala de 7 dias antes</button></label>
@@ -2198,9 +2198,9 @@ function activeAgendaTemplate(){
  <label>Horário de término (opcional)<input id="shiftEnd" type="time"><small class="muted">Se for menor que o início, conta como dia seguinte.</small></label>
  <label>Função / observação<input id="shiftRole" maxlength="100" placeholder="Ex.: salão, cozinha, bar"></label>
  </div><p class="form-error" id="shiftError" role="alert"></p><button class="btn btn-dark" id="saveShiftBtn" type="submit">Adicionar à agenda</button> <button class="btn btn-outline" id="cancelShiftEdit" type="button" hidden>Cancelar edição</button></form><div id="shiftNotify" class="shift-notify" aria-live="polite"></div></div>
- <div class="panel unavailable-panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Quem não pode vir</h2><p class="muted">Dias que os freelancers marcaram no app que não podem trabalhar. Também aparecem em cada dia das escalas abaixo e ao escolher a data.</p><div id="unavailableList"><p class="muted">Carregando...</p></div></div>
- <div class="panel swap-panel" id="swapPanel" hidden><div class="eyebrow">TROCAS</div><h2>Trocas de escala</h2><p class="muted">Pedidos dos freelancers. Quando um colega aceita cobrir, aprove para a escala passar para ele (já confirmada). Recusar mantém a escala com quem pediu.</p><div id="swapAdminList"></div></div>
  <div class="panel"><div class="panel-heading"><div><div class="eyebrow">PROGRAMAÇÃO</div><h2>Escalas cadastradas</h2></div><button class="btn btn-dark" id="refreshAgenda">Atualizar</button></div><div id="shiftConfirmationAlerts" aria-live="polite"></div><div id="monthNotice"></div><div id="shiftList"><p class="muted">Carregando escalas...</p></div></div>
+ <div class="panel swap-panel" id="swapPanel" hidden><div class="eyebrow">TROCAS</div><h2>Trocas de escala</h2><p class="muted">Pedidos dos freelancers. Quando um colega aceita cobrir, aprove para a escala passar para ele (já confirmada). Recusar mantém a escala com quem pediu.</p><div id="swapAdminList"></div></div>
+ <div class="panel calendar-sync-panel"><div><div class="eyebrow">GOOGLE CALENDAR</div><h2>Sincronização da agenda</h2><p class="muted" id="calendarSyncIntro">Conecte a conta Google do Città para sincronizar as escalas com a agenda RH Città — Freelancers.</p></div><div class="calendar-sync-actions"><button class="btn btn-dark" id="connectGoogleCalendar" type="button">Conectar Google Calendar</button><button class="btn btn-outline" id="syncGoogleCalendar" type="button">Sincronizar agora</button></div><p class="calendar-sync-status" id="calendarSyncStatus" role="status">Ainda não conectado nesta sessão.</p><p class="calendar-sync-last" id="calendarLastSync" aria-live="polite"></p></div>
 `;
 }
 
@@ -3874,7 +3874,7 @@ function renderPayHistory(){
 function payrollTemplate(view){
  const point=view==="timeclock",title=point?"Ponto":"Pagamentos",subtitle=point?"Confira e corrija as marcações de ponto da equipe.":"Veja quanto pagar a cada pessoa e marque o que já pagou.";
  const tabs=point?[["entries","Conferir e corrigir"],["report","Relatório por período"]]:[["pay","Pagar"],["history","Histórico"],["service","Taxa de serviço"],["rates","Valor da hora"]];
- return `<div class="welcome-row"><div><div class="eyebrow">GESTÃO DA EQUIPE</div><h1>${title}</h1><p class="muted">${subtitle}</p></div></div><div class="ops-tabs-wrap"><div class="ops-tabs" role="tablist" aria-label="Seções de ${title}">${tabs.map(([key,label],index)=>`<button class="ops-tab" type="button" role="tab" id="${view}-tab-${key}" aria-controls="${view}-panel-${key}" aria-selected="${index===0}" tabindex="${index===0?0:-1}" data-ops-tab="${key}">${label}</button>`).join("")}</div><div class="ops-tab-panels" id="opsTabPanels"></div></div><template id="opsSource">${legacyPayrollMarkup()}</template>`;
+ return `<div class="welcome-row"><div><div class="eyebrow">GESTÃO DA EQUIPE</div><h1>${title}</h1><p class="muted">${subtitle}</p></div></div><div class="ops-tabs-wrap"><div class="ops-tabs" role="tablist" aria-label="Seções de ${title}">${tabs.map(([key,label],index)=>`<button class="ops-tab" type="button" role="tab" id="${view}-tab-${key}" aria-controls="${view}-panel-${key}" aria-selected="${index===0}" tabindex="${index===0?0:-1}" data-ops-tab="${key}">${label}</button>`).join("")}</div><div class="ops-tab-panels" id="opsTabPanels"></div></div><template id="opsSource">${legacyPayrollMarkup()}</template>${point?`<div class="panel flow-next"><div><b>Ponto conferido?</b><small>Depois de corrigir as entradas e saídas, siga para pagar a equipe.</small></div><button class="btn btn-dark" type="button" data-view="payments">Seguir para pagamento →</button></div>`:""}`;
 }
 function mountPayrollTabs(view){
  const point=view==="timeclock",source=document.getElementById("opsSource")?.content,host=document.getElementById("opsTabPanels");
@@ -4501,7 +4501,7 @@ function navigate(view){
  }else if(view==="timeclock"||view==="payments"){content.innerHTML=pageTemplate(view);mountPayrollTabs(view);if(view==="timeclock")bindTimeClockPage();else bindPaymentsPage();
  }else{content.innerHTML=pageTemplate(view);}
 }
-window.rhCittaOpenScaleForDate = function(date, role, employeeIds=[]){
+window.rhCittaOpenScaleForDate = function(date, role, employeeIds=[], needNote=""){
  navigate("availability");
  const dateInput=document.getElementById("shiftDate");
  if(dateInput)dateInput.value=date||todayKey();
@@ -4514,6 +4514,10 @@ window.rhCittaOpenScaleForDate = function(date, role, employeeIds=[]){
  if(error)error.textContent=employeeIds.length
   ? employeeIds.length+" freelancer(s) selecionado(s) para "+(role||"a escala")+". Confira e confirme a convocação."
   : "Data selecionada na visão de Reservas.";
+ const note=document.getElementById("shiftNeedNote");
+ if(note){note.textContent=needNote||"";note.hidden=!needNote;}
+ // "Quem não pode vir" fica acima do formulário: leva direto à nova escala, já com a data.
+ document.getElementById("agendaEditor")?.scrollIntoView({behavior:"smooth",block:"start"});
 };
 function handleNavigation(event){const target=event.target.closest("[data-view]");if(target){event.preventDefault();navigate(target.dataset.view);}}
 function closeMenu(){document.getElementById("sidebar")?.classList.remove("open");document.getElementById("mobileOverlay")?.classList.remove("show");}
