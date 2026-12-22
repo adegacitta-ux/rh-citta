@@ -151,6 +151,15 @@
 .emp-app .emp-welcome-open-btn small{font-size:14px;line-height:1.35;color:var(--home-support)}
 .emp-app .emp-welcome-open-btn i{color:var(--home-berry)}
 .emp-app .emp-welcome-close{min-width:44px;min-height:44px;color:var(--home-support);font-size:18px}
+/* Cartão "Continuar aula" no Ponto: apoio, mais leve que o botão de marcar ponto. */
+.emp-app .emp-lesson-card{padding:14px;margin-bottom:12px}
+.emp-app .emp-lesson-head{display:flex;align-items:flex-start;gap:10px}
+.emp-app .emp-lesson-icon{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:var(--home-leaf-soft);font-size:22px}
+.emp-app .emp-lesson-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere;font-size:15px;line-height:1.35;color:var(--home-ink)}
+.emp-app .emp-lesson-text b{font-size:17px}
+.emp-app .emp-lesson-text small{font-size:14px;color:var(--home-support)}
+.emp-app .emp-lesson-head .emp-welcome-close{margin:-8px -8px 0 0}
+.emp-app .emp-lesson-card .emp-btn{margin-top:12px}
 .emp-app .emp-card.employee-reservations-card{padding:0}
 .emp-app .employee-reservations-toggle{min-height:56px;font-size:16px;color:var(--home-berry)}
 .emp-app .employee-clock-history h3{font:800 19px/1.2 var(--home-display);color:var(--home-ink);margin-bottom:6px}

@@ -13,8 +13,8 @@ import {
 import {
   ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, extraSeedCourses, lessonStates, courseSummary, badgeList,
   earnedBadges, newAttempt, attemptStillValid, progressAfterVideo, mergeProgress, moneyEarned, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX,
-  welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, teamProgress, progressAfterWatch, shouldSaveWatch, cleanCourse, cleanLesson, newId, selectQuestions
-} from "./academia.mjs?v=20261221-boaspraticas1";
+  nextLesson, welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, teamProgress, progressAfterWatch, shouldSaveWatch, cleanCourse, cleanLesson, newId, selectQuestions
+} from "./academia.mjs?v=20261222-continuar1";
 import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { playPlim } from "./som.mjs?v=20261214-som1";
 
@@ -86,14 +86,18 @@ export async function markWelcomeDone(employeeId) {
   if (st.employeeId === employeeId && st.progress) { st.progress = { ...st.progress, welcomeDoneAt: saved.welcomeDoneAt }; st.rawProgress = { ...st.rawProgress, welcomeDoneAt: saved.welcomeDoneAt }; }
   return true;
 }
-const st = { employeeId: null, catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, loadedAt: 0, loading: false, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
+const st = { employeeId: null, catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
 const attemptKey = (lid) => `rhCittaAcademiaTentativa:${st.employeeId}:${lid}`;
 const watchKey = (lid) => `rhCittaAcademiaVideo:${st.employeeId}:${lid}`;
 const curCourse = () => st.courses.find((c) => c.id === st.courseId) || null;
 const curLesson = () => findLesson(st.catalog, st.lessonId);
 
-export function mountAcademy({ employeeId, openWelcome }) {
+export function mountAcademy({ employeeId, openWelcome, openAcademy }) {
+  // Outra pessoa entrou neste celular: não reaproveita o progresso de quem estava antes.
+  if (st.employeeId !== employeeId) Object.assign(st, { catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null });
   st.employeeId = employeeId;
+  paintLessonCard();
+  if (openAcademy) st.openAcademy = openAcademy;
   if (openWelcome) st.openWelcome = openWelcome;
   const root = document.getElementById("employeeAcademy");
   if (!root || root.dataset.bound) return;
@@ -101,35 +105,86 @@ export function mountAcademy({ employeeId, openWelcome }) {
   root.addEventListener("click", onClick);
   root.addEventListener("change", onChange);
   root.addEventListener("submit", (e) => { e.preventDefault(); submitQuiz(); });
+  document.getElementById("employeeLessonCard")?.addEventListener("click", onNudgeClick);
+  // O app reabre na última aba: se for a Academia, carrega já (a aba abriu antes desta montagem).
+  if (root.closest("[data-emp-view]")?.hidden === false) refreshAcademy(); else refreshLessonCard();
 }
 
-export async function refreshAcademy(force = false) {
-  const root = document.getElementById("employeeAcademy");
-  if (!root || !st.employeeId || st.loading) return;
-  if (!force && st.progress && Date.now() - st.loadedAt < 60000) { render(); return; }
-  st.loading = true;
-  if (!st.progress) root.innerHTML = '<p class="muted">Carregando…</p>';
-  try {
+// --- Cartão "Continuar aula" no Ponto (Ronan, 20/12) ---
+// Fica abaixo do ponto e nunca atrapalha a marcação: se a leitura falhar, só não aparece.
+// O ✕ esconde até o dia seguinte, neste celular. Não vale nada além do que a aula já vale.
+const NUDGE_MAX_AGE = 30 * 60000;
+const nudgeKey = () => `rhCittaAulaDepois:${st.employeeId}`;
+const nudgeDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+export async function refreshLessonCard() {
+  if (!document.getElementById("employeeLessonCard") || !st.employeeId) return;
+  if (store(nudgeKey()) === nudgeDay()) { paintLessonCard(); return; }
+  if (!st.progress || Date.now() - st.loadedAt > NUDGE_MAX_AGE) {
+    try { await loadAcademy(); } catch (e) { console.warn("RH Città - cartão da aula:", e?.code || e); }
+  }
+  paintLessonCard();
+}
+function paintLessonCard() {
+  const box = document.getElementById("employeeLessonCard");
+  if (!box) return;
+  const n = st.progress && store(nudgeKey()) !== nudgeDay() ? nextLesson(st.courses, st.progress) : null;
+  if (!n) { box.innerHTML = ""; return; }
+  const min = n.lesson.minutes || 5, money = rewardAmount(st.settings);
+  const title = n.quizOnly ? "Falta só a avaliação" : `Que tal ${min} min de aula?`;
+  box.innerHTML = `<div class="emp-card emp-lesson-card">
+      <div class="emp-lesson-head"><span class="emp-lesson-icon" aria-hidden="true">${esc(n.course.emoji || "🎓")}</span>
+        <span class="emp-lesson-text"><b>${title}</b><span>${esc(n.lesson.title)}</span><small>${esc(n.course.title)} · aula ${n.index} de ${n.total} · vale ${n.lesson.xp} XP${money ? " + " + brl(money) : ""}</small></span>
+        <button type="button" class="emp-welcome-close" data-lesson-later aria-label="Esconder até amanhã">✕</button></div>
+      <button type="button" class="btn btn-light emp-btn" data-lesson-go data-course="${esc(n.course.id)}" data-lesson="${esc(n.lesson.id)}">${n.started ? "Continuar aula" : "Começar aula"}</button>
+    </div>`;
+}
+function onNudgeClick(event) {
+  if (event.target.closest("[data-lesson-later]")) { store(nudgeKey(), nudgeDay()); paintLessonCard(); return; }
+  const go = event.target.closest("[data-lesson-go]");
+  if (!go) return;
+  st.courseId = go.dataset.course; st.lessonId = go.dataset.lesson; st.view = "lesson"; st.result = null;
+  st.openAcademy?.();
+  saveWatch(st.lessonId, 0);
+}
+
+// Uma leitura só por vez, dividida entre a tela da Academia e o cartão do Ponto.
+function loadAcademy() {
+  if (st.loading) return st.loading;
+  const employeeId = st.employeeId;
+  const job = (async () => {
     const [cSnap, lSnap, pSnap, rSnap, sSnap] = await Promise.all([
       getDocs(query(collection(db, COURSES), where("status", "==", "published"))),
       getDocs(query(collection(db, LESSONS), where("active", "==", true))),
-      getDoc(doc(db, PROGRESS, st.employeeId)),
-      getDoc(doc(db, RESULTS, st.employeeId)).catch(() => null),
+      getDoc(doc(db, PROGRESS, employeeId)),
+      getDoc(doc(db, RESULTS, employeeId)).catch(() => null),
       getDoc(doc(db, ...SETTINGS)).catch(() => null),
     ]);
+    if (st.employeeId !== employeeId) return;
     st.catalog = { courses: docs(cSnap), lessons: docs(lSnap) };
     st.courses = catalogView(st.catalog).filter((c) => c.lessons.length);
-    st.rawProgress = pSnap.exists() ? pSnap.data() : { employeeId: st.employeeId, lessons: {} };
-    st.results = rSnap?.exists() ? rSnap.data() : { employeeId: st.employeeId, lessons: {} };
+    st.rawProgress = pSnap.exists() ? pSnap.data() : { employeeId, lessons: {} };
+    st.results = rSnap?.exists() ? rSnap.data() : { employeeId, lessons: {} };
     st.settings = sSnap?.exists() ? sSnap.data() : null;
     st.progress = mergeProgress(st.rawProgress, st.results);
     st.loadedAt = Date.now();
     if (st.view !== "home" && !curCourse()) st.view = "home";
+  })().finally(() => { if (st.loading === job) st.loading = null; });
+  st.loading = job;
+  return job;
+}
+
+export async function refreshAcademy(force = false) {
+  const root = document.getElementById("employeeAcademy");
+  if (!root || !st.employeeId) return;
+  if (!force && st.progress && Date.now() - st.loadedAt < 60000) { render(); return; }
+  if (!st.progress) root.innerHTML = '<p class="muted">Carregando…</p>';
+  try {
+    await loadAcademy();
     render();
   } catch (e) {
     console.error(e);
     root.innerHTML = '<div class="emp-card"><p class="form-error">Não foi possível abrir a Academia agora. Confira a internet e tente de novo.</p><button class="btn btn-dark emp-btn" type="button" data-ac-reload>Tentar de novo</button></div>';
-  } finally { st.loading = false; }
+  }
 }
 
 function render() {

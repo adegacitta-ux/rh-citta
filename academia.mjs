@@ -205,6 +205,28 @@ export function courseSummary(course, progress = {}, now = Date.now()) {
   return { done, total: rows.length, pct: rows.length ? Math.round((done / rows.length) * 100) : 0, xp: rows.reduce((s, r) => s + r.xp, 0), totalXp: rows.reduce((s, r) => s + (r.lesson.xp || 0), 0), complete: rows.length > 0 && done === rows.length, rows };
 }
 
+/**
+ * Aula para o cartão do Ponto ("Continuar aula"): só cursos com aula liberada agora (fora de pausa).
+ * Primeiro o curso em que a pessoa mexeu por último; se não começou nenhum, o primeiro da ordem.
+ * Devolve null quando não há o que sugerir (sem boas-vindas, tudo concluído ou em pausa).
+ */
+export function nextLesson(courses = [], progress = {}, now = Date.now()) {
+  if (!welcomeDone(progress)) return null;
+  const pl = progress?.lessons || {};
+  const lastOf = (l = {}) => Math.max(0, Number(l.openedAt) || 0, Number(l.videoDoneAt) || 0, Number(l.passedAt) || 0, ...(l.attempts || []).map((a) => Number(a.submittedAt) || 0));
+  let best = null;
+  for (const course of courses) {
+    const rows = lessonStates(course, progress, now);
+    const idx = rows.findIndex((r) => r.state === "open");
+    if (idx < 0) continue;
+    const last = Math.max(0, ...course.lessons.map((l) => lastOf(pl[l.id])));
+    if (best && last <= best.last) continue;
+    const row = rows[idx];
+    best = { course, lesson: row.lesson, index: idx + 1, total: rows.length, last, started: last > 0, quizOnly: row.needsVideo && row.videoDone };
+  }
+  return best;
+}
+
 /** Conquistas (só medalha, sem dinheiro): 3 gerais + 1 por curso publicado. */
 export function badgeList(courses = []) {
   return [

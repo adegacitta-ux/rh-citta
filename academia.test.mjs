@@ -242,3 +242,25 @@ test("curso Boas práticas: entra como rascunho e cada aula passa na validação
   const seed = seedCatalog();
   for (const l of seed.lessons) assert.ok(!lessons.some((x) => x.id === l.id));
 });
+
+test("cartão do Ponto: escolhe a próxima aula liberada", async () => {
+  const { nextLesson } = await import("./academia.mjs");
+  const A = { id: "a", lessons: [{ id: "a1", xp: 10 }, { id: "a2", xp: 10, video: { id: "x" } }] };
+  const B = { id: "b", lessons: [{ id: "b1", xp: 10 }, { id: "b2", xp: 10 }] };
+  const W = { welcomeDoneAt: 1 };
+  assert.equal(nextLesson([A, B], { lessons: {} }, T0), null, "sem boas-vindas não sugere");
+  assert.equal(nextLesson([], W, T0), null, "sem curso publicado");
+  const novo = nextLesson([A, B], W, T0);
+  assert.equal(novo.lesson.id, "a1"); assert.equal(novo.started, false); assert.equal(novo.index, 1); assert.equal(novo.total, 2);
+  // continua o curso mexido por último, não o primeiro da ordem
+  const meio = nextLesson([A, B], { ...W, lessons: { a1: { openedAt: 10 }, b1: { passedAt: 20 } } }, T0);
+  assert.equal(meio.lesson.id, "b2"); assert.equal(meio.started, true);
+  // vídeo assistido: falta só a avaliação
+  const prova = nextLesson([A], { ...W, lessons: { a1: { passedAt: 5 }, a2: { videoDoneAt: 9 } } }, T0);
+  assert.equal(prova.lesson.id, "a2"); assert.equal(prova.quizOnly, true);
+  assert.equal(nextLesson([A], { ...W, lessons: { a1: { passedAt: 5 }, a2: { passedAt: 9 } } }, T0), null, "tudo concluído");
+  // em pausa: não insiste na mesma aula; sugere outro curso se houver
+  const pausa = { ...W, lessons: { a1: { attempts: [fail(T0), fail(T0 + 1), fail(T0 + 2)] } } };
+  assert.equal(nextLesson([A], pausa, T0 + H), null);
+  assert.equal(nextLesson([A, B], pausa, T0 + H).lesson.id, "b1");
+});
