@@ -2,6 +2,7 @@
 // 1) reservas do site e reservas manuais do RH -> evento na agenda do Google adegacitta@gmail.com;
 // 1b) a cada 15 min, soma as reservas digitadas direto na agenda (lotação do site conta site + agenda);
 // 2) XP novo -> aviso no celular do colaborador que ligou os avisos (xpNoCelular);
+// 2b) escala nova -> aviso no celular do colaborador que ligou os avisos (escalaNoCelular);
 // 3) Academia: corrige a avaliação no servidor e credita XP e R$ por aula (academiaCorrigir).
 // A agenda precisa estar compartilhada com a conta de serviço da função ("Fazer alterações nos eventos").
 // Passo a passo: docs/RESERVAS-AGENDA.md
@@ -19,6 +20,7 @@ import { CALENDAR_ID, eventIdFor, eventSummary, isCalendarManagedReservation, re
   calendarCountsByDate, addRhManualReservations, countChanges, plusDays, TIME_ZONE, buildDailyReservationsEvent, dailyReservationsEventId, pickDailyReservationsEvent,
   importedReservationFields, isImportableEvent, vanishedImportedIds } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
+import { escalaNotice, recentNewShifts } from "./escala-aviso.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
 import { updateReservationDescription } from "./reservas-diarias.mjs";
 // Cópia local: o deploy envia só a pasta functions/ (um import de "../" quebraria todas as funções).
@@ -309,6 +311,33 @@ export const xpNoCelular = onDocumentCreated("gamificationEvents/{eventId}", asy
   res.responses.forEach((r, i) => { if (!r.success && DEAD_TOKEN_CODES.includes(r.error && r.error.code)) dead.push(tokens[i]); });
   if (dead.length) await tokSnap.ref.update({ tokens: FieldValue.arrayRemove(...dead) }).catch(() => {});
   logger.info("Aviso de XP", { employeeId: ev.employeeId, type: ev.eventType, sent: res.successCount, failed: res.failureCount, removed: dead.length });
+});
+
+// Escala nova -> aviso no celular de quem foi escalado (mesmos aparelhos dos avisos de XP).
+// Junta as escalas criadas nos últimos minutos: montar o mês inteiro vira um aviso só.
+// Escala de dia que já passou, cancelada ou de quem não ligou os avisos: nada é enviado.
+export const escalaNoCelular = onDocumentCreated("shifts/{shiftId}", async event => {
+  const shift = event.data && event.data.data();
+  if (!shift || !shift.uid) return;
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+  if (!escalaNotice(shift, [shift], today)) return;
+  const db = getFirestore();
+  const tokSnap = await db.doc("push_tokens/" + shift.uid).get();
+  const tokens = tokSnap.exists ? (tokSnap.data().tokens || []).filter(t => typeof t === "string" && t) : [];
+  if (!tokens.length) return;
+  let recent = [shift];
+  try {
+    const mine = await db.collection("shifts").where("uid", "==", shift.uid).get();
+    const found = recentNewShifts(mine.docs.map(d => d.data()), { today, now: Date.now() });
+    if (found.length) recent = found;
+  } catch (e) { logger.warn("escalaNoCelular: sem lista de escalas, aviso só desta", { message: e?.message }); }
+  const notice = escalaNotice(shift, recent, today);
+  if (!notice) return;
+  const res = await getMessaging().sendEachForMulticast({ tokens, data: notice, webpush: { headers: { Urgency: "high", TTL: "86400" } } });
+  const dead = [];
+  res.responses.forEach((r, i) => { if (!r.success && DEAD_TOKEN_CODES.includes(r.error && r.error.code)) dead.push(tokens[i]); });
+  if (dead.length) await tokSnap.ref.update({ tokens: FieldValue.arrayRemove(...dead) }).catch(() => {});
+  logger.info("Aviso de escala", { shiftId: event.params.shiftId, count: recent.length, sent: res.successCount, failed: res.failureCount, removed: dead.length });
 });
 
 // Academia: o celular manda as respostas; a nota, o XP e o R$ por aula saem daqui (gabarito só no servidor).

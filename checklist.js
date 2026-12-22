@@ -454,17 +454,17 @@ function celebrateLevel(level) {
     <button type="button" class="btn btn-dark emp-btn" data-ck-close>Uhuul!</button></div>`, "Sua capivara evoluiu");
 }
 
-// Cartão "Avisos de XP no celular" (Meu Desenvolvimento).
+// Cartão "Avisos no celular" (Meu Desenvolvimento): XP e escala nova.
 function pushCard(msg = "") {
   const st = pushState(me.employeeId);
   if (st === "escondido" || st === "sem-suporte") return '<div id="ckPushCard" hidden></div>';
   const body = {
     "ios-instalar": "<p>No iPhone, os avisos só chegam com o app instalado: no Safari, toque em Compartilhar › Adicionar à Tela de Início e abra o RH Città pelo ícone.</p>",
     bloqueado: "<p>Os avisos estão bloqueados neste celular. Para ligar, libere as notificações do RH Città nas configurações do aparelho.</p>",
-    desligado: '<p>Receba um aviso no celular sempre que ganhar XP.</p><button type="button" class="btn btn-dark emp-btn" data-push-on>Ativar avisos</button>',
-    ligado: '<p>Você recebe um aviso no celular sempre que ganhar XP.</p><button type="button" class="btn btn-outline emp-btn" data-push-off>Desligar avisos</button>',
+    desligado: '<p>Receba um aviso no celular quando ganhar XP ou uma escala nova.</p><button type="button" class="btn btn-dark emp-btn" data-push-on>Ativar avisos</button>',
+    ligado: '<p>Você recebe um aviso no celular quando ganhar XP ou uma escala nova.</p><button type="button" class="btn btn-outline emp-btn" data-push-off>Desligar avisos</button>',
   }[st];
-  return `<div class="emp-card ck-push${st === "ligado" ? " is-on" : ""}" id="ckPushCard"><h3>🔔 Avisos de XP${st === "ligado" ? " ligados" : ""}</h3>${body}${msg ? `<small class="ck-push-msg" role="status">${esc(msg)}</small>` : ""}</div>`;
+  return `<div class="emp-card ck-push${st === "ligado" ? " is-on" : ""}" id="ckPushCard"><h3>🔔 Avisos no celular${st === "ligado" ? " ligados" : ""}</h3>${body}${msg ? `<small class="ck-push-msg" role="status">${esc(msg)}</small>` : ""}</div>`;
 }
 async function onPushToggle(on, btn) {
   const box = document.getElementById("ckPushCard");
