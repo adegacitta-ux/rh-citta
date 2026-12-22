@@ -2050,3 +2050,8 @@ a.rv-whats{background:#1f8f4e;border-color:#1f8f4e;color:#fff;text-decoration:no
 .flow-next{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:16px}
 .flow-next b,.flow-next small{display:block}.flow-next small{color:var(--muted);margin-top:4px;font-size:12px}
 @media(max-width:600px){.flow-next{flex-direction:column;align-items:stretch}.flow-next .btn{width:100%;min-height:44px}}
+/* Convite dos avisos de nova reserva (Hoje) */
+.dash-push-invite{display:flex;gap:12px;border-left:4px solid #713c36;margin-bottom:6px}
+.dash-push-invite>span{font-size:22px}.dash-push-invite>div{flex:1;min-width:0}.dash-push-invite b{display:block;font-size:14px}
+.dash-push-invite small{display:block;color:var(--muted);font-size:12px;line-height:1.45;margin-top:2px}
+.dash-push-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.dash-push-actions .btn{min-height:44px}

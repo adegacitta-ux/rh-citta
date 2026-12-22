@@ -1,8 +1,9 @@
 import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { playPlim, soundOn, setSoundOn, unlockSound } from "./som.mjs?v=20261214-som1";
-import { pushState, disablePush } from "./push.js?v=20261214-sair2";
+import { pushState, disablePush } from "./push.js?v=20261222-convite1";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
-import { renderReservationsPage } from "./reservations.js?v=20261222-aniversario1";
+import { renderReservationsPage } from "./reservations.js?v=20261222-convite1";
+import { mountAdminPushInvite } from "./admin-push.js?v=20261222-convite1";
 import { renderCustomersPage } from "./clientes.js?v=20261222-aniversario1";
 import { birthdayKeys, birthdayNotice } from "./clientes.mjs?v=20261222-aniversario1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
@@ -19,7 +20,7 @@ import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentV
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261216-gestaoadd1";
 import { talkAlerts } from "./xp.mjs?v=20261222-naofez3";
-import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261222-naofez3";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261222-convite1";
 import { mountAcademy, refreshAcademy, refreshLessonCard, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261222-continuar1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { buildTeamAreas, normalizeIdeals, areaStatus, IDEAL_MAX } from "./equipe-areas.mjs?v=20261222-atalhos1";
@@ -1370,6 +1371,7 @@ function dashboardTemplate(){
  const night=workDayKeyAt();
  return `<div class="welcome-row"><div><div class="eyebrow">ROTINA DO DIA</div><h1>Hoje</h1><p class="muted">Noite de ${escapeHtml(nightLabel(night))}${night!==todayKey()?" (até as 6h vale a noite anterior)":""}.</p></div><div><button class="btn btn-outline" id="refreshDashboard" type="button">Atualizar</button></div></div>
  <div id="dashReservations"></div>
+ <div id="dashPushInvite"></div>
  <div id="dashFeedback"></div>
  <div id="dashCustomerBirthdays"></div>
  <div id="dashAbsences"></div>
@@ -1407,7 +1409,7 @@ function bindDashboard(){
   const all=event.target.closest("[data-absence-seen-all]");if(all)markAbsencesSeen([...document.querySelectorAll("#dashAbsences [data-absence-seen]")].map(b=>b.dataset.absenceSeen),all);
  });
  document.getElementById("dashApprovals").addEventListener("click",async event=>{const b=event.target.closest("[data-dash-approve]");if(!b)return;await approveEmployee(b.dataset.dashApprove,b);loadDashboard();});
- bindServiceForm();bindPayScreen();loadDashboard();loadDashWeather();watchDashReservations();
+ bindServiceForm();bindPayScreen();loadDashboard();loadDashWeather();watchDashReservations();mountAdminPushInvite(document.getElementById("dashPushInvite"),auth.currentUser?.uid);
 }
 // Aviso "Nova reserva" no topo da rotina do dia: pedidos do site a confirmar, em tempo real.
 // Mesma consulta da tela Reservas (source + status). Toca o plim quando chega um pedido com a tela aberta.

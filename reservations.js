@@ -13,7 +13,7 @@ import {
 import { buildOperationMonth, staffNeeded, dayTeamSummary, dayUnavailable, staffingPickerRows, scaleNeedNote } from "./operacao-mes.mjs?v=20261222-atalhos1";
 import { attendanceOf, canMarkAttendance, askedBeforeNotice, contactFromText } from "./clientes.mjs?v=20261222-aniversario1";
 import { openCustomers, bindCustomerAutofill, forgetCustomers } from "./clientes.js?v=20261222-aniversario1";
-import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261218-reservas1";
+import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261222-convite1";
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";
 const RESERVATION_CLIENT_ID = "530429354017-osvrb5jbl0dv69bmvus4q6eheeodj9c9.apps.googleusercontent.com";
@@ -781,7 +781,7 @@ function renderPendingSite() {
       } catch (error) {
         pushStatus.textContent = error.message || "Não foi possível configurar os avisos.";
       } finally { pushButton.disabled = false; }
-    }, { once: true });
+    });
   }
 }
 async function confirmSiteReservation(id) {

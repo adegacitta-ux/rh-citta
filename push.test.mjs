@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pushSupport, addToken, removeToken, PUSH_MAX_TOKENS } from "./push.mjs";
+import { pushSupport, addToken, removeToken, PUSH_MAX_TOKENS, reservationInvite } from "./push.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./functions/xp-aviso.mjs";
 
 const base = { hasSW: true, hasPush: true, hasNotification: true, permission: "default", isIOS: false, standalone: false };
@@ -41,4 +41,12 @@ test("aviso de XP: correções para mais, outros negativos e inativos não avisa
   assert.equal(xpNotice({ employeeId: "e", eventType: "recognition", points: 5, status: "void" }, 10), null);
   assert.equal(xpNotice(null, 10), null);
   assert.ok(DEAD_TOKEN_CODES.includes("messaging/registration-token-not-registered"));
+});
+
+test("convite de reservas em Hoje: só aparece para quem ainda pode ativar", () => {
+  assert.equal(reservationInvite("desligado", false).canEnable, true);
+  assert.equal(reservationInvite("ligado", false), null);
+  assert.equal(reservationInvite("sem-suporte", false), null);
+  assert.equal(reservationInvite("desligado", true), null, "tocou em Agora não");
+  for (const s of ["ios-instalar", "bloqueado"]) assert.equal(reservationInvite(s, false).canEnable, false, s);
 });

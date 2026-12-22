@@ -3,7 +3,7 @@
 // Quem manda o aviso é a Cloud Function xpNoCelular (functions/index.js).
 import { firebaseApp as app, db } from "./firebase.js";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { pushSupport, addToken, removeToken } from "./push.mjs?v=20261213-push1";
+import { pushSupport, addToken, removeToken } from "./push.mjs?v=20261222-convite1";
 
 // Chave pública de push da Web (Firebase Console › Configurações do projeto › Cloud Messaging ›
 // Certificados push da Web). É pública por natureza. Vazia = cartão de avisos escondido.
@@ -11,7 +11,7 @@ export const VAPID_KEY = "BIq9aagKw4pLhHI5_UKvvJIHv6wyzY-T2FTENjWkexbSyzYtpWmu26
 const PUSH = "push_tokens";
 const localKey = (emp) => "rhCittaPush:" + emp;
 
-function env() {
+export function env() {
   const ua = navigator.userAgent || "";
   const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   let standalone = window.navigator.standalone === true;
