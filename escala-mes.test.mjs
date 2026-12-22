@@ -216,3 +216,9 @@ test("não posso em dia escalado: escalas que viram Não vou", async () => {
   assert.deepEqual(shiftsToDeclineOn(shifts, "2026-12-26"), []);
   assert.deepEqual(shiftsToDeclineOn(null, "2026-12-21"), []);
 });
+
+test("planMonthShifts: dia sem expediente fica de fora para todos", () => {
+  const plan = planMonthShifts({ employeeIds: ["a", "b"], dates: ["2026-12-17", "2026-12-24"], closed: date => date === "2026-12-24" });
+  assert.deepEqual(plan.create.map(x => x.uid + x.date), ["a2026-12-17", "b2026-12-17"]);
+  assert.deepEqual(plan.skipped.map(x => x.uid + " " + x.reason), ["a sem expediente", "b sem expediente"]);
+});

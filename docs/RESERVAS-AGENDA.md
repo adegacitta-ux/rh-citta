@@ -179,3 +179,16 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
   O RH guarda só que o pedido foi aberto; a resposta fica na conversa do WhatsApp. A tela **Hoje** avisa quantos faltam.
   Regras do Google: pedir a todos do mesmo jeito (nunca só a quem gostou), sem brinde ou desconto em troca e sem pedir nota ou texto
   (https://support.google.com/contributionpolicy/answer/7400114). Não mudar a mensagem ou o filtro contra isso.
+
+## Dia sem expediente (22/12/2026)
+
+Em Reservas, na visão mensal (tocar no dia) ou no topo da visão diária, **Marcar sem expediente** fecha uma data só, com motivo
+opcional que o cliente vê. **Voltar a abrir** desfaz.
+
+- Fica em `reservation_public/config`, campo `closedDates: { "AAAA-MM-DD": motivo }`. É público: não escrever nada interno no motivo.
+- O formulário do site recusa a data, e as regras do Firestore também (`reservationDateOk`).
+- Calendário mensal mostra "Fechado"; o dia não conta como falta de equipe nem aparece no aviso de Hoje.
+- Escala avisa e pede confirmação ao escalar ou repetir a semana; no "Fixo no mês" o dia fica de fora.
+- Nada é cancelado sozinho: reservas e escalas que já existiam aparecem no aviso do dia para a gestão resolver.
+- "Dias da semana fechados" segue igual e só vale para as reservas do site.
+- **Salvar página** grava com `merge` para não apagar os dias marcados.

@@ -182,3 +182,20 @@ test("confirmação sem telefone abre o WhatsApp para escolher o contato", () =>
   assert.ok(link.startsWith("https://wa.me/?text=Ol%C3%A1%2C%20Bianca"));
   assert.ok(decodeURIComponent(link).includes("*confirmada*"));
 });
+
+test("dias sem expediente: normaliza, recusa só a data marcada e mostra o motivo", async () => {
+  const { normalizeClosedDates, isClosedDate, closedDateLabel } = await import("./reservas-publico.mjs");
+  assert.deepEqual(normalizeClosedDates({ "2026-12-25": " Natal ", "2026-12-24": 5, lixo: "x" }), { "2026-12-24": "", "2026-12-25": "Natal" });
+  for (const raw of [null, undefined, "x", ["2026-12-24"]]) assert.deepEqual(normalizeClosedDates(raw), {});
+  assert.equal(normalizeClosedDates({ "2026-12-25": "x".repeat(99) })["2026-12-25"].length, 60);
+  assert.deepEqual(normalizeConfig(null).closedDates, {});
+  const c = normalizeConfig({ open: true, maxPeoplePerNight: 20, closedDates: { "2026-12-24": "", "2026-12-25": "Natal" } });
+  assert.equal(dateProblem(c, "2026-12-25", TODAY), "Não vamos abrir em Sex, 25/12/2026 (Natal). Escolha outra data.");
+  assert.equal(dateProblem(c, "2026-12-24", TODAY), "Não vamos abrir em Qui, 24/12/2026. Escolha outra data.");
+  assert.equal(dateProblem(c, "2026-12-31", TODAY), ""); // outra quinta continua aberta
+  assert.equal(isClosedDate(c.closedDates, "2026-12-24"), true);
+  assert.equal(isClosedDate(undefined, "2026-12-24"), false);
+  assert.equal(closedDateLabel(c.closedDates, "2026-12-25"), "Sem expediente (Natal)");
+  assert.equal(closedDateLabel(c.closedDates, "2026-12-24"), "Sem expediente");
+  assert.equal(closedDateLabel(c.closedDates, "2026-12-26"), "");
+});

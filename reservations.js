@@ -4,13 +4,14 @@ import { parsePeopleCount, adjustedSiteReservationCount } from "./reservas-edica
 import {
   normalizeConfig, DEFAULT_FAQ, WEEKDAYS, PUBLIC_RESERVATION_URL, autoReplyText,
   formatPhoneBR, whatsappLink, confirmationLink, holdAnswer, formatDateBR, reminderLink, phoneInText,
-  ARRIVAL_WINDOW, ARRIVAL_WINDOW_SHORT, rejectionMessage, cancellationMessage, alternativeMessage, messageLink
-} from "./reservas-publico.mjs?v=20261221-manualwhats1";
+  ARRIVAL_WINDOW, ARRIVAL_WINDOW_SHORT, rejectionMessage, cancellationMessage, alternativeMessage, messageLink,
+  CLOSED_REASON_MAX, isClosedDate, closedDateLabel
+} from "./reservas-publico.mjs?v=20261222-semexpediente1";
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { buildOperationMonth, staffNeeded, dayTeamSummary, dayUnavailable, staffingPickerRows, scaleNeedNote } from "./operacao-mes.mjs?v=20261222-semequipe1";
+import { buildOperationMonth, staffNeeded, dayTeamSummary, dayUnavailable, staffingPickerRows, scaleNeedNote } from "./operacao-mes.mjs?v=20261222-semexpediente1";
 import { attendanceOf, canMarkAttendance, askedBeforeNotice, contactFromText } from "./clientes.mjs?v=20261222-opiniao1";
 import { openCustomers, bindCustomerAutofill, forgetCustomers } from "./clientes.js?v=20261222-opiniao1";
 import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261222-convite1";
@@ -37,6 +38,7 @@ let monthlyShifts = [];
 let monthlyEmployeeNames = {}, monthlyEmployeeRoles = {};
 let monthlyUnavailable = [];
 let selectedOperationDay = "";
+let closedFormDate = ""; // dia com o quadro "Marcar sem expediente" aberto
 let currentMonth = "";
 let reservationRowClickHandler = null;
 let pendingSiteUnsubscribe = null;
@@ -357,7 +359,7 @@ async function loadMonthlyData() {
 function operationMonth() {
   return buildOperationMonth({
     month: currentMonth, reservations: monthlyReservations, settings: monthlySettings,
-    shifts: monthlyShifts, unavailable: monthlyUnavailable, names: monthlyEmployeeNames, roles: monthlyEmployeeRoles,
+    shifts: monthlyShifts, unavailable: monthlyUnavailable, names: monthlyEmployeeNames, roles: monthlyEmployeeRoles, closedDates: publicConfig.closedDates,
     fromDate: todayInSaoPaulo()
   });
 }
@@ -367,6 +369,7 @@ function sentenceCase(text) {
 }
 function operationDayAriaLabel(day) {
   const parts = [dateLabel(day.date)];
+  if (day.closed) parts.push(closedDateLabel(publicConfig.closedDates, day.date));
   parts.push(day.booking.people + " pessoas previstas");
   parts.push(day.team.scheduled + " na escala de " + day.need.total + " necessários");
   if (day.team.pending) parts.push(day.team.pending + " sem resposta");
@@ -392,9 +395,9 @@ function renderMonthlyView() {
     const flags = (day.team.pending ? '<span class="op-flag op-flag-pending">⏳' + day.team.pending + '</span>' : '') +
       (day.team.declined ? '<span class="op-flag op-flag-declined">✕' + day.team.declined + '</span>' : '') +
       (day.off.length ? '<span class="op-flag op-flag-off">🚫' + day.off.length + '</span>' : '');
-    const team = day.status === "none" ? '' :
+    const team = day.closed ? '<span class="op-closed">Fechado</span>' : day.status === "none" ? '' :
       '<span class="op-team op-team-' + day.status + '"><b>' + day.team.scheduled + '/' + day.need.total + '</b><small class="op-long"> equipe</small></span>';
-    html += '<button type="button" class="reservation-month-day ' + level + (day.date === today ? ' is-today' : '') + (day.date === selectedOperationDay ? ' is-selected' : '') +
+    html += '<button type="button" class="reservation-month-day ' + level + (day.closed ? ' is-closed' : '') + (day.date === today ? ' is-today' : '') + (day.date === selectedOperationDay ? ' is-selected' : '') +
       '" data-select-operation-day="' + day.date + '" aria-pressed="' + (day.date === selectedOperationDay) + '" aria-label="' + escapeHtml(operationDayAriaLabel(day)) + '">' +
       '<span class="reservation-month-day-number">' + Number(day.date.slice(8)) + '</span>' +
       '<strong class="op-people' + (people ? '' : ' is-zero') + '">' + (people ? people : '–') + (people ? '<small class="op-long"> pessoas</small>' : '') + '</strong>' +
@@ -446,10 +449,83 @@ function renderOperationDayDetail(data) {
   host.innerHTML = '<div class="op-detail-head"><div><div class="eyebrow">DIA SELECIONADO</div><h3>' + escapeHtml(sentenceCase(dateLabel(day.date))) + '</h3></div>' +
     '<div class="op-detail-actions"><button type="button" class="btn btn-dark btn-small" data-open-reservation-day="' + day.date + '">Ver reservas do dia</button>' +
     '<button type="button" class="btn btn-outline btn-small" data-open-scale-day="' + day.date + '" data-scale-note="' + escapeHtml(scaleNeedNote(day.need, day.team.scheduled)) + '">Montar escala</button></div></div>' +
+    closedDayBox(day.date, { reservations: b.reservations, people: b.booked, scheduled: day.team.scheduled }) +
     '<div class="op-detail-grid">' +
     '<section><h4>Reservas · ' + b.people + ' pessoas previstas</h4><ul class="op-lines">' + bookingLines + '</ul></section>' +
     '<section><h4>Equipe · ' + day.team.scheduled + ' de ' + day.need.total + ' necessários</h4><div class="op-roles">' + roles + '</div>' + people + '</section>' +
     '<section><h4>Indisponíveis · ' + day.off.length + '</h4>' + off + '</section></div>';
+}
+// Dia sem expediente: marca em reservation_public/config (closedDates). O site deixa de aceitar pedidos na data;
+// reservas e escalas que já existem não são canceladas, só mostradas aqui para a gestão resolver.
+function closedDayPending({ reservations, people, scheduled }) {
+  return [
+    reservations ? reservations + (reservations === 1 ? " reserva" : " reservas") + (people ? " (" + people + (people === 1 ? " pessoa)" : " pessoas)") : "") : "",
+    scheduled ? scheduled + (scheduled === 1 ? " pessoa na escala" : " pessoas na escala") : ""
+  ].filter(Boolean).join(" e ");
+}
+function closedDayBox(date, counts) {
+  const past = date < todayInSaoPaulo();
+  const label = closedDateLabel(publicConfig.closedDates, date);
+  const pending = closedDayPending(counts);
+  const warn = text => '<p class="closed-day-warn">⚠ ' + escapeHtml(text) + '</p>';
+  if (label) return '<div class="closed-day is-closed"><div><b>' + escapeHtml(label) + '</b><small>O site não aceita pedidos para esta data.</small></div>' +
+    (past ? '' : '<button type="button" class="btn btn-outline btn-small" data-reopen-day="' + date + '">Voltar a abrir</button>') +
+    (pending && !past ? warn("Ainda há " + pending + ". Nada foi cancelado: avise os clientes e a equipe.") : '') + '</div>';
+  if (past) return "";
+  if (closedFormDate !== date) return '<div class="closed-day"><button type="button" class="btn btn-outline btn-small" data-close-day-form="' + date + '">Marcar sem expediente</button></div>';
+  return '<div class="closed-day is-form"><label>Motivo (opcional, o cliente vê no site)<input data-close-day-reason maxlength="' + CLOSED_REASON_MAX + '" placeholder="Ex.: Natal"></label>' +
+    (pending ? warn("Este dia já tem " + pending + ". Nada será cancelado sozinho.") : '') +
+    '<div class="closed-day-actions"><button type="button" class="btn btn-dark btn-small" data-close-day="' + date + '">Marcar ' + date.slice(8) + '/' + date.slice(5, 7) + ' sem expediente</button>' +
+    '<button type="button" class="btn btn-outline btn-small" data-close-day-cancel>Cancelar</button></div></div>';
+}
+function renderClosedDay() {
+  const host = document.getElementById("reservationClosedDay");
+  if (!host) return;
+  const counts = reservationCounts();
+  const team = dayTeam(expectedPeople());
+  host.innerHTML = closedDayBox(currentDate, { reservations: counts.activeReservations, people: counts.booked, scheduled: team ? team.scheduled : 0 });
+}
+function renderClosedDayViews() {
+  renderClosedDay();
+  if (!document.getElementById("reservationMonthlyView").hidden) renderMonthlyView();
+}
+async function setClosedDay(date, reason) {
+  // merge: grava só esta data, sem mexer no resto da configuração da página. reason null = volta a abrir.
+  await setDoc(doc(db, "reservation_public", "config"), {
+    closedDates: { [date]: reason === null ? deleteField() : reason.trim().slice(0, CLOSED_REASON_MAX) },
+    updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid
+  }, { merge: true });
+  closedFormDate = "";
+  // Relê só as datas: o quadro da página pode estar com edições ainda não salvas.
+  const snap = await getDoc(doc(db, "reservation_public", "config"));
+  publicConfig.closedDates = normalizeConfig(snap.data()).closedDates;
+  renderClosedDayViews();
+  setStatus(formatDateBR(date) + (reason === null ? " voltou a ser dia normal." : " marcado como sem expediente. O site não aceita pedidos nessa data."), false);
+}
+async function onClosedDayClick(event) {
+  const open = event.target.closest("[data-close-day-form]");
+  const save = event.target.closest("[data-close-day]");
+  const reopen = event.target.closest("[data-reopen-day]");
+  if (open) {
+    const box = open.closest(".closed-day").parentElement;
+    closedFormDate = open.dataset.closeDayForm;
+    renderClosedDayViews();
+    box.querySelector("[data-close-day-reason]")?.focus();
+    return;
+  }
+  if (event.target.closest("[data-close-day-cancel]")) { closedFormDate = ""; renderClosedDayViews(); return; }
+  const button = save || reopen;
+  if (!button) return;
+  const box = button.closest(".closed-day");
+  button.disabled = true;
+  try {
+    await setClosedDay(save ? save.dataset.closeDay : reopen.dataset.reopenDay, save ? box.querySelector("[data-close-day-reason]").value : null);
+  } catch (error) {
+    console.error(error);
+    button.disabled = false;
+    box.querySelector(".form-error")?.remove();
+    box.insertAdjacentHTML("beforeend", '<p class="form-error">Não foi possível salvar. Confira a internet e tente de novo.</p>');
+  }
 }
 function setReservationView(view, contact = null) {
   document.getElementById("reservationDailyView").hidden = view !== "daily";
@@ -558,6 +634,7 @@ function renderReservationData() {
     '<article class="stat-card"><div class="stat-top"><span>Público usado no cálculo</span><span>◎</span></div><strong>' + expected + '</strong><small>Reservas + clientes sem reserva estimados</small></article>'
   ].join("");
   walkInsInput.value = walkIns;
+  renderClosedDay();
   const team = dayTeam(expected);
   staffing.innerHTML = '<div class="reservation-staff-summary"><div><span class="eyebrow">PÚBLICO DE REFERÊNCIA</span><strong>' + expected + ' pessoas</strong><small>' +
     "Considera todas as reservas com quantidade informada + clientes sem reserva." +
@@ -861,8 +938,8 @@ function renderPublicPanel() {
     '<label>Máximo por reserva<input id="rvAdminMaxRes" type="number" min="1" max="100" value="' + c.maxPeoplePerReservation + '"></label>' +
     '<label>Reservas até quantos dias à frente<input id="rvAdminDays" type="number" min="1" max="180" value="' + c.daysAhead + '"></label>' +
     '<p class="wide muted rv-admin-arrival">Sem horário marcado: a página avisa que o cliente pode chegar ' + escapeHtml(ARRIVAL_WINDOW) + '.</p></div>' +
-    '<div class="rv-admin-days"><span>Dias fechados (sem reserva)</span><div>' + WEEKDAYS.map((label, day) =>
-      '<label><input type="checkbox" data-closed-day="' + day + '"' + (c.closedWeekdays.includes(day) ? ' checked' : '') + '> ' + label + '</label>').join("") + '</div></div>' +
+    '<div class="rv-admin-days"><span>Dias da semana fechados (sem reserva)</span><div>' + WEEKDAYS.map((label, day) =>
+      '<label><input type="checkbox" data-closed-day="' + day + '"' + (c.closedWeekdays.includes(day) ? ' checked' : '') + '> ' + label + '</label>').join("") + '</div><small class="muted">Para fechar só uma data (ex.: Natal), abra o dia na Visão mensal e toque em “Marcar sem expediente”.</small></div>' +
     '<div class="rv-admin-faqs"><span>Dúvidas frequentes (aparecem recolhidas na página)</span><div id="rvAdminFaqList">' + c.faq.map(publicFaqRow).join("") + '</div>' +
     '<button type="button" class="text-button" id="rvAdminAddFaq">+ Adicionar pergunta</button></div>' +
     '<div class="rv-admin-actions"><button type="button" class="btn btn-dark" id="rvAdminSave">Salvar página</button><span id="rvAdminStatus" class="muted" role="status"></span></div>' +
@@ -891,7 +968,7 @@ async function savePublicConfig() {
   await setDoc(doc(db, "reservation_public", "config"), {
     open, maxPeoplePerNight: cap, maxPeoplePerReservation: maxRes, daysAhead: days, times, closedWeekdays: closed, faq,
     updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid
-  });
+  }, { merge: true }); // merge: preserva os dias sem expediente (closedDates), marcados no calendário
   await loadPublicConfig();
   renderPublicPanel();
   document.getElementById("publicReservationPanel").open = true;
@@ -946,6 +1023,7 @@ async function createRhReservation() {
       || name.length < 2 || !Number.isInteger(people) || people < 1 || people > 300) {
     setStatus("Preencha data, nome e uma quantidade de 1 a 300 pessoas.", true); return;
   }
+  if (isClosedDate(publicConfig.closedDates, date) && !confirm(formatDateBR(date) + " está marcado como sem expediente. Salvar a reserva mesmo assim?")) return;
   const ref = doc(collection(db, "reservations"));
   await setDoc(ref, { source:"rh_manual", date, time, name, phone, people, note, description:note, accessibilityNeeded, accessibilityNotes, tableNumber, status:"confirmed",
     calendarSyncStatus:"pending", createdAt:serverTimestamp(), updatedAt:serverTimestamp(), createdBy:auth.currentUser.uid });
@@ -1178,10 +1256,11 @@ export async function renderReservationsPage(container) {
     '<div class="reservation-view-switch"><button type="button" class="btn btn-outline active" id="showDailyReservations">Visão diária</button><button type="button" class="btn btn-outline" id="showMonthlyReservations">Visão mensal</button><button type="button" class="btn btn-outline" id="showCustomers">Clientes</button></div>' +
     '<section id="reservationCustomersView" hidden></section>' +
     '<section id="reservationDailyView">' +
+    '<div id="reservationClosedDay" aria-live="polite"></div>' +
     '<div class="stats-grid" id="reservationStats"><article class="stat-card"><div class="stat-top"><span>Reservas no dia</span></div><strong>—</strong></article></div>' +
     '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">LISTA DO DIA</div><h2>Reservas do dia</h2></div></div><div id="reservationList"><p class="muted">Carregando...</p></div></div>' +
     '<div class="panel reservation-planning-panel"><div><div class="eyebrow">PREVISÃO DE MOVIMENTO</div><h2>Clientes sem reserva</h2><p class="muted">Informe uma estimativa adicional para clientes que chegam sem reserva. Esse número será somado ao público previsto.</p></div><div class="reservation-walkin-control"><label>Clientes adicionais estimados<input id="walkInEstimate" type="number" min="0" max="1000" step="1" value="0"></label><button class="btn btn-outline" id="saveWalkIns" type="button">Salvar estimativa</button></div><div class="eyebrow">DIMENSIONAMENTO DE FREELANCERS</div><div id="reservationStaffing"><p class="muted">Calculando...</p></div></div></section>' +
-    '<section id="reservationMonthlyView" hidden><div class="panel reservation-month-panel"><div class="reservation-month-toolbar"><div><div class="eyebrow">OPERAÇÃO DO MÊS</div><h2 id="reservationMonthLabel">Mês</h2></div><div class="reservation-month-actions"><input id="reservationMonth" type="month"><button class="btn btn-dark" id="syncReservationsMonth" type="button">Importar mês</button></div></div><div class="reservation-month-summary" id="reservationMonthSummary"></div><div class="reservation-month-grid" id="reservationMonthlyCalendar"></div><p class="op-legend" aria-label="Legenda do calendário"><span><b>95</b> pessoas previstas</span><span><b class="op-team-ok">4/4</b> equipe escalada / necessária</span><span><b class="op-team-short">2/9</b> falta gente</span><span>⏳ sem resposta</span><span>✕ não vai</span><span>🚫 indisponível</span></p><div class="op-detail" id="operationDayDetail" aria-live="polite"></div><p class="muted reservation-month-note">Calendário único da operação: reservas, escala e indisponibilidades no mesmo lugar. Toque em um dia para ver o detalhe. A previsão mensal soma o público estimado de cada dia; não representa pessoas únicas.</p></div></section>';
+    '<section id="reservationMonthlyView" hidden><div class="panel reservation-month-panel"><div class="reservation-month-toolbar"><div><div class="eyebrow">OPERAÇÃO DO MÊS</div><h2 id="reservationMonthLabel">Mês</h2></div><div class="reservation-month-actions"><input id="reservationMonth" type="month"><button class="btn btn-dark" id="syncReservationsMonth" type="button">Importar mês</button></div></div><div class="reservation-month-summary" id="reservationMonthSummary"></div><div class="reservation-month-grid" id="reservationMonthlyCalendar"></div><p class="op-legend" aria-label="Legenda do calendário"><span><b>95</b> pessoas previstas</span><span><b class="op-team-ok">4/4</b> equipe escalada / necessária</span><span><b class="op-team-short">2/9</b> falta gente</span><span>⏳ sem resposta</span><span>✕ não vai</span><span>🚫 indisponível</span><span><b class="op-closed">Fechado</b> sem expediente</span></p><div class="op-detail" id="operationDayDetail" aria-live="polite"></div><p class="muted reservation-month-note">Calendário único da operação: reservas, escala e indisponibilidades no mesmo lugar. Toque em um dia para ver o detalhe. A previsão mensal soma o público estimado de cada dia; não representa pessoas únicas.</p></div></section>';
   currentDate = todayInSaoPaulo();
   currentMonth = currentDate.slice(0, 7);
   const dateInput = document.getElementById("reservationDate");
@@ -1227,6 +1306,9 @@ export async function renderReservationsPage(container) {
     const detail = document.getElementById("operationDayDetail");
     if (detail && detail.getBoundingClientRect().top > window.innerHeight - 120) detail.scrollIntoView({ behavior: "smooth", block: "start" });
   });
+  closedFormDate = "";
+  document.getElementById("reservationClosedDay").addEventListener("click", onClosedDayClick);
+  document.getElementById("operationDayDetail").addEventListener("click", onClosedDayClick);
   document.getElementById("operationDayDetail").addEventListener("click", async event => {
     const scale = event.target.closest("[data-open-scale-day]");
     if (scale) {
@@ -1336,7 +1418,7 @@ export async function renderReservationsPage(container) {
   reservationRowClickHandler = onRowClick;
   document.addEventListener("click", reservationRowClickHandler);
   bindPublicPanel();
-  try { await loadPublicConfig(); renderPublicPanel(); }
+  try { await loadPublicConfig(); renderPublicPanel(); renderClosedDayViews(); }
   catch (error) { console.error(error); setStatus("Não foi possível carregar a página de reservas: " + error.message, true); }
   try { await loadSavedData(); }
   catch (error) { console.error(error); setStatus("Não foi possível carregar os dados salvos: " + error.message, true); }

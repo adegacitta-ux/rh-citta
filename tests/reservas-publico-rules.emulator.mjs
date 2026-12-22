@@ -2,7 +2,7 @@
 // Roda no emulador (fora do `node --test`):
 //   node tests/reservas-publico-rules.emulator.mjs firestore.rules   (emulador do Firestore na porta 8080)
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, writeBatch, runTransaction, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, writeBatch, runTransaction, serverTimestamp, deleteField } from "firebase/firestore";
 import { readFileSync } from "node:fs";
 
 const env = await initializeTestEnvironment({
@@ -139,6 +139,17 @@ await seed({ open: false });
 await check("NÃO reserva com página fechada", assertFails(book(anon)));
 await seed({ closedWeekdays: [weekday(D)] });
 await check("dia da semana (domingo=0) confere com o celular", assertFails(book(anon)));
+
+// Dias sem expediente (22/12/2026): closedDates = { data: motivo }. Sem o campo, tudo segue como antes.
+await seed({ closedDates: { [D]: "", [LAST]: "Natal" } });
+await check("NÃO em data sem expediente", assertFails(book(anon)));
+await check("NÃO em data sem expediente com motivo", assertFails(book(anon, { date: LAST })));
+await check("data que não foi marcada continua aberta", assertSucceeds(book(anon, { date: spDate(5) })));
+await check("público NÃO marca dia sem expediente", assertFails(setDoc(doc(anon, "reservation_public/config"), { closedDates: {} }, { merge: true })));
+await check("colaborador NÃO marca dia sem expediente", assertFails(setDoc(doc(ana, "reservation_public/config"), { closedDates: {} }, { merge: true })));
+await check("RH desmarca o dia", assertSucceeds(setDoc(doc(admin, "reservation_public/config"), { closedDates: { [D]: deleteField() } }, { merge: true })));
+await check("depois de desmarcar aceita de novo", assertSucceeds(book(anon)));
+await check("a outra data segue fechada", assertFails(book(anon, { date: LAST })));
 
 await env.cleanup();
 console.log(`\n${ok} OK, ${fail} FALHOU`);

@@ -46,12 +46,14 @@ export function fullWeekdays(monthKey, dates, fromKey = "") {
 }
 
 // Monta o que será criado. busy/off: (date) => Set de ids já escalados / que avisaram que não podem.
-export function planMonthShifts({ employeeIds = [], dates = [], busy = () => new Set(), off = () => new Set() } = {}) {
+// closed: (date) => true quando o dia foi marcado como sem expediente.
+export function planMonthShifts({ employeeIds = [], dates = [], busy = () => new Set(), off = () => new Set(), closed = () => false } = {}) {
   const create = [], skipped = [];
   const sorted = [...new Set(dates)].sort();
   for (const uid of employeeIds) {
     for (const date of sorted) {
-      if (off(date).has(uid)) skipped.push({ uid, date, reason: "não pode" });
+      if (closed(date)) skipped.push({ uid, date, reason: "sem expediente" });
+      else if (off(date).has(uid)) skipped.push({ uid, date, reason: "não pode" });
       else if (busy(date).has(uid)) skipped.push({ uid, date, reason: "já escalado" });
       else create.push({ uid, date });
     }
