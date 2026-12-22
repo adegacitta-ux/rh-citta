@@ -47,6 +47,7 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 ### Avisos de novas reservas
 - A lista de pedidos do site é atualizada em tempo real no painel de Reservas.
 - O administrador pode ativar ou desativar os avisos push em cada aparelho no próprio painel.
+- A tela **Hoje** convida a ativar os avisos enquanto o aparelho não tiver ativado. "Agora não" esconde o convite só naquele aparelho; o botão continua em Reservas.
 - Quando uma nova solicitação pública é criada, a Cloud Function `novaReservaNoCelular` envia um aviso aos aparelhos registrados dos administradores. O aviso não inclui telefone nem observações do cliente.
 - Para habilitar em produção, publique as Firestore Rules atualizadas e faça o deploy das Cloud Functions. A chave VAPID já é a mesma usada pelos avisos de XP.
 - O navegador precisa permitir notificações. No iPhone, o push exige iOS/iPadOS compatível e o RH Città instalado na Tela de Início; no Android, use Chrome/Edge com permissão concedida.

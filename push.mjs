@@ -22,3 +22,14 @@ export function addToken(tokens = [], token) {
 export function removeToken(tokens = [], token) {
   return (Array.isArray(tokens) ? tokens : []).filter((t) => t !== token);
 }
+
+// Convite da tela Hoje (gestão) para receber as novas reservas do site neste aparelho.
+// state = "ligado" | "desligado" | "ios-instalar" | "bloqueado" | "sem-suporte". null = não mostra nada.
+export function reservationInvite(state, dismissed) {
+  if (dismissed) return null;
+  const title = "Receba as novas reservas neste aparelho";
+  if (state === "desligado") return { title, detail: "O aviso chega na hora, mesmo com o RH fechado.", canEnable: true };
+  if (state === "ios-instalar") return { title, detail: "No iPhone, os avisos só funcionam pelo app na Tela de Início: no Safari, toque em Compartilhar › Adicionar à Tela de Início e abra o RH por lá.", canEnable: false };
+  if (state === "bloqueado") return { title, detail: "As notificações estão bloqueadas neste aparelho. Libere nas configurações do navegador e abra o RH de novo.", canEnable: false };
+  return null;
+}
