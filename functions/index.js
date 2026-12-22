@@ -1,6 +1,7 @@
 // Funções do RH Città (plano Blaze):
 // 1) reservas do site e reservas manuais do RH -> evento na agenda do Google adegacitta@gmail.com;
 // 1b) a cada 15 min, soma as reservas digitadas direto na agenda (lotação do site conta site + agenda);
+// 1c) pedido novo do site -> aviso no celular da gestão (novaReservaNoCelular) e e-mail (novaReservaPorEmail);
 // 2) XP novo -> aviso no celular do colaborador que ligou os avisos (xpNoCelular);
 // 2b) escala nova -> aviso no celular do colaborador que ligou os avisos (escalaNoCelular);
 // 2c) todo dia ao meio-dia -> lembrete a quem está escalado para amanhã e não respondeu (lembreteEscalaVespera);
@@ -13,7 +14,7 @@ import { setGlobalOptions } from "firebase-functions/v2";
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { defineString } from "firebase-functions/params";
+import { defineSecret, defineString } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
@@ -23,6 +24,7 @@ import { CALENDAR_ID, eventIdFor, eventSummary, isCalendarManagedReservation, re
   calendarCountsByDate, addRhManualReservations, countChanges, plusDays, TIME_ZONE, buildDailyReservationsEvent, dailyReservationsEventId, pickDailyReservationsEvent,
   importedReservationFields, isImportableEvent, vanishedImportedIds } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
+import { enviarReservaEmail } from "./reserva-email.mjs";
 import { escalaNotice, recentNewShifts } from "./escala-aviso.mjs";
 import { enviarLembretes } from "./escala-lembrete.mjs";
 import { enviarLembretesAcademia } from "./academia-lembrete.mjs";
@@ -262,9 +264,6 @@ export const lotacaoDaAgenda = onSchedule({ schedule: "every 15 minutes", timeZo
   logger.info("Lotação da agenda", { events: events.length, dates: Object.keys(counts).length, changed: changes.length });
 });
 
-// XP novo (tarefa aprovada, reconhecimento, horas, pontualidade) -> aviso no celular.
-// Só para quem tocou em "Ativar avisos" (tokens em push_tokens/{colaborador}). Aparelho que não
-// recebe mais é tirado da lista. Mensagem só com dados: o service worker do app (sw.js) mostra o aviso.
 // Notifica os administradores quando chega uma nova solicitação pelo site.
 export const novaReservaNoCelular = onDocumentCreated("reservations/{reservationId}", async event => {
   const reservation = event.data?.data();
@@ -296,6 +295,29 @@ export const novaReservaNoCelular = onDocumentCreated("reservations/{reservation
   logger.info("Aviso de nova reserva", { reservationId: event.params.reservationId, sent, failed, removed });
 });
 
+// Pedido novo do site -> e-mail à gestão, como reserva do aviso no celular. Função separada: falha no
+// e-mail não atrapalha o aviso nem a agenda. Sai da conta CALENDAR_ID com senha de app (Secret Manager).
+const EMAIL_PARA = defineSecret("RESERVA_EMAIL_PARA");
+const EMAIL_SENHA = defineSecret("RESERVA_EMAIL_SENHA");
+export const novaReservaPorEmail = onDocumentCreated({ document: "reservations/{reservationId}", secrets: [EMAIL_PARA, EMAIL_SENHA], retry: true, timeoutSeconds: 60 }, async event => {
+  const reservationId = event.params.reservationId;
+  try {
+    const result = await enviarReservaEmail({
+      reservation: event.data?.data(), from: CALENDAR_ID, to: EMAIL_PARA.value(), password: EMAIL_SENHA.value(),
+      createdAt: Date.parse(event.time), now: Date.now(),
+      criarTransporte: async options => (await import("nodemailer")).default.createTransport(options),
+    });
+    if (result.status === "senha-recusada") logger.error("E-mail de reserva: o Google recusou a senha de app", { reservationId });
+    else if (result.status !== "ignorada") logger.info("E-mail de reserva", { reservationId, ...result });
+  } catch (error) {
+    logger.error("E-mail de reserva falhou, vai tentar de novo", { reservationId, code: error?.code });
+    throw error;
+  }
+});
+
+// XP novo (tarefa aprovada, reconhecimento, horas, pontualidade) -> aviso no celular.
+// Só para quem tocou em "Ativar avisos" (tokens em push_tokens/{colaborador}). Aparelho que não
+// recebe mais é tirado da lista. Mensagem só com dados: o service worker do app (sw.js) mostra o aviso.
 export const xpNoCelular = onDocumentCreated("gamificationEvents/{eventId}", async event => {
   const ev = event.data && event.data.data();
   if (!ev || !ev.employeeId) return;
