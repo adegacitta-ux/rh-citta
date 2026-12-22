@@ -3,6 +3,7 @@
 // 1b) a cada 15 min, soma as reservas digitadas direto na agenda (lotação do site conta site + agenda);
 // 2) XP novo -> aviso no celular do colaborador que ligou os avisos (xpNoCelular);
 // 2b) escala nova -> aviso no celular do colaborador que ligou os avisos (escalaNoCelular);
+// 2c) todo dia ao meio-dia -> lembrete a quem está escalado para amanhã e não respondeu (lembreteEscalaVespera);
 // 3) Academia: corrige a avaliação no servidor e credita XP e R$ por aula (academiaCorrigir).
 // A agenda precisa estar compartilhada com a conta de serviço da função ("Fazer alterações nos eventos").
 // Passo a passo: docs/RESERVAS-AGENDA.md
@@ -21,6 +22,7 @@ import { CALENDAR_ID, eventIdFor, eventSummary, isCalendarManagedReservation, re
   importedReservationFields, isImportableEvent, vanishedImportedIds } from "./agenda.mjs";
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 import { escalaNotice, recentNewShifts } from "./escala-aviso.mjs";
+import { enviarLembretes } from "./escala-lembrete.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
 import { updateReservationDescription } from "./reservas-diarias.mjs";
 // Cópia local: o deploy envia só a pasta functions/ (um import de "../" quebraria todas as funções).
@@ -338,6 +340,17 @@ export const escalaNoCelular = onDocumentCreated("shifts/{shiftId}", async event
   res.responses.forEach((r, i) => { if (!r.success && DEAD_TOKEN_CODES.includes(r.error && r.error.code)) dead.push(tokens[i]); });
   if (dead.length) await tokSnap.ref.update({ tokens: FieldValue.arrayRemove(...dead) }).catch(() => {});
   logger.info("Aviso de escala", { shiftId: event.params.shiftId, count: recent.length, sent: res.successCount, failed: res.failureCount, removed: dead.length });
+});
+
+// Véspera, ao meio-dia: lembra quem está escalado(a) para amanhã e ainda não tocou em Vou nem Não vou.
+export const lembreteEscalaVespera = onSchedule({ schedule: "0 12 * * *", timeZone: TIME_ZONE, timeoutSeconds: 120 }, async () => {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+  const date = plusDays(today, 1);
+  const total = await enviarLembretes({
+    db: getFirestore(), messaging: getMessaging(), date, arrayRemove: FieldValue.arrayRemove,
+    onError: (employeeId, error) => logger.error("Lembrete da véspera falhou", { employeeId, message: error?.message }),
+  });
+  logger.info("Lembrete da véspera", { date, ...total });
 });
 
 // Academia: o celular manda as respostas; a nota, o XP e o R$ por aula saem daqui (gabarito só no servidor).
