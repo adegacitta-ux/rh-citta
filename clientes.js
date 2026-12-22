@@ -1,11 +1,12 @@
 // Aba Clientes da tela Reservas (só gestão). Regras puras em clientes.mjs; documentação em docs/RESERVAS-AGENDA.md.
 import { auth, db } from "./firebase.js";
 import { collection, doc, getDocs, setDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { buildCustomers, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart } from "./clientes.mjs?v=20261222-clientes1";
+import { attendanceOf, canMarkAttendance, buildCustomers, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart } from "./clientes.mjs?v=20261222-presenca1";
 import { formatPhoneBR, whatsappLink, formatDateBR, saoPauloToday } from "./reservas-publico.mjs?v=20261221-manualwhats1";
 
 const STATUS = { pending: "a confirmar", confirmed: "confirmada", arrived: "compareceu", cancelled: "cancelada", released: "liberada" };
 const INTRO = "Montado sozinho com os pedidos do site e as reservas do RH que têm WhatsApp. Só a gestão vê.";
+const ATTENDANCE = { came: "veio", no_show: "não veio" };
 let customers = [];
 let loading = null;
 
@@ -29,14 +30,19 @@ export function loadCustomers(fresh = false) {
   return loading;
 }
 
+function historyState(reservation) {
+  const attendance = canMarkAttendance(reservation, saoPauloToday()) ? ATTENDANCE[attendanceOf(reservation)] : "";
+  return attendance || STATUS[reservation.status] || reservation.status || "";
+}
 function customerRow(item) {
   const summary = [
     item.visits ? plural(item.visits, "visita", "visitas") + ", última em " + formatDateBR(item.lastDate) : "Nenhuma visita ainda",
+    item.missed ? plural(item.missed, "falta", "faltas") : "",
     item.nextDate ? "próxima: " + formatDateBR(item.nextDate) : "",
     item.birthday ? "🎂 " + formatBirthday(item.birthday) : ""
   ].filter(Boolean).join(" · ");
   const history = item.history.length
-    ? '<ul class="customer-history">' + item.history.slice(0, 10).map(r => '<li><span>' + escapeHtml(formatDateBR(r.date)) + '</span><span>' + (Number(r.people) || "?") + ' pess. · ' + escapeHtml(STATUS[r.status] || r.status || "") + '</span></li>').join("") + '</ul>'
+    ? '<ul class="customer-history">' + item.history.slice(0, 10).map(r => '<li><span>' + escapeHtml(formatDateBR(r.date)) + '</span><span>' + (Number(r.people) || "?") + ' pess. · ' + escapeHtml(historyState(r)) + '</span></li>').join("") + '</ul>'
     : '<p class="muted">Sem reservas nos últimos 12 meses.</p>';
   return '<details class="customer-row" data-customer="' + escapeHtml(item.key) + '"><summary><span><b>' + escapeHtml(item.name) + '</b><small>' + escapeHtml(formatPhoneBR(item.key)) + '</small><small>' + escapeHtml(summary) + '</small>' +
     (item.notes ? '<small class="customer-notes">' + escapeHtml(item.notes) + '</small>' : '') + '</span></summary>' +
