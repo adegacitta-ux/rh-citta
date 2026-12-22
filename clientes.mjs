@@ -127,6 +127,50 @@ export function formatBirthday(value) {
   return /^\d{2}-\d{2}$/.test(String(value || "")) ? value.slice(3) + "/" + value.slice(0, 2) : "";
 }
 
+// Quantos dias faltam para o aniversário "MM-DD" (0 = hoje; null = sem data). 29/02 vale 28/02 em ano comum.
+export function daysToBirthday(birthday, today) {
+  if (!formatBirthday(birthday)) return null;
+  const [month, day] = birthday.split("-").map(Number), year = Number(today.slice(0, 4));
+  const dayIn = y => Date.UTC(y, month - 1, Math.min(day, new Date(Date.UTC(y, month, 0)).getUTCDate()));
+  const now = Date.parse(today), next = dayIn(year) >= now ? dayIn(year) : dayIn(year + 1);
+  return Math.round((next - now) / 86400000);
+}
+
+// Aniversariantes de hoje até daqui a `days` dias, do mais próximo ao mais distante.
+export const BIRTHDAY_DAYS = 30;
+export function upcomingBirthdays(customers, today, days = BIRTHDAY_DAYS) {
+  return customers.map(item => ({ ...item, daysLeft: daysToBirthday(item.birthday, today) }))
+    .filter(item => item.daysLeft !== null && item.daysLeft <= days)
+    .sort((a, b) => a.daysLeft - b.daysLeft || a.name.localeCompare(b.name, "pt-BR"));
+}
+
+// Datas "MM-DD" para buscar em `customers` quem faz aniversário hoje.
+export function birthdayKeys(today) {
+  const key = today.slice(5);
+  return key === "02-28" && daysToBirthday("02-29", today) === 0 ? [key, "02-29"] : [key];
+}
+
+// Aviso da tela Hoje. null = ninguém faz aniversário.
+export function birthdayNotice(names) {
+  const list = names.filter(Boolean).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  if (!list.length) return null;
+  const more = list.length - 3;
+  return {
+    title: list.length === 1 ? "Hoje é aniversário de " + list[0] : list.length + " clientes fazem aniversário hoje",
+    detail: (list.length === 1 ? "" : list.slice(0, 3).join(", ") + (more > 0 ? " e mais " + more : "") + ". ") + "Toque para dar parabéns pelo WhatsApp"
+  };
+}
+
+// Sem brinde nem desconto: a casa não definiu nenhum. A gestão revisa e envia no próprio WhatsApp.
+export function birthdayMessage(name) {
+  const first = String(name || "").trim().split(/\s+/)[0];
+  return [
+    (first ? "Oi, " + first + "!" : "Oi!") + " Aqui é do Città Boteco de Vinhos 🍷",
+    "Hoje é o seu dia, e passamos para desejar um feliz aniversário! 🎉",
+    "Um abraço de toda a equipe."
+  ].join("\n");
+}
+
 // Confere o formulário da gestão. Devolve { error, data }.
 export function validateCustomer(form) {
   const name = String(form.name || "").trim().replace(/\s+/g, " ");

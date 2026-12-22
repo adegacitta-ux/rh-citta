@@ -1,8 +1,8 @@
 // Aba Clientes da tela Reservas (só gestão). Regras puras em clientes.mjs; documentação em docs/RESERVAS-AGENDA.md.
 import { auth, db } from "./firebase.js";
 import { collection, doc, getDocs, setDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { attendanceOf, canMarkAttendance, buildCustomers, customerKey, findCustomer, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart } from "./clientes.mjs?v=20261222-abrircliente1";
-import { formatPhoneBR, whatsappLink, formatDateBR, saoPauloToday } from "./reservas-publico.mjs?v=20261221-manualwhats1";
+import { attendanceOf, canMarkAttendance, buildCustomers, customerKey, findCustomer, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart, upcomingBirthdays, birthdayMessage, BIRTHDAY_DAYS } from "./clientes.mjs?v=20261222-aniversario1";
+import { formatPhoneBR, whatsappLink, messageLink, formatDateBR, saoPauloToday } from "./reservas-publico.mjs?v=20261221-manualwhats1";
 
 const STATUS = { pending: "a confirmar", confirmed: "confirmada", arrived: "compareceu", cancelled: "cancelada", released: "liberada" };
 const INTRO = "Montado sozinho com os pedidos do site e as reservas do RH que têm WhatsApp. Só a gestão vê.";
@@ -57,10 +57,22 @@ function customerRow(item, open = false) {
     '<h4>Reservas</h4>' + history + '</details>';
 }
 
+// Aniversários de hoje (com a mensagem pronta) e dos próximos dias. Nada é enviado sozinho.
+function renderBirthdays(host) {
+  const list = upcomingBirthdays(customers, saoPauloToday());
+  const row = item => {
+    const when = item.daysLeft === 0 ? "Hoje" : formatBirthday(item.birthday) + (item.daysLeft === 1 ? " · amanhã" : " · em " + item.daysLeft + " dias");
+    return '<li' + (item.daysLeft === 0 ? ' class="is-today"' : '') + '><span><b>' + escapeHtml(item.name) + '</b><small>' + when + '</small></span>' +
+      (item.daysLeft === 0 ? '<a class="btn btn-dark btn-small" href="' + escapeHtml(messageLink(item.key, birthdayMessage(item.name))) + '" target="_blank" rel="noopener" aria-label="' + escapeHtml("Dar parabéns a " + item.name + " pelo WhatsApp") + '">💬 Dar parabéns</a>' : '') + '</li>';
+  };
+  host.querySelector("#customerBirthdays").innerHTML = '<h3>🎂 Aniversários</h3>' + (list.length
+    ? '<ul>' + list.map(row).join("") + '</ul>' + (list[0].daysLeft === 0 ? '<p class="muted">O WhatsApp abre com a mensagem pronta. Você confere e envia.</p>' : '')
+    : '<p class="muted">Nenhum nos próximos ' + BIRTHDAY_DAYS + ' dias. Para aparecer aqui, abra o cliente e preencha o aniversário.</p>');
+}
 function renderList(host) {
   const list = searchCustomers(customers, host.querySelector("#customerSearch").value);
   host.querySelector("#customerCount").textContent = plural(list.length, "cliente", "clientes");
-  host.querySelector("#customerList").innerHTML = list.length ? list.map(customerRow).join("")
+  host.querySelector("#customerList").innerHTML = list.length ? list.map(item => customerRow(item)).join("")
     : '<p class="muted">' + (customers.length ? "Nenhum cliente encontrado." : "Os clientes aparecem aqui quando chega um pedido pelo site ou quando você cadastra uma reserva com WhatsApp.") + '</p>';
 }
 function newCustomerForm(contact) {
@@ -77,7 +89,7 @@ function render(host) {
   const box = host.querySelector("#customerFocus");
   box.hidden = !focus;
   host.querySelector("#customerBrowse").hidden = Boolean(focus);
-  if (!focus) { box.innerHTML = ""; renderList(host); return; }
+  if (!focus) { box.innerHTML = ""; renderBirthdays(host); renderList(host); return; }
   const { customer, byName } = focus.isNew ? { customer: null, byName: false } : findCustomer(customers, focus);
   box.innerHTML = '<button class="btn btn-outline btn-small" type="button" data-customer-back>‹ Voltar às reservas</button>' +
     (customer
@@ -137,7 +149,7 @@ export async function openCustomers(host, heading = true, contact = null) {
     host.dataset.ready = "1";
     host.innerHTML = '<div class="panel">' + (heading ? '<div class="panel-heading"><div><div class="eyebrow">CADASTRO</div><h2>Clientes</h2><p class="muted">' + INTRO + '</p></div></div>' : '') +
       '<p class="muted" id="customerStatus" role="status"></p><div id="customerFocus" class="customer-focus" hidden></div>' +
-      '<div id="customerBrowse"><label class="customer-search">Buscar por nome ou telefone<input id="customerSearch" type="search" autocomplete="off"></label>' +
+      '<div id="customerBrowse"><section id="customerBirthdays" class="customer-birthdays"></section><label class="customer-search">Buscar por nome ou telefone<input id="customerSearch" type="search" autocomplete="off"></label>' +
       '<p class="muted"><span id="customerCount"></span></p><div id="customerList"></div></div></div>';
     host.querySelector("#customerSearch").addEventListener("input", () => renderList(host));
     host.addEventListener("submit", async event => {
