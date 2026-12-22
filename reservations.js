@@ -10,7 +10,7 @@ import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, serverTimestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { buildOperationMonth } from "./operacao-mes.mjs?v=20261221-setor1";
+import { buildOperationMonth, staffNeeded, dayTeamSummary, dayUnavailable, staffingPickerRows } from "./operacao-mes.mjs?v=20261222-equipedia1";
 import { openCustomers, bindCustomerAutofill, forgetCustomers } from "./clientes.js?v=20261222-menuclientes1";
 import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261218-reservas1";
 
@@ -23,6 +23,8 @@ let reservationTokenClient = null;
 let currentDate = "";
 let currentReservations = [];
 let daySettings = { walkIns: 0 };
+// Escala do dia aberto: { shifts, employees, unavailable }. null = não carregou (a tela segue só com a previsão).
+let dayScale = null;
 let publicConfig = normalizeConfig(null);
 let dayCount = 0;
 let dayCalendarCount = 0;
@@ -213,13 +215,30 @@ async function listReservationsForDate(date) {
   } while (pageToken);
   return events.filter(event => eventBelongsToDate(event, date) && isReservationEvent(event));
 }
+async function loadDayScale(date) {
+  const byDate = name => getDocs(query(collection(db, name), where("date", "==", date)));
+  const rows = snap => snap.docs.map(item => ({ id: item.id, ...item.data() }));
+  try {
+    const [shifts, employees, unavailable] = await Promise.all([
+      byDate("shifts"), getDocs(collection(db, "employees")), byDate("availability").catch(() => null)
+    ]);
+    return { shifts: rows(shifts), employees: rows(employees), unavailable: unavailable ? rows(unavailable) : [] };
+  } catch (error) {
+    console.warn("RH Città — escala do dia:", error?.code || error);
+    return null;
+  }
+}
 async function loadSavedData() {
-  const [reservationSnap, settingsSnap, countSnap, calendarSnap] = await Promise.all([
-    getDocs(query(collection(db, "reservations"), where("date", "==", currentDate))),
-    getDoc(doc(db, "reservation_day_settings", currentDate)),
-    getDoc(doc(db, "reservation_counts", currentDate)),
-    getDoc(doc(db, "reservation_calendar_counts", currentDate)).catch(() => null)
+  const date = currentDate;
+  const [reservationSnap, settingsSnap, countSnap, calendarSnap, scale] = await Promise.all([
+    getDocs(query(collection(db, "reservations"), where("date", "==", date))),
+    getDoc(doc(db, "reservation_day_settings", date)),
+    getDoc(doc(db, "reservation_counts", date)),
+    getDoc(doc(db, "reservation_calendar_counts", date)).catch(() => null),
+    loadDayScale(date)
   ]);
+  if (date !== currentDate) return; // trocou de dia enquanto carregava: vale a carga mais nova
+  dayScale = scale;
   dayCount = countSnap.exists() ? Number(countSnap.data().people) || 0 : 0;
   dayCalendarCount = calendarSnap && calendarSnap.exists() ? Number(calendarSnap.data().people) || 0 : 0;
   currentReservations = reservationSnap.docs.map(item => ({ id: item.id, ...item.data() }))
@@ -474,18 +493,46 @@ function reservationCounts() {
   });
   return { booked, missingCount, activeReservations };
 }
-function staffingMarkup(people) {
+function expectedPeople() {
+  return reservationCounts().booked + Math.max(0, Number(daySettings.walkIns) || 0);
+}
+// Equipe já escalada no dia, com a mesma conta de setor do calendário do mês.
+function dayTeam(people) {
+  if (!dayScale) return null;
+  const names = Object.fromEntries(dayScale.employees.map(item => [item.id, item.fullName || item.email || "Freelancer"]));
+  const roles = Object.fromEntries(dayScale.employees.map(item => [item.id, item.roles]));
+  return { ...dayTeamSummary(dayScale.shifts, names, roles, staffNeeded(people)), off: dayUnavailable(dayScale.unavailable, names) };
+}
+function staffingState(needed, have) {
+  if (have === null) return { cls: needed ? "success" : "muted", text: needed ? "Dentro da meta saudável" : "Sem previsão de equipe" };
+  if (have < needed) return { cls: "warning", text: needed - have === 1 ? "Falta 1 na escala" : "Faltam " + (needed - have) + " na escala" };
+  if (needed) return { cls: "success", text: "Escala completa" };
+  return { cls: "muted", text: have ? "Sem público previsto" : "Sem previsão de equipe" };
+}
+function staffingMarkup(people, team) {
   return STAFFING.map(role => {
     const count = people > 0 ? Math.ceil(people / role.healthy) : 0;
-    const maxHealthy = count * role.healthy;
-    const perPerson = count ? people / count : 0;
-    const state = perPerson > role.attention ? "danger" : perPerson > role.healthy ? "warning" : "success";
-    return '<button type="button" class="reservation-staff-card reservation-staff-select" data-staff-role="' + role.key + '" data-staff-label="' + escapeHtml(role.label) + '" aria-label="Escolher freelancer para ' + escapeHtml(role.label) + '"><div><b>' + role.label + '</b><small>' +
+    const have = team ? team.byRole.find(item => item.key === role.key).count : null;
+    const state = staffingState(count, have);
+    const names = team ? team.people.filter(item => item.roleKey === role.key && item.response !== "declined").map(item => item.name).join(", ") : "";
+    return '<button type="button" class="reservation-staff-card reservation-staff-select" data-staff-role="' + role.key + '" data-staff-label="' + escapeHtml(role.label) + '"><div><b>' + role.label + '</b><small>' +
       role.healthy + ' clientes por profissional · atenção acima de ' + role.attention +
-      '</small></div><strong>' + count + '</strong><span class="reservation-state ' + state + '">' +
-      (count ? (perPerson <= role.healthy ? "Dentro da meta saudável" : "Próximo do limite") : "Sem previsão de equipe") +
-      '</span><small>Capacidade saudável calculada: ' + maxHealthy + ' clientes</small><em>Toque para escolher freelancer</em></button>';
+      '</small></div><strong>' + (have === null ? count : have + ' de ' + count) + '</strong><span class="reservation-state ' + state.cls + '">' + state.text + '</span>' +
+      (names ? '<small class="reservation-staff-names">Na escala: ' + escapeHtml(names) + '</small>' : '') +
+      '<small>Capacidade saudável com ' + count + ': ' + (count * role.healthy) + ' clientes</small><em>Toque para ver e escolher freelancer</em></button>';
   }).join("");
+}
+function staffingTeamNote(team) {
+  if (!team) return '<p class="muted reservation-note">Não foi possível carregar a escala deste dia. Os números acima são só a previsão.</p>';
+  const others = team.people.filter(item => item.roleKey === "other" && item.response !== "declined").map(item => item.role ? item.name + " (" + item.role + ")" : item.name);
+  return others.length ? '<p class="muted reservation-note">Também na escala, fora destes setores ou sem função na ficha: ' + escapeHtml(others.join(", ")) + '.</p>' : "";
+}
+function staffingPickerRow(row) {
+  const tags = (row.sector ? '<span class="op-tag op-tag-off">Na escala: ' + escapeHtml(row.sector) + '</span>' : '') +
+    (row.scheduled ? teamResponseTag(row.response) : '') +
+    (row.unavailable ? '<span class="op-tag op-tag-no">Avisou que não pode</span>' : '');
+  return '<label' + (row.scheduled ? ' class="is-scheduled"' : '') + '><input type="checkbox" value="' + escapeHtml(row.uid) + '"' +
+    (row.checked ? ' checked' : '') + (row.scheduled ? ' disabled' : '') + '><span>' + escapeHtml(row.name) + '</span>' + tags + '</label>';
 }
 function renderReservationData() {
   const list = document.getElementById("reservationList");
@@ -504,10 +551,11 @@ function renderReservationData() {
     '<article class="stat-card"><div class="stat-top"><span>Público usado no cálculo</span><span>◎</span></div><strong>' + expected + '</strong><small>Reservas + clientes sem reserva estimados</small></article>'
   ].join("");
   walkInsInput.value = walkIns;
+  const team = dayTeam(expected);
   staffing.innerHTML = '<div class="reservation-staff-summary"><div><span class="eyebrow">PÚBLICO DE REFERÊNCIA</span><strong>' + expected + ' pessoas</strong><small>' +
     "Considera todas as reservas com quantidade informada + clientes sem reserva." +
     '</small></div><span class="reservation-provisional">Parâmetros iniciais</span></div><div class="reservation-staff-grid">' +
-    staffingMarkup(expected) + '</div><div id="staffingEmployeePicker" class="staffing-employee-picker" hidden></div><p class="muted reservation-note">A previsão considera 100% das pessoas reservadas. Clientes sem reserva devem ser estimados manualmente. O ERP ainda não aplica uma taxa histórica de comparecimento.</p><div class="reservation-scale-action"><button class="btn btn-dark" id="scheduleTeamForDate" type="button">Escalar equipe para este dia</button><small>Abre a agenda de freelancers com a data já preenchida.</small></div>';
+    staffingMarkup(expected, team) + '</div>' + staffingTeamNote(team) + '<div id="staffingEmployeePicker" class="staffing-employee-picker" hidden></div><p class="muted reservation-note">A previsão considera 100% das pessoas reservadas. Clientes sem reserva devem ser estimados manualmente. O ERP ainda não aplica uma taxa histórica de comparecimento.</p><div class="reservation-scale-action"><button class="btn btn-dark" id="scheduleTeamForDate" type="button">Escalar equipe para este dia</button><small>Abre a agenda de freelancers com a data já preenchida.</small></div>';
   if (!currentReservations.length) {
     list.innerHTML = '<p class="muted">Nenhuma reserva para esta data. As do site aparecem aqui sozinhas; as da agenda, em “Importar / atualizar reservas”.</p>';
     return;
@@ -1154,18 +1202,26 @@ export async function renderReservationsPage(container) {
     const roleKey = card.dataset.staffRole;
     const roleLabel = card.dataset.staffLabel;
     picker.hidden = false;
-    picker.innerHTML = '<p class="muted">Carregando freelancers ativos...</p>';
+    picker.innerHTML = '<p class="muted">Carregando a escala do dia...</p>';
+    const date = currentDate;
     try {
-      const snap = await getDocs(query(collection(db, "employees"), where("status", "==", "active")));
-      const employees = snap.docs.map(item => ({ id: item.id, ...item.data() })).sort((a,b) => (a.fullName || "").localeCompare(b.fullName || "", "pt-BR"));
-      picker.innerHTML = '<div class="staffing-picker-heading"><div><b>Escolher para ' + escapeHtml(roleLabel) + '</b><small>' + dateLabel(currentDate) + '</small></div><button type="button" class="text-button" id="closeStaffingPicker">Fechar</button></div>' +
-        (employees.length ? '<div class="staffing-picker-list">' + employees.map(employee => '<label><input type="checkbox" value="' + escapeHtml(employee.id) + '"><span>' + escapeHtml(employee.fullName || employee.email || "Freelancer") + '</span></label>').join("") + '</div><button type="button" class="btn btn-dark" id="confirmStaffingSelection">Continuar com selecionados</button>' : '<p class="muted">Nenhum freelancer ativo cadastrado.</p>');
+      // Relê ao abrir: a escala pode ter mudado em outro aparelho.
+      const scale = await loadDayScale(date);
+      if (date !== currentDate || !picker.isConnected) return;
+      if (!scale) throw new Error("confira a internet e tente de novo.");
+      dayScale = scale;
+      const team = dayTeam(expectedPeople());
+      const rows = staffingPickerRows({ employees: scale.employees, team, off: team.off, roleKey });
+      const already = rows.filter(row => row.checked).length;
+      picker.innerHTML = '<div class="staffing-picker-heading"><div><b>Escolher para ' + escapeHtml(roleLabel) + '</b><small>' + dateLabel(date) + '</small></div><button type="button" class="text-button" id="closeStaffingPicker">Fechar</button></div>' +
+        '<p class="muted">' + (already ? already + (already === 1 ? ' pessoa já está' : ' pessoas já estão') + ' na escala neste setor. Marque só quem falta.' : 'Ninguém na escala neste setor ainda.') + '</p>' +
+        (rows.length ? '<div class="staffing-picker-list">' + rows.map(staffingPickerRow).join("") + '</div><button type="button" class="btn btn-dark" id="confirmStaffingSelection">Continuar com selecionados</button>' : '<p class="muted">Nenhum freelancer ativo cadastrado.</p>');
       document.getElementById("closeStaffingPicker").addEventListener("click", () => { picker.hidden = true; });
       const confirm = document.getElementById("confirmStaffingSelection");
       if (confirm) confirm.addEventListener("click", () => {
-        const ids = [...picker.querySelectorAll('input[type="checkbox"]:checked')].map(input => input.value);
-        if (!ids.length) { setStatus("Selecione pelo menos um freelancer para " + roleLabel + ".", true); return; }
-        if (typeof window.rhCittaOpenScaleForDate === "function") window.rhCittaOpenScaleForDate(currentDate, roleLabel, ids);
+        const ids = [...picker.querySelectorAll('input[type="checkbox"]:checked:not(:disabled)')].map(input => input.value);
+        if (!ids.length) { setStatus("Marque pelo menos um freelancer que ainda não está na escala para " + roleLabel + ".", true); return; }
+        if (typeof window.rhCittaOpenScaleForDate === "function") window.rhCittaOpenScaleForDate(date, roleLabel, ids);
       });
     } catch (error) {
       picker.innerHTML = '<p class="form-error">Não foi possível carregar os freelancers: ' + escapeHtml(error.message) + '</p>';
