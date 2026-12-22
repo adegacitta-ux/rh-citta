@@ -1974,3 +1974,24 @@ a.rv-whats{background:#1f8f4e;border-color:#1f8f4e;color:#fff;text-decoration:no
 /* Menu da Gestão em blocos que seguem o fluxo (Hoje → Planejar → Fechar...). */
 .side-label-group{margin-top:14px;padding-bottom:6px}
 .sidebar{overflow-y:auto}.sidebar>*{flex-shrink:0}
+
+/* Aba Clientes da tela Reservas */
+.reservation-view-switch{flex-wrap:wrap}
+.customer-search{display:grid;gap:6px;margin-top:12px;font-size:13px;font-weight:600}
+.customer-search input,.customer-form input,.customer-form textarea{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line,#deddd5);border-radius:10px;background:#fff;color:inherit;font:inherit;font-size:16px;font-weight:400}
+.customer-row{border-bottom:1px solid var(--line,#e8e6df)}
+.customer-row:last-child{border-bottom:0}
+.customer-row summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0}
+.customer-row summary::-webkit-details-marker{display:none}
+.customer-row summary::after{content:"⌄";color:var(--wine,#713c36);font-size:18px}
+.customer-row[open] summary::after{content:"⌃"}
+.customer-row summary>span{display:grid;gap:4px;min-width:0}
+.customer-row small{font-size:12px;color:var(--muted,#77766e);overflow-wrap:anywhere}
+.customer-row .customer-notes{color:var(--ink,#292b27)}
+.customer-form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.customer-form label{display:grid;gap:6px;font-size:13px;font-weight:600;min-width:0}
+.customer-form .wide{grid-column:1/-1}
+.customer-row h4{margin:16px 0 6px}
+.customer-history{list-style:none;margin:0 0 16px;padding:0}
+.customer-history li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:13px}
+@media(max-width:480px){.customer-form{grid-template-columns:1fr}}

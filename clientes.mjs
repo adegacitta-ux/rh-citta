@@ -1,0 +1,101 @@
+// Cadastro de clientes das reservas: regras puras, sem Firebase, para testar com `node --test`.
+// A lista é montada na hora a partir de `reservations` (site e manuais do RH). A coleção `customers`
+// guarda só o que a gestão digita: { name, phone, birthday "MM-DD", notes } em customers/{telefone}.
+import { onlyDigits, addDays } from "./reservas-publico.mjs";
+
+// Até esta data o formulário do site prometia usar nome e WhatsApp "só para esta reserva".
+// Pedidos do site enviados antes dela não entram no cadastro. Ajustar para o dia da publicação do texto novo.
+export const SITE_CUSTOMERS_SINCE = "2026-12-23T00:00:00-03:00";
+export const CUSTOMER_HISTORY_DAYS = 365;
+
+// Mesma pessoa com ou sem 55, espaços ou traços. "" = sem telefone que sirva de chave.
+export function customerKey(phone) {
+  const d = onlyDigits(phone).replace(/^55(?=\d{10,11}$)/, "");
+  return d.length === 10 || d.length === 11 ? d : "";
+}
+
+function millis(value) {
+  if (value == null) return null;
+  if (typeof value.toMillis === "function") return value.toMillis();
+  const n = value instanceof Date ? value.getTime() : new Date(value).getTime();
+  return Number.isFinite(n) ? n : null;
+}
+
+export function historyStart(today) { return addDays(today, -CUSTOMER_HISTORY_DAYS); }
+
+function belongs(reservation, removedAt, since) {
+  const created = millis(reservation.createdAt);
+  if (reservation.source === "site") {
+    if (created === null || created < since) return false;
+  } else if (reservation.source !== "rh_manual") return false;
+  // Cliente excluído só volta se fizer uma reserva nova depois da exclusão.
+  return removedAt === null || (created !== null && created > removedAt);
+}
+
+// reservations: docs de `reservations`; profiles: docs de `customers` com id = telefone.
+export function buildCustomers(reservations, profiles, today, since = SITE_CUSTOMERS_SINCE) {
+  const sinceMs = millis(since);
+  const profileByKey = new Map(profiles.map(profile => [profile.id, profile]));
+  const groups = new Map();
+  reservations.forEach(reservation => {
+    const key = customerKey(reservation.phone);
+    if (!key || !belongs(reservation, millis(profileByKey.get(key)?.removedAt), sinceMs)) return;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(reservation);
+  });
+  profiles.forEach(profile => { if (profile.name && !groups.has(profile.id)) groups.set(profile.id, []); });
+  return [...groups].map(([key, items]) => {
+    const profile = profileByKey.get(key) || {};
+    const history = items.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const latest = items.slice().sort((a, b) => (millis(b.createdAt) ?? Infinity) - (millis(a.createdAt) ?? Infinity))[0];
+    // Reserva confirmada cuja data já passou. O RH não registra quem de fato veio.
+    const past = history.filter(item => item.date < today && (item.status === "confirmed" || item.status === "arrived"));
+    const next = history.filter(item => item.date >= today && item.status !== "cancelled" && item.status !== "released").pop();
+    return {
+      key, name: profile.name || latest?.name || "Cliente", birthday: profile.birthday || "", notes: profile.notes || "",
+      visits: past.length, lastDate: past[0]?.date || "", nextDate: next?.date || "", history
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+}
+
+function fold(text) {
+  return String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
+}
+
+export function searchCustomers(customers, text) {
+  const term = fold(text);
+  if (!term) return customers;
+  const digits = /^[\d\s()+.-]+$/.test(term) ? onlyDigits(term) : "";
+  return customers.filter(item => fold(item.name).includes(term) || (digits && item.key.includes(digits)));
+}
+
+// Telefone para completar a reserva nova: só quando um único cliente tem exatamente esse nome.
+export function phoneForName(customers, name) {
+  const term = fold(name);
+  const found = term ? customers.filter(item => fold(item.name) === term) : [];
+  return found.length === 1 ? found[0].key : "";
+}
+
+// "5/3" ou "05-03" -> "03-05" (mês-dia). "" = vazio; null = inválido.
+export function parseBirthday(text) {
+  const value = String(text || "").trim();
+  if (!value) return "";
+  const m = value.match(/^(\d{1,2})[/.\-\s](\d{1,2})$/);
+  if (!m) return null;
+  const day = Number(m[1]), month = Number(m[2]);
+  if (month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(2024, month, 0)).getUTCDate()) return null;
+  return String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+}
+
+export function formatBirthday(value) {
+  return /^\d{2}-\d{2}$/.test(String(value || "")) ? value.slice(3) + "/" + value.slice(0, 2) : "";
+}
+
+// Confere o formulário da gestão. Devolve { error, data }.
+export function validateCustomer(form) {
+  const name = String(form.name || "").trim().replace(/\s+/g, " ");
+  const birthday = parseBirthday(form.birthday);
+  if (name.length < 2 || name.length > 80) return { error: "Informe o nome do cliente." };
+  if (birthday === null) return { error: "Aniversário deve ser dia e mês, como 05/03." };
+  return { error: "", data: { name, birthday, notes: String(form.notes || "").trim().slice(0, 300) } };
+}
