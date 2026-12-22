@@ -11,8 +11,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 import { buildOperationMonth, staffNeeded, dayTeamSummary, dayUnavailable, staffingPickerRows } from "./operacao-mes.mjs?v=20261222-equipedia1";
-import { attendanceOf, canMarkAttendance } from "./clientes.mjs?v=20261222-presenca1";
-import { openCustomers, bindCustomerAutofill, forgetCustomers } from "./clientes.js?v=20261222-presenca1";
+import { attendanceOf, canMarkAttendance, askedBeforeNotice, contactFromText } from "./clientes.mjs?v=20261222-abrircliente1";
+import { openCustomers, bindCustomerAutofill, forgetCustomers } from "./clientes.js?v=20261222-abrircliente1";
 import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261218-reservas1";
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";
@@ -451,14 +451,14 @@ function renderOperationDayDetail(data) {
     '<section><h4>Equipe · ' + day.team.scheduled + ' de ' + day.need.total + ' necessários</h4><div class="op-roles">' + roles + '</div>' + people + '</section>' +
     '<section><h4>Indisponíveis · ' + day.off.length + '</h4>' + off + '</section></div>';
 }
-function setReservationView(view) {
+function setReservationView(view, contact = null) {
   document.getElementById("reservationDailyView").hidden = view !== "daily";
   document.getElementById("reservationMonthlyView").hidden = view !== "monthly";
   document.getElementById("reservationCustomersView").hidden = view !== "customers";
   document.getElementById("showCustomers").classList.toggle("active", view === "customers");
   document.getElementById("showDailyReservations").classList.toggle("active", view === "daily");
   document.getElementById("showMonthlyReservations").classList.toggle("active", view === "monthly");
-  if (view === "customers") openCustomers(document.getElementById("reservationCustomersView"));
+  if (view === "customers") return openCustomers(document.getElementById("reservationCustomersView"), true, contact);
   if (view === "monthly") loadMonthlyData().catch(error => setStatus("Erro ao carregar mês: " + error.message, true));
 }
 function scheduleReleaseRefresh() {
@@ -589,7 +589,7 @@ function renderReservationData() {
     const details = (guests.length
       ? '<ul class="reservation-guests">' + guests.map((guest, guestIndex) => {
           const guestTable = String(item.guestTables?.[guestIndex]?.tableNumber || (guests.length === 1 ? item.tableNumber : "") || "").trim();
-          return '<li><span><b>' + escapeHtml(guest.name || "Sem nome") + '</b>' + (guest.note ? '<small>' + escapeHtml(guest.note) + '</small>' : '') +
+          return '<li><span>' + (guest.name && guest.people && item.source !== "rh_manual" ? customerButton(item, guest.name, guestIndex) : '<b>' + escapeHtml(guest.name || "Sem nome") + '</b>') + (guest.note ? '<small>' + escapeHtml(guest.note) + '</small>' : '') +
             '<small class="reservation-guest-table">🪑 Mesa: <b>' + (guestTable ? escapeHtml(guestTable) : 'A definir') + '</b></small>' +
             '<button class="btn btn-outline btn-small" type="button" data-edit-guest-table="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '">Definir mesa</button>' +
             (!cancelled && guest.people && !isFunctionSynced(item) && item.googleEventId ? '<button class="btn btn-outline btn-small reservation-delete-button" type="button" data-remove-guest="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '" aria-label="Remover ' + escapeHtml(guest.name || "grupo") + ' da agenda" title="Remover da agenda">Remover</button>' : '') + '</span>' +
@@ -613,7 +613,7 @@ function renderReservationData() {
       ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Ocultar no RH">Ocultar no RH</button></div>'
       : "";
     return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
-      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + peopleControl + (guests.length ? "" : tableControl) + attendanceControl(item) + manualActions + genericDelete +
+      '<div class="reservation-row-main"><div>' + (item.source === "rh_manual" ? customerButton(item, item.name || "Reserva") : '<b>' + escapeHtml(item.name || "Reserva") + '</b>') + syncState + '</div>' + badge + '</div>' + details + peopleControl + (guests.length ? "" : tableControl) + attendanceControl(item) + manualActions + genericDelete +
       (isToday && !cancelled && !guests.length && item.source !== "rh_manual" ? '<div class="reservation-row-actions rv-site-actions">' + reminderButton({ name: "", people: hasPeople ? peopleNumber : 0, phone: phoneInText(item.name + " " + item.description) }) + '</div>' : '') + '</article>';
   }).join("");
 }
@@ -636,8 +636,7 @@ function onlyDigitsPhone(value) {
 // Grupo da agenda (linha do evento RESERVAS): confirmar pelo WhatsApp e, no dia, lembrar.
 // O telefone vem do texto da linha (nome ou observação); sem número, a pessoa escolhe o contato.
 function guestWhatsAppButtons(guest, isToday) {
-  const name = guest.name.replace(/(?:\+?55\s*)?\(?\d{2}\)?[\s.-]*9?\d{4}[\s.-]?\d{4}/, "").trim();
-  const contact = { ...guest, name };
+  const contact = { ...guest, name: contactFromText(guest.name).name };
   return '<a class="btn btn-dark btn-small rv-whats" href="' + escapeHtml(confirmationLink(contact, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">💬 Confirmar no WhatsApp</a>' +
     (isToday ? reminderButton(contact) : '');
 }
@@ -676,6 +675,34 @@ async function markAttendance(id, value) {
   const name = item.name || "Cliente";
   setStatus(next === "came" ? name + ": marcado que veio." : next === "no_show" ? name + ": marcado que não veio. Não conta como visita." : name + ": marcação desfeita.", false);
 }
+// Nome do cliente na lista: toque abre o cadastro dele (ou um cadastro novo já preenchido).
+function customerButton(item, name, guestIndex = null) {
+  return '<button class="customer-link" type="button" data-open-customer="' + escapeHtml(item.id) + '"' + (guestIndex === null ? '' : ' data-guest-index="' + guestIndex + '"') +
+    ' aria-label="Abrir cadastro de ' + escapeHtml(name) + '" title="Abrir cadastro do cliente">' + escapeHtml(name) + '</button>';
+}
+async function openReservationCustomer(id, guestIndex) {
+  const item = findSiteReservation(id);
+  if (!item) throw new Error("Reserva não encontrada. Atualize a lista.");
+  let contact;
+  if (guestIndex === undefined) {
+    contact = { name: item.name || "", phone: onlyDigitsPhone(item.phone) || phoneInText(item.note || item.description) };
+  } else {
+    const guest = parseReservationGuests(item.description)[Number(guestIndex)];
+    if (!guest) throw new Error("Não foi possível identificar este grupo.");
+    contact = contactFromText(guest.name, guest.note);
+  }
+  await setReservationView("customers", {
+    ...contact, beforeNotice: askedBeforeNotice(item),
+    onBack: () => {
+      setReservationView("daily");
+      const selector = '[data-open-customer="' + CSS.escape(id) + '"]' + (guestIndex === undefined ? '' : '[data-guest-index="' + guestIndex + '"]');
+      const link = document.querySelector("#reservationDailyView " + selector) || document.querySelector(selector);
+      link?.scrollIntoView({ block: "center" });
+      link?.focus({ preventScroll: true });
+    }
+  });
+  document.getElementById("reservationCustomersView").scrollIntoView({ block: "start" });
+}
 function siteReservationRow(item, cancelled, badge, showDate, isToday, peopleControl = "", tableControl = "") {
   const phone = formatPhoneBR(item.phone);
   const pending = !cancelled && item.status !== "confirmed";
@@ -690,7 +717,7 @@ function siteReservationRow(item, cancelled, badge, showDate, isToday, peopleCon
       '<button class="btn btn-outline btn-small" type="button" data-cancel-site-reservation="' + escapeHtml(item.id) + '">Cancelar reserva</button>') +
     '<button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>';
   return '<article class="reservation-row' + (pending ? ' rv-site-pending' : '') + '" data-reservation-row="' + escapeHtml(item.id) + '">' +
-    '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b> ' + state + '<small>🌐 Site · ' + (showDate ? escapeHtml(formatDateBR(item.date)) + ' · ' : '') + (item.time ? escapeHtml(item.time) : '<span style="white-space:nowrap">Chegada ' + ARRIVAL_WINDOW_SHORT + '</span>') + (phone ? ' · <a href="' + escapeHtml(whatsappLink(item.phone)) + '" target="_blank" rel="noopener">' + escapeHtml(phone) + '</a>' : '') + '</small>' +
+    '<div class="reservation-row-main"><div>' + customerButton(item, item.name || "Reserva") + ' ' + state + '<small>🌐 Site · ' + (showDate ? escapeHtml(formatDateBR(item.date)) + ' · ' : '') + (item.time ? escapeHtml(item.time) : '<span style="white-space:nowrap">Chegada ' + ARRIVAL_WINDOW_SHORT + '</span>') + (phone ? ' · <a href="' + escapeHtml(whatsappLink(item.phone)) + '" target="_blank" rel="noopener">' + escapeHtml(phone) + '</a>' : '') + '</small>' +
     (item.note ? '<small>' + escapeHtml(item.note) + '</small>' : '') +
     (item.accessibilityNeeded ? '<div class="rv-accessibility-note">♿ <b>Acessibilidade — preparar salão</b>' + (item.accessibilityNotes ? '<small>' + escapeHtml(item.accessibilityNotes) + '</small>' : '') + '</div>' : '') +
     (item.googleEventId ? '<small class="rv-agenda-ok">📅 Na agenda</small>' : item.calendarError ? '<small class="rv-agenda-err">⚠ Não foi para a agenda</small>' : '') + '</div>' + badge + '</div>' +
@@ -1272,7 +1299,9 @@ export async function renderReservationsPage(container) {
     const attendance = event.target.closest("[data-attendance]");
     const cancelRh = event.target.closest("[data-cancel-rh-reservation]");
     const retryRh = event.target.closest("[data-retry-rh-sync]");
+    const openCustomer = event.target.closest("[data-open-customer]");
     try {
+      if (openCustomer) await openReservationCustomer(openCustomer.dataset.openCustomer, openCustomer.dataset.guestIndex);
       if (deleteReservationBtn) await deleteReservation(deleteReservationBtn.dataset.deleteReservation);
       if (removeGuest) { removeGuest.disabled = true; await removeReservationGuest(removeGuest.dataset.removeGuest, Number(removeGuest.dataset.guestIndex)); }
       if (editGuest) await editReservationGuest(editGuest.dataset.editGuest, Number(editGuest.dataset.guestIndex));

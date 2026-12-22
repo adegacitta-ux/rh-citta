@@ -1,7 +1,7 @@
 // Aba Clientes da tela Reservas (só gestão). Regras puras em clientes.mjs; documentação em docs/RESERVAS-AGENDA.md.
 import { auth, db } from "./firebase.js";
 import { collection, doc, getDocs, setDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { attendanceOf, canMarkAttendance, buildCustomers, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart } from "./clientes.mjs?v=20261222-presenca1";
+import { attendanceOf, canMarkAttendance, buildCustomers, customerKey, findCustomer, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart } from "./clientes.mjs?v=20261222-abrircliente1";
 import { formatPhoneBR, whatsappLink, formatDateBR, saoPauloToday } from "./reservas-publico.mjs?v=20261221-manualwhats1";
 
 const STATUS = { pending: "a confirmar", confirmed: "confirmada", arrived: "compareceu", cancelled: "cancelada", released: "liberada" };
@@ -9,6 +9,8 @@ const INTRO = "Montado sozinho com os pedidos do site e as reservas do RH que t�
 const ATTENDANCE = { came: "veio", no_show: "não veio" };
 let customers = [];
 let loading = null;
+// Cadastro aberto a partir de uma reserva: { name, phone, beforeNotice, onBack }. null = lista completa.
+let focus = null;
 
 function escapeHtml(value) {
   return String(value == null ? "" : value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -34,7 +36,7 @@ function historyState(reservation) {
   const attendance = canMarkAttendance(reservation, saoPauloToday()) ? ATTENDANCE[attendanceOf(reservation)] : "";
   return attendance || STATUS[reservation.status] || reservation.status || "";
 }
-function customerRow(item) {
+function customerRow(item, open = false) {
   const summary = [
     item.visits ? plural(item.visits, "visita", "visitas") + ", última em " + formatDateBR(item.lastDate) : "Nenhuma visita ainda",
     item.missed ? plural(item.missed, "falta", "faltas") : "",
@@ -44,7 +46,7 @@ function customerRow(item) {
   const history = item.history.length
     ? '<ul class="customer-history">' + item.history.slice(0, 10).map(r => '<li><span>' + escapeHtml(formatDateBR(r.date)) + '</span><span>' + (Number(r.people) || "?") + ' pess. · ' + escapeHtml(historyState(r)) + '</span></li>').join("") + '</ul>'
     : '<p class="muted">Sem reservas nos últimos 12 meses.</p>';
-  return '<details class="customer-row" data-customer="' + escapeHtml(item.key) + '"><summary><span><b>' + escapeHtml(item.name) + '</b><small>' + escapeHtml(formatPhoneBR(item.key)) + '</small><small>' + escapeHtml(summary) + '</small>' +
+  return '<details class="customer-row" data-customer="' + escapeHtml(item.key) + '"' + (open ? ' open' : '') + '><summary><span><b>' + escapeHtml(item.name) + '</b><small>' + escapeHtml(formatPhoneBR(item.key)) + '</small><small>' + escapeHtml(summary) + '</small>' +
     (item.notes ? '<small class="customer-notes">' + escapeHtml(item.notes) + '</small>' : '') + '</span></summary>' +
     '<form class="customer-form"><label>Nome<input name="name" maxlength="80" required value="' + escapeHtml(item.name) + '"></label>' +
     '<label>Aniversário (dia/mês)<input name="birthday" maxlength="5" placeholder="05/03" value="' + escapeHtml(formatBirthday(item.birthday)) + '"></label>' +
@@ -61,6 +63,27 @@ function renderList(host) {
   host.querySelector("#customerList").innerHTML = list.length ? list.map(customerRow).join("")
     : '<p class="muted">' + (customers.length ? "Nenhum cliente encontrado." : "Os clientes aparecem aqui quando chega um pedido pelo site ou quando você cadastra uma reserva com WhatsApp.") + '</p>';
 }
+function newCustomerForm(contact) {
+  return '<h3>Novo cadastro</h3>' +
+    (contact.beforeNotice ? '<p class="rv-admin-warn">Este pedido foi feito quando o site prometia usar os dados só para a reserva. Pergunte ao cliente antes de salvar no cadastro.</p>' : '') +
+    '<form class="customer-form" data-new-customer><label>Nome<input name="name" maxlength="80" required value="' + escapeHtml(contact.name) + '"></label>' +
+    '<label>WhatsApp com DDD<input name="phone" type="tel" inputmode="tel" maxlength="20" required placeholder="(19) 99999-9999" value="' + escapeHtml(formatPhoneBR(contact.phone)) + '"></label>' +
+    '<label>Aniversário (dia/mês)<input name="birthday" maxlength="5" placeholder="05/03"></label>' +
+    '<label class="wide">Observações<textarea name="notes" maxlength="300" rows="2" placeholder="Ex.: prefere mesa na área externa"></textarea></label>' +
+    '<div class="reservation-row-actions wide"><button class="btn btn-dark btn-small" type="submit">Salvar cadastro</button></div></form>';
+}
+// Mostra só o cliente da reserva (ou o cadastro novo já preenchido); sem foco, mostra a lista.
+function render(host) {
+  const box = host.querySelector("#customerFocus");
+  box.hidden = !focus;
+  host.querySelector("#customerBrowse").hidden = Boolean(focus);
+  if (!focus) { box.innerHTML = ""; renderList(host); return; }
+  const { customer, byName } = focus.isNew ? { customer: null, byName: false } : findCustomer(customers, focus);
+  box.innerHTML = '<button class="btn btn-outline btn-small" type="button" data-customer-back>‹ Voltar às reservas</button>' +
+    (customer
+      ? (byName ? '<p class="rv-admin-warn">Encontrado pelo nome, porque a reserva não tem WhatsApp. <button class="text-button" type="button" data-customer-new>É outra pessoa</button></p>' : '') + customerRow(customer, true)
+      : newCustomerForm(focus));
+}
 function setMessage(host, text, isError = false) {
   const el = host.querySelector("#customerStatus");
   el.textContent = text;
@@ -71,8 +94,24 @@ async function saveCustomer(host, key, form) {
   if (error) { setMessage(host, error, true); return; }
   await setDoc(doc(db, "customers", key), { ...data, phone: key, updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid }, { merge: true });
   await loadCustomers(true);
-  renderList(host);
+  render(host);
   setMessage(host, "Cadastro de " + data.name + " salvo.");
+}
+async function createCustomer(host, form) {
+  const fields = Object.fromEntries(new FormData(form));
+  const key = customerKey(fields.phone);
+  if (!key) { setMessage(host, "Informe um WhatsApp com DDD.", true); return; }
+  await loadCustomers(true);
+  const existing = customers.find(item => item.key === key);
+  if (existing) {
+    // Não troca os dados de quem já está cadastrado: abre o cadastro para conferir.
+    focus = { ...focus, phone: key, isNew: false };
+    render(host);
+    setMessage(host, "Este WhatsApp já é de " + existing.name + ". Confira o cadastro abaixo.");
+    return;
+  }
+  focus = { ...focus, phone: key, isNew: false };
+  await saveCustomer(host, key, form);
 }
 async function removeCustomer(host, key) {
   const item = customers.find(entry => entry.key === key);
@@ -80,7 +119,8 @@ async function removeCustomer(host, key) {
   // Sem merge: apaga nome, aniversário e observações; fica só a data da exclusão.
   await setDoc(doc(db, "customers", key), { removedAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid });
   await loadCustomers(true);
-  renderList(host);
+  focus = null;
+  render(host);
   setMessage(host, item.name + " saiu do cadastro.");
 }
 
@@ -90,30 +130,40 @@ export function renderCustomersPage(container) {
   return openCustomers(container.querySelector("section"), false);
 }
 
-export async function openCustomers(host, heading = true) {
+// contact: quem abrir a partir de uma reserva (ver `focus`); sem ele, abre a lista completa.
+export async function openCustomers(host, heading = true, contact = null) {
+  focus = contact;
   if (!host.dataset.ready) {
     host.dataset.ready = "1";
     host.innerHTML = '<div class="panel">' + (heading ? '<div class="panel-heading"><div><div class="eyebrow">CADASTRO</div><h2>Clientes</h2><p class="muted">' + INTRO + '</p></div></div>' : '') +
-      '<label class="customer-search">Buscar por nome ou telefone<input id="customerSearch" type="search" autocomplete="off"></label>' +
-      '<p class="muted"><span id="customerCount"></span></p><p class="muted" id="customerStatus" role="status"></p><div id="customerList"></div></div>';
+      '<p class="muted" id="customerStatus" role="status"></p><div id="customerFocus" class="customer-focus" hidden></div>' +
+      '<div id="customerBrowse"><label class="customer-search">Buscar por nome ou telefone<input id="customerSearch" type="search" autocomplete="off"></label>' +
+      '<p class="muted"><span id="customerCount"></span></p><div id="customerList"></div></div></div>';
     host.querySelector("#customerSearch").addEventListener("input", () => renderList(host));
     host.addEventListener("submit", async event => {
       event.preventDefault();
       const button = event.target.querySelector("button[type=submit]");
       button.disabled = true;
-      try { await saveCustomer(host, event.target.closest("[data-customer]").dataset.customer, event.target); }
+      try {
+        if (event.target.matches("[data-new-customer]")) await createCustomer(host, event.target);
+        else await saveCustomer(host, event.target.closest("[data-customer]").dataset.customer, event.target);
+      }
       catch (error) { console.error(error); setMessage(host, "Não foi possível salvar: " + error.message, true); }
       finally { button.disabled = false; }
     });
     host.addEventListener("click", async event => {
+      if (event.target.closest("[data-customer-back]")) { focus?.onBack(); return; }
+      if (event.target.closest("[data-customer-new]")) { focus = { ...focus, isNew: true }; setMessage(host, ""); render(host); return; }
       const button = event.target.closest("[data-remove-customer]");
       if (!button) return;
       try { await removeCustomer(host, button.closest("[data-customer]").dataset.customer); }
       catch (error) { console.error(error); setMessage(host, "Não foi possível excluir: " + error.message, true); }
     });
   }
+  host.querySelector("#customerFocus").hidden = true;
+  host.querySelector("#customerBrowse").hidden = Boolean(focus);
   setMessage(host, "Carregando clientes…");
-  try { await loadCustomers(true); setMessage(host, ""); renderList(host); }
+  try { await loadCustomers(true); setMessage(host, ""); render(host); }
   catch (error) { console.error(error); setMessage(host, "Não foi possível carregar os clientes: " + error.message, true); }
 }
 
