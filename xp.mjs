@@ -88,6 +88,21 @@ export function adjustmentEvent({ employeeId, points, reason, actorUid, nonce })
   };
 }
 
+// Marcou como feita e não fez: perde os pontos da tarefa, além de devolver o que ela já tinha dado.
+// (Recusada na aprovação = -N. Descoberta depois de aprovada = -N do ganho e -N do desconto.)
+export function falseMarkLoss(item) {
+  return cleanTaskXp(item?.xpPoints) + Math.max(0, Number(item?.xpAwarded) || 0);
+}
+// O saldo nunca fica negativo (as regras também não deixam): tira só até zerar.
+export function lossWithinBalance(loss, totalXp) {
+  return Math.min(Math.max(0, Number(loss) || 0), Math.max(0, Number(totalXp) || 0));
+}
+// XP que a última correção do RH tirou desta tarefa (0 se não tirou).
+export function xpRemovedFrom(item) {
+  const list = Array.isArray(item?.corrections) ? item.corrections : [];
+  return Math.max(0, Number(list[list.length - 1]?.xpRemoved) || 0);
+}
+
 // Saldo calculado só pelo histórico (eventos repetidos com a mesma chave contam uma vez).
 export function xpBalance(events = []) {
   const seen = new Set();

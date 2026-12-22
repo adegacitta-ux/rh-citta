@@ -59,7 +59,7 @@ Modelo que já gerou tarefas é **arquivado**, nunca apagado. Na primeira abertu
 - Não há desconto automático. O RH corrige com justificativa (XP e níveis › pessoa › Corrigir XP), e a correção vira um novo evento.
 - **Correção de tarefa** (Hoje › pessoa):
   - **Reabrir** volta a tarefa para pendente, com motivo. O XP já ganho fica, e refazer não soma de novo.
-  - **Não foi feita** cancela a tarefa e tira o XP com um evento de ajuste, tudo na mesma transação.
+  - **Não foi feita** cancela a tarefa, devolve o XP que ela deu e desconta os pontos dela, tudo na mesma transação (ver "Marcou e não fez").
   - Cada correção fica em `corrections[]` (quem, quando, motivo), e o colaborador vê o motivo.
 - Níveis (desde 13/12/2026, com XP de horas): Filhote 0–199 · Aprendiz 200–749 · Parceiro 750–2.499 · Lenda do Boteco 2.500–7.999 · Ícone do Città 8.000+ (~1 ano vindo 4 noites por semana, ~38 XP por noite).
 - A capivara é um desenho original em SVG, a mesma personagem em todos os níveis. Ela ganha broto, avental, cachecol com broche e coroa.
@@ -82,7 +82,7 @@ Pedido do Ronan: "Tem como eu avaliar antes de já liberar os pontos?"
 - O colaborador toca na tarefa: ela vai para **"aguardando aprovação"** (`awaiting_review`) com o horário do servidor. **Não ganha XP** nessa hora; a tela mostra "⏳ Feita às HH:MM · aguardando aprovação (+N XP)".
 - O RH vê no topo de **Checklists › Hoje** o bloco **"Para aprovar"** (todas as datas), por pessoa, com **"Aprovar todas"** ou ✓ / ✕ em cada tarefa. O **Hoje** do painel mostra "N tarefas do checklist para aprovar" e leva direto para lá.
 - **Aprovar** (`confirmed`): numa transação, a tarefa grava `approvedAt/approvedBy/xpAwarded`, o evento `task_completed` (id fixo `{emp}_task_completed_checklist_{tarefa}`, `createdBy = validatedBy = RH`) e o saldo. "Aprovar todas" faz uma transação por tarefa (o saldo aceita um evento por vez).
-- **Não aprovar** (✕): pede o motivo, a tarefa vira `cancelled` com `corrections[]`. O colaborador vê "✖ Não aprovada: motivo" e não pode remarcar. Sem XP a tirar (se a tarefa tinha XP de antes de ser reaberta, sai com ajuste auditável).
+- **Não aprovar** (✕): pede o motivo e a escolha entre descontar ou não (ver "Marcou e não fez"); a tarefa vira `cancelled` com `corrections[]`. O colaborador vê "✖ Não aprovada: motivo" e não pode remarcar. Sem XP a tirar (se a tarefa tinha XP de antes de ser reaberta, sai com ajuste auditável).
 - Tarefa reaberta que já tinha XP: ao aprovar de novo, não soma.
 - Regras: o colaborador **não cria mais evento de XP**; só passa `pending → awaiting_review`. Só o RH cria `task_completed`, conferido contra a tarefa (`awaiting_review` → `confirmed`, pontos = `xpPoints`, saldo somado no mesmo lote). O RH não consegue pular a aprovação marcando `done` sem XP.
 - Tarefas antigas (`done`, XP já dado) continuam como estão, com Reabrir / Não foi feita.
@@ -141,3 +141,15 @@ Pedido do Ronan: "Tem como eu avaliar antes de já liberar os pontos?"
 - As regras recalculam as horas com entrada e saída gravadas no ponto e só aceitam pontos com entrada a partir de 13/12/2026 (sem retroativo).
 - Se o RH corrigir a saída depois, o XP já dado não muda; use "Ajuste" no XP se precisar.
 - Aviso dourado no Ponto: "⏱️ Você ganhou +N XP pelas horas trabalhadas."
+
+## Marcou e não fez: perde XP (22/12/2026)
+
+Pedido do Ronan: quem marca como feita uma tarefa que não fez perde XP, em vez de só deixar de ganhar.
+
+- **Para aprovar › ✕** abre o motivo e dois botões: **Não fez: tirar N XP** (N = pontos da tarefa) e **Só não aprovar** (sem desconto, para engano ou dúvida).
+- **Não foi feita** numa tarefa já aprovada tira o XP que ela deu **mais** os pontos dela, para o resultado ser igual (−N) ao de quem foi pego na aprovação.
+- O saldo nunca fica negativo: se a pessoa tem menos XP que o desconto, zera.
+- Sempre é o RH que decide, com motivo. Nada é automático, e tarefa não marcada continua só sem ganhar.
+- Fica em `corrections[].xpRemoved` na tarefa e num evento `task_adjustment` ("Tarefa não feita: …"). Usa as regras que já existiam; não há regra nem função nova. Não vale para tarefas recusadas antes desta mudança.
+- O colaborador vê "✖ Não aprovada: motivo · −N XP" e o desconto no histórico de XP. Não há push para desconto.
+- Testes: `node --test` 424/424; emulador do checklist 194/194; telas no emulador em 360, 390 e 430 px.
