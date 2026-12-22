@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { staffRoleKey, dayReservationSummary, staffNeeded, dayTeamSummary, dayUnavailable, teamStatus, buildOperationDay, buildOperationMonth } from "./operacao-mes.mjs";
+import { staffRoleKey, dayReservationSummary, staffNeeded, dayTeamSummary, dayUnavailable, teamStatus, buildOperationDay, buildOperationMonth, staffingPickerRows } from "./operacao-mes.mjs";
 
 test("função da escala vira papel do dimensionamento (texto livre)", () => {
   assert.equal(staffRoleKey("Garçom"), "waiters");
@@ -127,4 +127,30 @@ test("quem tem várias funções vai para o setor com mais falta, sem depender d
 test("função escrita que não é um dos quatro setores continua em outras funções", () => {
   const team = dayTeamSummary([{ uid: "a", role: "Caixa" }], {}, { a: ["garcom"] }, staffNeeded(20));
   assert.equal(team.others, 1);
+});
+
+test("quadro do setor: escalados primeiro e travados, com setor, resposta e quem avisou que não pode", () => {
+  const employees = [
+    { id: "a", fullName: "Ana", status: "active", roles: ["garcom"] },
+    { id: "b", fullName: "Bruno", status: "active", roles: ["bar"] },
+    { id: "c", fullName: "Carla", status: "active", roles: ["garcom"] },
+    { id: "d", fullName: "Diego", status: "active" },
+    { id: "e", fullName: "Elisa", status: "active" },
+    { id: "f", fullName: "Fábio", status: "inactive", roles: ["garcom"] },
+    { id: "g", fullName: "Gabi", status: "inactive" }
+  ];
+  const names = Object.fromEntries(employees.map(item => [item.id, item.fullName]));
+  const roles = Object.fromEntries(employees.map(item => [item.id, item.roles]));
+  const team = dayTeamSummary([
+    { uid: "c", responseStatus: "confirmed" }, { uid: "b" }, { uid: "a", responseStatus: "declined" }, { uid: "e" }, { uid: "f" }
+  ], names, roles, staffNeeded(44));
+  const rows = staffingPickerRows({ employees, team, off: [{ uid: "d" }, { uid: "c" }], roleKey: "waiters" });
+  assert.deepEqual(rows.map(row => row.name), ["Ana", "Carla", "Fábio", "Bruno", "Diego", "Elisa"]); // Gabi: inativa e fora da escala
+  assert.deepEqual(rows.filter(row => row.checked).map(row => row.name), ["Carla", "Fábio"]); // Ana respondeu Não posso
+  assert.equal(rows.filter(row => row.checked).length, team.byRole[0].count);
+  assert.deepEqual(rows.filter(row => !row.scheduled).map(row => row.name), ["Diego"]);
+  assert.equal(rows.find(row => row.uid === "b").sector, "Bar");
+  assert.equal(rows.find(row => row.uid === "e").sector, "sem função");
+  assert.equal(rows.find(row => row.uid === "d").unavailable, true);
+  assert.equal(rows.find(row => row.uid === "c").unavailable, false);
 });

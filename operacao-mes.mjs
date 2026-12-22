@@ -143,3 +143,26 @@ export function buildOperationMonth({ month, reservations, settings, shifts, una
     }
   };
 }
+
+// Visão diária: lista do quadro "Escolher para <setor>", já com quem está na escala do dia.
+// Quem está na escala fica travado (escalar de novo é recusado pela tela Escala); quem avisou que
+// não pode continua disponível para escolha, com aviso. team: dayTeamSummary; off: dayUnavailable.
+export function staffingPickerRows({ employees, team, off, roleKey }) {
+  const scheduled = new Map(((team && team.people) || []).map(item => [item.uid, item]));
+  const unavailable = new Set((off || []).map(item => item.uid));
+  const names = new Map((employees || []).filter(item => item.status === "active").map(item => [item.id, item.fullName || item.email || "Freelancer"]));
+  // Escalado que depois ficou inativo na ficha também aparece, para a lista bater com o total do cartão.
+  scheduled.forEach(item => { if (!names.has(item.uid)) names.set(item.uid, item.name); });
+  return [...names].map(([uid, name]) => {
+    const shift = scheduled.get(uid);
+    const inSector = Boolean(shift) && shift.roleKey === roleKey;
+    const sector = shift && !inSector ? (STAFF_ROLES.find(role => role.key === shift.roleKey) || {}).label || shift.role || "sem função" : "";
+    return {
+      uid, name, inSector, sector,
+      scheduled: Boolean(shift),
+      response: shift ? shift.response : "",
+      checked: inSector && shift.response !== "declined",
+      unavailable: !shift && unavailable.has(uid)
+    };
+  }).sort((a, b) => Number(b.inSector) - Number(a.inSector) || a.name.localeCompare(b.name, "pt-BR"));
+}

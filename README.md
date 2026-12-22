@@ -22,6 +22,8 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 - Até 20h, a previsão considera as quantidades reservadas; após 20h, considera somente as chegadas confirmadas, somadas à estimativa manual de clientes sem reserva.
 - Reservas sem quantidade precisam ser completadas no painel. O sistema não inventa quantidades nem aplica percentual histórico de comparecimento nesta primeira versão.
 
+- **Equipe pela escala (22/12/2026):** cada setor mostra quantos estão na escala do dia sobre o necessário e os nomes (mesma conta de setor do calendário mensal; quem respondeu Não posso não conta). Ao tocar no setor, quem já está escalado aparece marcado e travado, com a resposta; marca-se só quem falta, e **Continuar com selecionados** abre a tela Escala. O quadro só lê a escala: remover ou trocar alguém é na tela Escala.
+
 ### Visão mensal de reservas
 - O módulo oferece alternância entre **Visão diária** e **Visão mensal**.
 - Na visão mensal, use **Importar mês** para consultar e atualizar as reservas de todo o mês selecionado.
