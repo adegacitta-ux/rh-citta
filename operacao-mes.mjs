@@ -98,6 +98,10 @@ export function dayTeamSummary(shifts, names, roles, need) {
   };
 }
 
+function isClosed(closedDates, date) {
+  return Object.prototype.hasOwnProperty.call(closedDates || {}, date);
+}
+
 export function dayUnavailable(rows, names) {
   return (rows || []).filter(item => item.status !== "cancelled")
     .map(item => ({ uid: item.uid, name: (names && names[item.uid]) || "Freelancer", reason: item.reason || "" }))
@@ -105,31 +109,34 @@ export function dayUnavailable(rows, names) {
 }
 
 // Situação da equipe no dia, para a cor do selo no calendário.
-// none: nada previsto; ok: escalados cobrem a necessidade; short: falta gente; extra: há escala sem público previsto.
-export function teamStatus(needed, team) {
+// closed: dia marcado como sem expediente; none: nada previsto; ok: escalados cobrem a necessidade; short: falta gente; extra: há escala sem público previsto.
+export function teamStatus(needed, team, closed = false) {
+  if (closed) return "closed";
   if (!needed && !team.scheduled) return "none";
   if (!needed) return "extra";
   return team.scheduled >= needed ? "ok" : "short";
 }
 
-export function buildOperationDay({ date, reservations, settings, shifts, unavailable, names, roles }) {
+// closedDates: { "AAAA-MM-DD": motivo }, dias marcados como sem expediente.
+export function buildOperationDay({ date, reservations, settings, shifts, unavailable, names, roles, closedDates }) {
   const booking = dayReservationSummary((reservations || []).filter(item => item.date === date), settings);
   const need = staffNeeded(booking.people);
   const team = dayTeamSummary((shifts || []).filter(item => item.date === date), names, roles, need);
   const off = dayUnavailable((unavailable || []).filter(item => item.date === date), names);
-  return { date, booking, need, team, off, status: teamStatus(need.total, team) };
+  const closed = isClosed(closedDates, date);
+  return { date, booking, need, team, off, closed, status: teamStatus(need.total, team, closed) };
 }
 
 // fromDate (opcional, AAAA-MM-DD): os alertas do resumo (equipe abaixo do previsto, sem resposta)
 // só contam deste dia em diante, porque dia que já passou não tem mais o que fazer.
-export function buildOperationMonth({ month, reservations, settings, shifts, unavailable, names, roles, fromDate = "" }) {
+export function buildOperationMonth({ month, reservations, settings, shifts, unavailable, names, roles, closedDates, fromDate = "" }) {
   const [year, number] = String(month).split("-").map(Number);
   const total = new Date(Date.UTC(year, number, 0)).getUTCDate();
   const days = [];
   for (let day = 1; day <= total; day++) {
     const date = month + "-" + String(day).padStart(2, "0");
     const daySettings = (settings || []).find(item => item.date === date) || {};
-    days.push(buildOperationDay({ date, reservations, settings: daySettings, shifts, unavailable, names, roles }));
+    days.push(buildOperationDay({ date, reservations, settings: daySettings, shifts, unavailable, names, roles, closedDates }));
   }
   return {
     days,
@@ -181,12 +188,12 @@ export function scaleNeedNote(need, scheduled) {
 // Aviso em Hoje: dias que ficaram sem equipe porque quem estava na escala respondeu que não vai.
 // Só entram dias em que o RH chegou a escalar alguém: dia sem nenhuma escala não gera aviso, porque o bar
 // pode simplesmente não abrir. Com gente ainda na escala, só avisa se as reservas do dia pedirem mais.
-// Cancelar na Escala o turno de quem recusou tira o dia do aviso.
+// Cancelar na Escala o turno de quem recusou, ou marcar o dia como sem expediente, tira o dia do aviso.
 export const TEAM_GAP_DAYS = 14;
 const GAP_WEEKDAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
-export function teamGapDays({ shifts, reservations, settings, names, roles, from, to }) {
+export function teamGapDays({ shifts, reservations, settings, names, roles, closedDates, from, to }) {
   const dates = [...new Set((shifts || [])
-    .filter(item => item.status !== "cancelled" && item.responseStatus === "declined" && item.date >= from && item.date <= to)
+    .filter(item => item.status !== "cancelled" && item.responseStatus === "declined" && item.date >= from && item.date <= to && !isClosed(closedDates, item.date))
     .map(item => item.date))].sort();
   return dates.map(date => {
     const day = buildOperationDay({

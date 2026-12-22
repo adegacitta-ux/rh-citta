@@ -5,7 +5,7 @@ import { collection, doc, getDoc, runTransaction, serverTimestamp } from "https:
 import {
   normalizeConfig, validateReservation, dateProblem, remainingSeats, fullNightNotice, FULL_NIGHT_HINT, publicFaq, saoPauloToday, addDays,
   formatDateBR, formatPhoneBR, holdAnswer, DELIVERY_URL, ADDRESS_URL, ARRIVAL_WINDOW
-} from "./reservas-publico.mjs?v=20261220-lotada1";
+} from "./reservas-publico.mjs?v=20261222-semexpediente1";
 
 const $ = id => document.getElementById(id);
 const form = $("reservationForm");

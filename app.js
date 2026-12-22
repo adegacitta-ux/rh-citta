@@ -2,8 +2,9 @@ import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { playPlim, soundOn, setSoundOn, unlockSound } from "./som.mjs?v=20261214-som1";
 import { pushState, disablePush } from "./push.js?v=20261222-convite1";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
-import { renderReservationsPage } from "./reservations.js?v=20261222-semequipe1";
-import { teamGapDays, TEAM_GAP_DAYS } from "./operacao-mes.mjs?v=20261222-semequipe1";
+import { renderReservationsPage } from "./reservations.js?v=20261222-semexpediente1";
+import { teamGapDays, TEAM_GAP_DAYS } from "./operacao-mes.mjs?v=20261222-semexpediente1";
+import { normalizeClosedDates, isClosedDate, closedDateLabel } from "./reservas-publico.mjs?v=20261222-semexpediente1";
 import { mountAdminPushInvite } from "./admin-push.js?v=20261222-convite1";
 import { renderCustomersPage } from "./clientes.js?v=20261222-aniversario1";
 import { birthdayKeys, birthdayNotice } from "./clientes.mjs?v=20261222-aniversario1";
@@ -1506,6 +1507,11 @@ async function loadDashChecklistReview(){
   if(talk)box.innerHTML+=`<button type="button" class="panel dash-ck-review" data-view="checklists"><span>⚠️</span><div><b>Conversar com ${talk} pessoa${talk===1?"":"s"} sobre o checklist</b><small>3ª vez ou mais em 30 dias que marca tarefa sem fazer</small></div><i>›</i></button>`;
  }catch(e){console.warn("RH Città - checklist para aprovar:",e?.code||e);box.innerHTML="";}
 }
+// Dias marcados em Reservas como sem expediente: { "AAAA-MM-DD": motivo }. Se a leitura falhar, segue sem eles.
+async function loadClosedDates(){
+ try{const snap=await getDoc(doc(db,"reservation_public","config"));return normalizeClosedDates(snap.exists()?snap.data().closedDates:null);}
+ catch(error){console.warn("RH Città - dias sem expediente:",error?.code||error);return {};}
+}
 // Próximos dias que ficaram sem equipe porque quem estava escalado respondeu que não vai. Só leitura.
 async function loadDashTeamGaps(people,names){
  const box=document.getElementById("dashTeamGaps");if(!box)return;
@@ -1514,9 +1520,9 @@ async function loadDashTeamGaps(people,names){
  try{
   const shifts=await read("shifts");
   if(!shifts.some(s=>s.status!=="cancelled"&&s.responseStatus==="declined")){box.innerHTML="";return;}
-  const [reservations,settings]=await Promise.all([read("reservations"),read("reservation_day_settings")]);
-  const gaps=teamGapDays({shifts,reservations,settings,names,roles:Object.fromEntries(people.map(p=>[p.id,p.roles])),from,to});
-  box.innerHTML=gaps.length?`<div class="panel dash-absences dash-gaps"><div class="eyebrow">⚠ FALTA EQUIPE NOS PRÓXIMOS DIAS</div>${gaps.map(g=>`<button type="button" class="dash-gap-row" data-team-gap="${escapeHtml(g.date)}" data-scale-note="${escapeHtml(g.note)}"><span><b>${escapeHtml(g.title)}</b><small>${escapeHtml(g.detail)}</small></span><span class="dash-gap-go">Escalar ›</span></button>`).join("")}<small class="muted">Não vai abrir ou já resolveu? Cancele na Escala o turno de quem não vai, e o dia sai daqui.</small></div>`:"";
+  const [reservations,settings,closedDates]=await Promise.all([read("reservations"),read("reservation_day_settings"),loadClosedDates()]);
+  const gaps=teamGapDays({shifts,reservations,settings,names,roles:Object.fromEntries(people.map(p=>[p.id,p.roles])),closedDates,from,to});
+  box.innerHTML=gaps.length?`<div class="panel dash-absences dash-gaps"><div class="eyebrow">⚠ FALTA EQUIPE NOS PRÓXIMOS DIAS</div>${gaps.map(g=>`<button type="button" class="dash-gap-row" data-team-gap="${escapeHtml(g.date)}" data-scale-note="${escapeHtml(g.note)}"><span><b>${escapeHtml(g.title)}</b><small>${escapeHtml(g.detail)}</small></span><span class="dash-gap-go">Escalar ›</span></button>`).join("")}<small class="muted">Não vai abrir? Em Reservas, abra o dia e toque em “Marcar sem expediente”. Já resolveu? Cancele na Escala o turno de quem não vai.</small></div>`:"";
  }catch(error){console.warn("RH Città - dias sem equipe:",error?.code||error);box.innerHTML='<p class="muted">Não foi possível conferir se falta equipe nos próximos dias. Toque em Atualizar.</p>';}
 }
 async function loadDashboard(){
@@ -2196,11 +2202,14 @@ async function loadEmployeeTip(profile,employeeId){
 
 let selectedShiftEmployees=new Set();
 
-let agendaShiftRows=[],agendaUnavailableRows=[],agendaEmployeesById=new Map(),editingShiftId=null;
+let agendaShiftRows=[],agendaUnavailableRows=[],agendaEmployeesById=new Map(),editingShiftId=null,agendaClosedDates={};
 function shiftDateUnavailable(date){return new Set(agendaUnavailableRows.filter(u=>u.date===date).map(u=>u.uid));}
 function shiftDateScheduled(date){return new Set(agendaShiftRows.filter(s=>s.date===date&&s.status!=="cancelled"&&s.id!==editingShiftId).map(s=>s.uid));}
+function confirmClosedShift(date){return !isClosedDate(agendaClosedDates,date)||confirm(dateLabel(date)+" está marcado como sem expediente. Escalar mesmo assim?");}
 function updateShiftSelectionUI(){
  const date=document.getElementById("shiftDate")?.value||"",off=shiftDateUnavailable(date),busy=shiftDateScheduled(date);
+ const closedNote=document.getElementById("shiftClosedNote"),closedLabel=shiftMode==="day"?closedDateLabel(agendaClosedDates,date):"";
+ if(closedNote){closedNote.textContent=closedLabel?closedLabel+" em "+dateLabel(date)+".":"";closedNote.hidden=!closedLabel;}
  document.querySelectorAll("#shiftEmployeeButtons .employee-choice").forEach(button=>{
   const id=button.dataset.employeeId,tag=off.has(id)?"não pode":busy.has(id)?"já escalado":"";
   button.classList.toggle("is-unavailable",off.has(id));button.classList.toggle("is-busy",!off.has(id)&&busy.has(id));
@@ -2224,7 +2233,7 @@ function dateLabel(value){
 function activeAgendaTemplate(){
  return `<div class="welcome-row"><div><div class="eyebrow">ESCALA DA EQUIPE</div><h1>Escala</h1><p class="muted">Monte a escala e consulte as indisponibilidades informadas pelos colaboradores.</p></div><span class="demo-tag">EQUIPE APROVADA</span></div>
  <div class="panel unavailable-panel"><div class="eyebrow">PLANEJAMENTO</div><h2>Quem não pode vir</h2><p class="muted">Dias que os freelancers marcaram no app que não podem trabalhar. Também aparecem em cada dia das escalas abaixo e ao escolher a data.</p><div id="unavailableList"><p class="muted">Carregando...</p></div></div>
- <div class="panel agenda-editor" id="agendaEditor"><div class="eyebrow">NOVA ESCALA</div><h2>Adicionar freelancer à agenda</h2><p class="shift-need-note" id="shiftNeedNote" role="status" hidden></p>
+ <div class="panel agenda-editor" id="agendaEditor"><div class="eyebrow">NOVA ESCALA</div><h2>Adicionar freelancer à agenda</h2><p class="shift-need-note" id="shiftNeedNote" role="status" hidden></p><p class="shift-need-note" id="shiftClosedNote" role="status" hidden></p>
  <form id="shiftForm" class="goal-form"><div class="goal-fields">
  <div class="shift-mode" role="group" aria-label="Como escalar"><button type="button" class="shift-mode-btn selected" data-shift-mode="day" aria-pressed="true">Um dia</button><button type="button" class="shift-mode-btn" data-shift-mode="month" aria-pressed="false">📅 Fixo no mês</button></div>
  <label id="shiftDateField">Data<input id="shiftDate" type="date" required><button type="button" class="text-button shift-repeat" id="repeatLastWeek">↻ Repetir a escala de 7 dias antes</button></label>
@@ -2656,9 +2665,10 @@ async function handleAdminSwapClick(event){
 async function loadActiveAgenda(){
  const select=document.getElementById("shiftEmployee");const buttons=document.getElementById("shiftEmployeeButtons");if(!select||!buttons)return;
  try{
-  const [employees,shifts,unavailable]=await Promise.all([
-   getDocs(collection(db,"employees")),getDocs(query(collection(db,"shifts"),where("date",">=",addDaysKey(todayKey(),-7)))),getDocs(query(collection(db,"availability"),where("date",">=",todayKey())))
+  const [employees,shifts,unavailable,closedDates]=await Promise.all([
+   getDocs(collection(db,"employees")),getDocs(query(collection(db,"shifts"),where("date",">=",addDaysKey(todayKey(),-7)))),getDocs(query(collection(db,"availability"),where("date",">=",todayKey()))),loadClosedDates()
   ]);
+  agendaClosedDates=closedDates;
   const active=employees.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.status==="active").sort((a,b)=>(a.fullName||"").localeCompare(b.fullName||""));
   select.value="";selectedShiftEmployees.clear();buttons.innerHTML=active.length?active.map(e=>`<button type="button" class="employee-choice" data-employee-id="${escapeHtml(e.id)}" aria-pressed="false">${escapeHtml(e.fullName||e.email||e.id)}</button>`).join(""):'<p class="muted">Nenhum freelancer ativo cadastrado.</p>';updateShiftSelectionUI();
   const shiftRows=shifts.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
@@ -2720,6 +2730,7 @@ async function saveShift(event){
  if(shiftMode==="month"&&!editingShiftId){await saveShiftMonth(form);return;}
  const employeeIds=[...selectedShiftEmployees],date=form.shiftDate.value,start=form.shiftStart.value,end=form.shiftEnd.value,role=form.shiftRole.value.trim();
  if(!employeeIds.length||!date||((start&&!end)||(!start&&end))||(start&&end&&end===start)){err.textContent="Selecione pelo menos um freelancer e informe a data. Os dois horários são opcionais, mas, se preencher um, informe também o outro. Término igual ao início não é aceito; se o turno passa da meia-noite, informe o término do dia seguinte (ex.: 18:00 às 02:00).";return;}
+ if(!confirmClosedShift(date))return;
  const off=shiftDateUnavailable(date),offNames=employeeIds.filter(id=>off.has(id)).map(id=>agendaEmployeesById.get(id)?.fullName||"Freelancer");
  if(offNames.length&&!confirm(offNames.join(", ")+" avisou que não pode trabalhar em "+dateLabel(date)+". Escalar mesmo assim?"))return;
  if(editingShiftId){await saveShiftEdit(employeeIds,date,start,end,role);return;}
@@ -2790,6 +2801,7 @@ async function cancelShift(id){
 async function repeatLastWeekShifts(){
  const err=document.getElementById("shiftError"),date=document.getElementById("shiftDate").value;
  if(!date){err.textContent="Escolha primeiro a data que vai receber a escala.";return;}
+ if(!confirmClosedShift(date))return;
  const from=addDaysKey(date,-7);
  try{
   const [prevSnap,targetSnap]=await Promise.all([getDocs(query(collection(db,"shifts"),where("date","==",from))),getDocs(query(collection(db,"shifts"),where("date","==",date)))]);
@@ -2853,7 +2865,7 @@ async function saveShiftMonth(form){
  if(!employeeIds.length||!dates.length){err.textContent="Escolha o freelancer e pelo menos um dia (toque no dia da semana ou nos dias do calendário).";return;}
  if((start&&!end)||(!start&&end)||(start&&end&&end===start)){err.textContent="Os dois horários são opcionais, mas, se preencher um, informe também o outro. Se o turno passa da meia-noite, informe o término do dia seguinte (ex.: 18:00 às 02:00).";return;}
  const nameOf=id=>agendaEmployeesById.get(id)?.fullName||"Freelancer";
- const plan=planMonthShifts({employeeIds,dates,busy:shiftDateScheduled,off:shiftDateUnavailable});
+ const plan=planMonthShifts({employeeIds,dates,busy:shiftDateScheduled,off:shiftDateUnavailable,closed:date=>isClosedDate(agendaClosedDates,date)});
  const skippedText=plan.skipped.map(x=>nameOf(x.uid).split(" ")[0]+" "+shortDate(x.date)+" ("+x.reason+")").join(", ");
  if(!plan.create.length){err.textContent="Nada para agendar: "+skippedText+".";return;}
  const summary=employeeIds.map(uid=>{const ds=plan.create.filter(x=>x.uid===uid).map(x=>shortDate(x.date));return ds.length?"• "+nameOf(uid)+": "+ds.join(", "):"";}).filter(Boolean).join("\n");

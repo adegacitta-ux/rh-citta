@@ -25,6 +25,7 @@ export const DEFAULT_CONFIG = {
   maxPeoplePerReservation: 15,
   times: ["18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00"],
   closedWeekdays: [],
+  closedDates: {},
   daysAhead: 60,
   faq: DEFAULT_FAQ.map(({ q, a }) => ({ q, a }))
 };
@@ -35,6 +36,22 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 function intIn(value, min, max, fallback) {
   const n = Number(value);
   return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
+}
+
+// Dias sem expediente: { "AAAA-MM-DD": motivo }. O motivo é opcional ("") e aparece para o cliente.
+export const CLOSED_REASON_MAX = 60;
+export function normalizeClosedDates(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return Object.fromEntries(Object.keys(raw).filter(date => DATE_RE.test(date)).sort()
+    .map(date => [date, typeof raw[date] === "string" ? raw[date].trim().slice(0, CLOSED_REASON_MAX) : ""]));
+}
+export function isClosedDate(closedDates, date) {
+  return Object.prototype.hasOwnProperty.call(closedDates || {}, date);
+}
+// "Sem expediente" ou "Sem expediente (Natal)"; "" = dia normal.
+export function closedDateLabel(closedDates, date) {
+  if (!isClosedDate(closedDates, date)) return "";
+  return "Sem expediente" + (closedDates[date] ? " (" + closedDates[date] + ")" : "");
 }
 
 // Junta o que veio do Firestore com os padrões e descarta lixo.
@@ -51,6 +68,7 @@ export function normalizeConfig(raw) {
     maxPeoplePerReservation: intIn(data.maxPeoplePerReservation, 1, 100, DEFAULT_CONFIG.maxPeoplePerReservation),
     times,
     closedWeekdays: closed,
+    closedDates: normalizeClosedDates(data.closedDates),
     daysAhead: intIn(data.daysAhead, 1, 180, DEFAULT_CONFIG.daysAhead),
     faq
   };
@@ -104,6 +122,7 @@ export function dateProblem(config, date, today) {
   if (!DATE_RE.test(String(date || ""))) return "Escolha a data.";
   if (date < today) return "Escolha uma data a partir de hoje.";
   if (date > addDays(today, config.daysAhead)) return "Aceitamos reservas para até " + config.daysAhead + " dias.";
+  if (isClosedDate(config.closedDates, date)) return "Não vamos abrir em " + formatDateBR(date) + (config.closedDates[date] ? " (" + config.closedDates[date] + ")" : "") + ". Escolha outra data.";
   if (config.closedWeekdays.includes(weekdayOf(date))) return "Não abrimos nesse dia da semana. Escolha outra data.";
   return "";
 }

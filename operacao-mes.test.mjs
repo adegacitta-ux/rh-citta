@@ -195,3 +195,20 @@ test("teamGapDays: só dias em que quem estava escalado recusou e ficou faltando
   assert.deepEqual(run([no("2026-12-26", "a"), ...["b", "c", "d", "e"].map(uid => yes("2026-12-26", uid))], [{ date: "2026-12-26", people: 10 }]), []);
   assert.deepEqual(run(partial, [{ date: "2026-12-26", people: 10, status: "cancelled" }]), []);
 });
+
+test("dia sem expediente: não conta como falta de equipe no mês nem no aviso de Hoje", async () => {
+  const { buildOperationMonth, teamGapDays } = await import("./operacao-mes.mjs");
+  const base = {
+    shifts: [{ date: "2026-12-24", uid: "a", responseStatus: "declined" }, { date: "2026-12-26", uid: "a", responseStatus: "declined" }],
+    reservations: [{ date: "2026-12-24", people: 10 }, { date: "2026-12-26", people: 10 }], settings: [], names: { a: "Ana" }, roles: {}
+  };
+  const month = closedDates => buildOperationMonth({ ...base, month: "2026-12", unavailable: [], closedDates });
+  assert.equal(month(undefined).totals.shortDays, 2);
+  const closed = month({ "2026-12-24": "" });
+  assert.equal(closed.totals.shortDays, 1);
+  assert.equal(closed.days[23].closed, true);
+  assert.equal(closed.days[23].status, "closed");
+  assert.equal(closed.days[23].booking.people, 10); // a reserva que já existia continua aparecendo
+  assert.equal(closed.days[25].closed, false);
+  assert.deepEqual(teamGapDays({ ...base, closedDates: { "2026-12-24": "" }, from: "2026-12-22", to: "2027-01-05" }).map(d => d.date), ["2026-12-26"]);
+});

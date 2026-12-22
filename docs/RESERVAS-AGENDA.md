@@ -173,3 +173,16 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
   com a mensagem pronta (`birthdayMessage`), que a gestão confere e envia; nada sai sozinho e o RH não registra se foi enviada.
   A tela **Hoje** mostra um aviso quando há aniversariante, com uma consulta que só lê os cadastros daquela data. 29/02 vale
   28/02 em ano comum. A mensagem não promete brinde nem desconto. O formulário do site não pede a data: quem preenche é a gestão.
+
+## Dia sem expediente (22/12/2026)
+
+Em Reservas, na visão mensal (tocar no dia) ou no topo da visão diária, **Marcar sem expediente** fecha uma data só, com motivo
+opcional que o cliente vê. **Voltar a abrir** desfaz.
+
+- Fica em `reservation_public/config`, campo `closedDates: { "AAAA-MM-DD": motivo }`. É público: não escrever nada interno no motivo.
+- O formulário do site recusa a data, e as regras do Firestore também (`reservationDateOk`).
+- Calendário mensal mostra "Fechado"; o dia não conta como falta de equipe nem aparece no aviso de Hoje.
+- Escala avisa e pede confirmação ao escalar ou repetir a semana; no "Fixo no mês" o dia fica de fora.
+- Nada é cancelado sozinho: reservas e escalas que já existiam aparecem no aviso do dia para a gestão resolver.
+- "Dias da semana fechados" segue igual e só vale para as reservas do site.
+- **Salvar página** grava com `merge` para não apagar os dias marcados.
