@@ -198,6 +198,13 @@ await check("RH recusa com motivo (sem XP)", assertSucceeds(updateDoc(doc(admin,
 await check("colaborador NÃO remarca tarefa recusada", assertFails(updateDoc(doc(emp, "checklist_items/t_T1_emp1_eE1"), donePatch())));
 // "Não foi feita": cancela e tira o XP com ajuste auditável, tudo junto.
 await check("RH marca 'não foi feita' e tira o XP (transação)", assertSucceeds((async () => { const b = writeBatch(admin); b.update(doc(admin, "checklist_items/t_T1_emp1_sS1"), fix("cancelled", "Não repôs os vinhos")); b.set(doc(admin, "gamificationEvents/emp1_task_adjustment_admin_n2"), adj(-10, "Tarefa não feita: Repor vinhos", "emp1_task_adjustment_admin_n2")); b.set(doc(admin, "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: 90, lastEventId: "emp1_task_adjustment_admin_n2", updatedAt: serverTimestamp() }); await b.commit(); })()));
+// Marcou e não fez, pego na aprovação: recusa e desconta os pontos na mesma transação.
+const falseMark = (id, points, total, n) => { const b = writeBatch(admin); const ev = "emp1_task_adjustment_admin_" + n; b.update(doc(admin, "checklist_items/" + id), fix("cancelled", "Não estava feito")); b.set(doc(admin, "gamificationEvents/" + ev), adj(points, "Tarefa não feita: Repor vinhos", ev)); b.set(doc(admin, "gamificationProfiles/emp1"), { employeeId: "emp1", totalXp: total, lastEventId: ev, updatedAt: serverTimestamp() }); return b.commit(); };
+await env.withSecurityRulesDisabled(async (ctx) => { for (const id of ["F1", "F2"]) await setDoc(doc(ctx.firestore(), "checklist_items/" + id), { templateId: "T1", employeeId: "emp1", type: "shift", status: "awaiting_review", title: "Repor vinhos", workDay: "2026-12-11", xpPoints: 10 }); });
+await check("RH recusa tarefa marcada e não feita e desconta os pontos", assertSucceeds(falseMark("F1", -10, 80, "n3")));
+await check("desconto NÃO deixa o saldo negativo", assertFails(falseMark("F2", -90, -10, "n4")));
+await seedXp(4);
+await check("com saldo menor que o desconto, zera", assertSucceeds(falseMark("F2", -4, 0, "n5")));
 await check("RH NÃO apaga histórico de tarefas", assertFails(deleteDoc(doc(admin, "checklist_items/t_T2_emp1_sS1"))));
 
 // 7. Itens faltantes

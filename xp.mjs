@@ -88,6 +88,75 @@ export function adjustmentEvent({ employeeId, points, reason, actorUid, nonce })
   };
 }
 
+// --- Marcou como feita e não fez ---
+// Perde os pontos da tarefa (2ª vez em 30 dias: dobro; da 3ª em diante: triplo), além de devolver o
+// que ela já tinha dado se foi aprovada. "Vez" = noite de trabalho: várias tarefas da mesma noite
+// contam como uma vez só. Só contam as descontadas por esta regra (correção com `strike`).
+export const STRIKE_WINDOW_DAYS = 30;
+export const STRIKE_TALK = 3; // a partir desta vez a gestão recebe o alerta para conversar
+const DAY_MS = 86400000;
+const toMs = (v) => (v?.toMillis ? v.toMillis() : v instanceof Date ? v.getTime() : Number(v) || 0);
+export function falseMarkEntry(item) {
+  const list = Array.isArray(item?.corrections) ? item.corrections : [];
+  const last = list[list.length - 1];
+  return item?.status === "cancelled" && last?.action === "undone" && Number(last.strike) > 0 ? last : null;
+}
+export function strikeFor(item, items = []) {
+  const day = Date.parse(item?.workDay);
+  const nights = new Set(items
+    .filter((i) => i && i.employeeId === item?.employeeId && i.workDay !== item.workDay && falseMarkEntry(i) && Math.abs(Date.parse(i.workDay) - day) < STRIKE_WINDOW_DAYS * DAY_MS)
+    .map((i) => i.workDay));
+  return nights.size + 1;
+}
+export function strikeFactor(strike) { return Math.min(3, Math.max(1, Number(strike) || 1)); }
+export function falseMarkLoss(item, strike = 1) {
+  return cleanTaskXp(item?.xpPoints) * strikeFactor(strike) + Math.max(0, Number(item?.xpAwarded) || 0);
+}
+// Quem chegou à 3ª vez e a gestão ainda não marcou "Já conversei" (talked = { colaborador: ms }).
+export function talkAlerts(items = [], talked = {}, nowMs = Date.now()) {
+  const byEmp = new Map();
+  for (const it of items) {
+    const e = falseMarkEntry(it);
+    if (!e || e.strike < STRIKE_TALK || toMs(e.at) <= Math.max(Number(talked?.[it.employeeId]) || 0, nowMs - STRIKE_WINDOW_DAYS * DAY_MS)) continue;
+    byEmp.set(it.employeeId, Math.max(byEmp.get(it.employeeId) || 0, e.strike));
+  }
+  return [...byEmp].map(([employeeId, strike]) => ({ employeeId, strike }));
+}
+// Explicação para o colaborador, a partir dos dados gravados no evento (`detail`).
+export function penaltyExplanation(event, dayText = (d) => d) {
+  const d = event?.detail;
+  if (!d) return [String(event?.reason || "Correção do RH")];
+  const base = Number(d.points) || 0, factor = strikeFactor(d.strike), refunded = Number(d.refunded) || 0;
+  const lines = [
+    `Você marcou “${d.title}” como feita em ${dayText(d.workDay)}, mas o RH conferiu e ela não foi feita.`,
+    `Motivo do RH: ${d.reason}`,
+    factor > 1 ? `Desconto: ${base} XP × ${factor} = ${base * factor} XP, porque foi a ${d.strike}ª vez em ${STRIKE_WINDOW_DAYS} dias.` : `Desconto: ${base} XP, os pontos da tarefa.`,
+  ];
+  if (refunded) lines.push(`Também saíram os ${refunded} XP que ela deu quando foi aprovada.`);
+  if (Math.abs(Number(event.points) || 0) < base * factor + refunded) lines.push("Você tinha menos XP que o desconto, então seu saldo ficou em zero.");
+  return lines;
+}
+export function penaltyNextStep(strike) {
+  if (!strike) return "Se achar que foi engano, fale com o RH.";
+  const next = strike >= STRIKE_TALK ? "A gestão vai conversar com você. Enquanto se repetir em 30 dias, o desconto é o triplo."
+    : strike === 2 ? "Se acontecer de novo em 30 dias, o desconto é o triplo e a gestão vai conversar com você."
+    : "Se acontecer de novo em 30 dias, o desconto é o dobro.";
+  return next + " Marque só o que você fez. Se achar que foi engano, fale com o RH.";
+}
+// A capivara fica triste por 24 horas depois de um desconto.
+export function sadUntil(events = []) {
+  return Math.max(0, ...events.filter((e) => e?.eventType === "task_adjustment" && e.status === "active" && Number(e.points) < 0 && toMs(e.createdAt) >= PENALTY_NOTICE_SINCE).map((e) => toMs(e.createdAt) + DAY_MS));
+}
+// O saldo nunca fica negativo (as regras também não deixam): tira só até zerar.
+export function lossWithinBalance(loss, totalXp) {
+  return Math.min(Math.max(0, Number(loss) || 0), Math.max(0, Number(totalXp) || 0));
+}
+// XP que a última correção do RH tirou desta tarefa (0 se não tirou).
+export function xpRemovedFrom(item) {
+  const list = Array.isArray(item?.corrections) ? item.corrections : [];
+  return Math.max(0, Number(list[list.length - 1]?.xpRemoved) || 0);
+}
+
 // Saldo calculado só pelo histórico (eventos repetidos com a mesma chave contam uma vez).
 export function xpBalance(events = []) {
   const seen = new Set();
@@ -165,11 +234,18 @@ export function recognitionEvent({ employeeId, points, reason, actorUid, nonce }
 }
 // Reconhecimentos ainda não mostrados neste aparelho (só os dos últimos `days` dias), mais antigo primeiro.
 export function unseenRecognitions(events = [], seenIds = [], nowMs = Date.now(), days = 14) {
+  return unseenEvents(events, seenIds, nowMs - days * 86400000, (e) => e.eventType === "recognition");
+}
+// Descontos de XP ainda não avisados neste aparelho (mesmos 14 dias). Os de antes do aviso existir ficam de fora.
+export const PENALTY_NOTICE_SINCE = Date.parse("2026-12-22T16:30:00-03:00");
+export function unseenPenalties(events = [], seenIds = [], nowMs = Date.now(), days = 14) {
+  return unseenEvents(events, seenIds, Math.max(PENALTY_NOTICE_SINCE, nowMs - days * 86400000), (e) => e.eventType === "task_adjustment" && Number(e.points) < 0);
+}
+function unseenEvents(events, seenIds, since, match) {
   const seen = new Set(seenIds);
-  const since = nowMs - days * 86400000;
   const ms = (e) => (e?.createdAt?.toMillis ? e.createdAt.toMillis() : e?.createdAt instanceof Date ? e.createdAt.getTime() : Number(e?.createdAt) || 0);
   return events
-    .filter((e) => e && e.eventType === "recognition" && e.status === "active" && !seen.has(e.idempotencyKey) && ms(e) >= since)
+    .filter((e) => e && match(e) && e.status === "active" && !seen.has(e.idempotencyKey) && ms(e) >= since)
     .sort((a, b) => ms(a) - ms(b));
 }
 

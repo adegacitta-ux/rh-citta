@@ -1131,7 +1131,7 @@ button.gm-stage{cursor:pointer}
 .ck-pop{animation:ckPop .42s cubic-bezier(.3,1.6,.5,1)}
 .ck-burst{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none}
 .ck-burst i{position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;animation:ckBurst .7s ease-out forwards}
-.ck-celebrate{position:fixed;z-index:40;inset:0;display:grid;place-items:center;padding:24px;background:#1b0f0dcc;animation:ckFade .25s ease both}
+.ck-celebrate{position:fixed;z-index:120;inset:0;display:grid;place-items:center;padding:24px;background:#1b0f0dcc;animation:ckFade .25s ease both}
 .ck-celebrate-card{position:relative;width:min(340px,100%);padding:24px 20px 20px;border-radius:24px;text-align:center;background:linear-gradient(180deg,#fff8ec,#fff);box-shadow:0 30px 60px -20px #000a;animation:ckPop .5s cubic-bezier(.3,1.6,.5,1) both}
 .ck-celebrate-card h3{margin:8px 0 6px;font:700 24px "Playfair Display",Georgia,serif;color:#713c36}
 .ck-celebrate-card p{margin:0 0 14px;color:#5b6270;font-size:14px;line-height:1.45}
@@ -1428,6 +1428,26 @@ button.gm-stage{cursor:pointer}
 .ck-approve-btns .ck-yes{color:#1d7a46;border-color:#bfe3cc;background:#f0faf3}
 .ck-approve-btns .ck-no{color:#b42318;border-color:#f3c6c0;background:#fff6f5}
 .ck-approve-btns button:disabled{opacity:.45}
+.ck-penalty-card{display:flex;flex-direction:column;max-height:calc(100dvh - 48px);box-sizing:border-box}
+.ck-penalty-card>*{flex:none}
+.ck-penalty-icon{line-height:0}
+.ck-penalty-card li span{display:block;margin-top:5px}
+.ck-sad-note{display:block;margin-top:6px;font-size:12px;line-height:1.35}
+.ck-why{margin:2px 0 8px;font-size:13px;line-height:1.4;color:#5b2a24}
+.ck-why summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.ck-why p{margin:0 0 6px}
+.ck-talk{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;border-left:4px solid #b42318}
+.ck-talk small{display:block;margin-top:3px;font-size:12px}
+.ck-talk button{min-height:44px}
+.ck-penalty-card ul{flex:0 1 auto;min-height:90px;overflow:auto;list-style:none;margin:0 0 14px;padding:0;display:grid;gap:8px;text-align:left}
+.ck-penalty-card li{padding:10px 12px;border-radius:10px;background:#fff1ef;color:#5b2a24;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.ck-penalty-card li b{color:#b42318}
+.ck-no-form{display:grid;gap:8px;padding:10px;margin:0 0 8px;border:1px solid #f3c6c0;border-radius:10px;background:#fff6f5}
+.ck-no-form[hidden]{display:none}
+.ck-no-form label{display:grid;gap:5px;font-size:12px}
+.ck-no-form input{width:100%;box-sizing:border-box;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:500 16px "DM Sans",sans-serif}
+.ck-no-form div{display:flex;flex-wrap:wrap;gap:8px}
+.ck-no-form button{flex:1 1 150px;min-height:44px}
 .dash-ck-review{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;border-left:4px solid #d4a94f;cursor:pointer;font:inherit;margin-bottom:6px}
 .dash-ck-review>span{font-size:22px}.dash-ck-review div{flex:1}.dash-ck-review b{display:block;font-size:14px}
 .dash-ck-review small{display:block;color:var(--muted);font-size:11px;margin-top:2px}.dash-ck-review i{font-style:normal;font-size:22px;color:#713c36}

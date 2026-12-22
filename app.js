@@ -18,7 +18,8 @@ import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPaul
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261216-gestaoadd1";
-import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261222-escala1";
+import { talkAlerts } from "./xp.mjs?v=20261222-naofez3";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261222-naofez3";
 import { mountAcademy, refreshAcademy, refreshLessonCard, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261222-continuar1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { buildTeamAreas, normalizeIdeals, areaStatus, IDEAL_MAX } from "./equipe-areas.mjs?v=20261222-atalhos1";
@@ -1489,9 +1490,15 @@ async function loadDashShopping(){
 async function loadDashChecklistReview(){
  const box=document.getElementById("dashChecklistReview");if(!box)return;
  try{
-  const snap=await getDocs(query(collection(db,"checklist_items"),where("status","==","awaiting_review")));
+  const [snap,cancelled,flag]=await Promise.all([
+   getDocs(query(collection(db,"checklist_items"),where("status","==","awaiting_review"))),
+   getDocs(query(collection(db,"checklist_items"),where("status","==","cancelled"))),
+   getDoc(doc(db,"app_settings","checklist"))
+  ]);
+  const talk=talkAlerts(cancelled.docs.map(d=>d.data()),flag.data()?.talked).length;
   const people=new Set(snap.docs.map(d=>d.data().employeeId));
   box.innerHTML=snap.size?`<button type="button" class="panel dash-ck-review" data-view="checklists"><span>☑</span><div><b>${snap.size} tarefa${snap.size===1?"":"s"} do checklist para aprovar</b><small>${people.size} pessoa${people.size===1?"":"s"} · o XP só entra quando você aprova</small></div><i>›</i></button>`:"";
+  if(talk)box.innerHTML+=`<button type="button" class="panel dash-ck-review" data-view="checklists"><span>⚠️</span><div><b>Conversar com ${talk} pessoa${talk===1?"":"s"} sobre o checklist</b><small>3ª vez ou mais em 30 dias que marca tarefa sem fazer</small></div><i>›</i></button>`;
  }catch(e){console.warn("RH Città - checklist para aprovar:",e?.code||e);box.innerHTML="";}
 }
 async function loadDashboard(){
