@@ -4,6 +4,7 @@
 // 2) XP novo -> aviso no celular do colaborador que ligou os avisos (xpNoCelular);
 // 2b) escala nova -> aviso no celular do colaborador que ligou os avisos (escalaNoCelular);
 // 2c) todo dia ao meio-dia -> lembrete a quem está escalado para amanhã e não respondeu (lembreteEscalaVespera);
+// 2d) escala ou indisponibilidade mudou -> agenda "RH Città — Freelancers" (e conferência de hora em hora);
 // 3) Academia: corrige a avaliação no servidor e credita XP e R$ por aula (academiaCorrigir).
 // A agenda precisa estar compartilhada com a conta de serviço da função ("Fazer alterações nos eventos").
 // Passo a passo: docs/RESERVAS-AGENDA.md
@@ -23,6 +24,7 @@ import { CALENDAR_ID, eventIdFor, eventSummary, isCalendarManagedReservation, re
 import { xpNotice, DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
 import { escalaNotice, recentNewShifts } from "./escala-aviso.mjs";
 import { enviarLembretes } from "./escala-lembrete.mjs";
+import { createAgendaSync, shiftDates, availabilityDates } from "./escala-agenda.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
 import { updateReservationDescription } from "./reservas-diarias.mjs";
 // Cópia local: o deploy envia só a pasta functions/ (um import de "../" quebraria todas as funções).
@@ -352,6 +354,33 @@ export const lembreteEscalaVespera = onSchedule({ schedule: "0 12 * * *", timeZo
   });
   logger.info("Lembrete da véspera", { date, ...total });
 });
+
+// ---- Escalas e indisponibilidades -> agenda "RH Città — Freelancers" (docs/AGENDA-FREELANCERS.md) ----
+const todaySP = () => new Date().toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+async function copiarEscala(origem, work) {
+  try {
+    const result = await work(createAgendaSync({ db: getFirestore(), calendar, FieldValue }));
+    if (result) logger.info("Agenda de freelancers", { origem, ...result });
+  } catch (error) {
+    logger.error("Agenda de freelancers não atualizada", { origem, message: error?.message });
+    if (!error?.noAccess) throw error; // sem acesso à agenda: repetir não adianta, a conferência tenta de novo
+  }
+}
+export const escalaNaAgenda = onDocumentWritten({ document: "shifts/{shiftId}", retry: true }, event =>
+  copiarEscala("escala", sync => sync.syncDates(shiftDates(event.data?.before?.data(), event.data?.after?.data()), todaySP())));
+
+export const indisponibilidadeNaAgenda = onDocumentWritten({ document: "availability/{availabilityId}", retry: true }, event =>
+  copiarEscala("indisponibilidade", sync => sync.syncDates(availabilityDates(event.data?.before?.data(), event.data?.after?.data()), todaySP())));
+
+// Botão "Sincronizar agora" da tela Escala: grava requestedAt e a função confere tudo.
+export const sincronizarAgendaFreelancers = onDocumentWritten({ document: "app_settings/agenda_freelancers", timeoutSeconds: 300 }, async event => {
+  const before = event.data?.before?.data()?.requestedAt, after = event.data?.after?.data()?.requestedAt;
+  if (!after || before?.toMillis?.() === after.toMillis?.()) return;
+  await copiarEscala("botão", sync => sync.syncAll(todaySP()));
+});
+
+export const conferirAgendaFreelancers = onSchedule({ schedule: "every 60 minutes", timeZone: TIME_ZONE, timeoutSeconds: 300 }, () =>
+  copiarEscala("conferência", sync => sync.syncAll(todaySP())));
 
 // Academia: o celular manda as respostas; a nota, o XP e o R$ por aula saem daqui (gabarito só no servidor).
 export const academiaCorrigir = onCall(async (request) => {

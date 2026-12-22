@@ -23,3 +23,18 @@ export function lastSyncText(ms) {
   const time = new Date(ms).toLocaleTimeString("pt-BR", { ...zone, hour: "2-digit", minute: "2-digit" });
   return "Última sincronização: " + date + " às " + time;
 }
+
+// ---- Cópia automática (functions/escala-agenda.mjs) ----
+export const AUTO_SYNC_TEXT = "Escalas, indisponibilidades e aniversários da equipe vão sozinhos para a agenda RH Città — Freelancers.";
+
+export function syncProblemText(record) {
+  if (!record?.lastError) return "";
+  return record.lastError === "sem_acesso"
+    ? "A agenda não foi atualizada: o RH está sem acesso à agenda RH Città — Freelancers. Confira o compartilhamento dela no Google."
+    : "A última tentativa de atualizar a agenda falhou. O RH tenta de novo sozinho em até uma hora.";
+}
+
+// O servidor já respondeu ao pedido feito em `requested`?
+export function syncAnswered(record, requested) {
+  return Boolean(requested) && [record?.lastSyncAt, record?.lastErrorAt].some(value => (syncMillis(value) || 0) >= requested);
+}
