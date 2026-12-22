@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publica as funções do RH Città (reserva do site -> agenda do Google; lotação da agenda a cada 15 min; XP e escala -> aviso no celular).
+# Publica as funções do RH Città (reserva do site -> agenda do Google; lotação da agenda a cada 15 min; escala -> agenda de freelancers; XP e escala -> aviso no celular).
 # Rode no Cloud Shell (https://shell.cloud.google.com), logado com a conta dona do projeto:
 #   git clone https://github.com/adegacitta-ux/rh-citta.git && cd rh-citta && bash scripts/publicar-funcoes.sh
 set -euo pipefail

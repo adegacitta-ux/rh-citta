@@ -10,7 +10,7 @@ import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mj
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261214-voutodos1";
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
 import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, shiftDaySummary, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView, unavailableByDate, unavailableConflictWarning, shiftsToDeclineOn } from "./escala-mes.mjs?v=20261221-recolher1";
-import { AGENDA_SYNC_DOC, lastSyncMillis, lastSyncText } from "./agenda-sync.mjs?v=20261222-sync1";
+import { AGENDA_SYNC_DOC, AUTO_SYNC_TEXT, lastSyncMillis, lastSyncText, syncMillis, syncProblemText, syncAnswered } from "./agenda-sync.mjs?v=20261222-auto1";
 import { SWAP_STATUS, canRequestSwap, buildSwapRequest, swapsICanCover, swapView, approvedShiftPatch } from "./trocas.mjs?v=20261220-troca1";
 import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
 import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPauloIso, rainLabel, weatherIcon, WEATHER_CACHE_KEY } from "./weather.mjs?v=20261214-tempo1";
@@ -34,6 +34,7 @@ const GOOGLE_CALENDAR_ID = "ac50356cd90665aa4e6c514e28e22dc641a7909d268acaa10eee
 const GOOGLE_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 const GOOGLE_CALENDAR_CONSENT_KEY = "rhCittaGoogleCalendarConsent";
 let googleCalendarToken = null;
+let calendarAutoSync = false;
 let googleTokenClient = null;
 import {
   GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut
@@ -2186,7 +2187,7 @@ function dateLabel(value){
 }
 function activeAgendaTemplate(){
  return `<div class="welcome-row"><div><div class="eyebrow">ESCALA DA EQUIPE</div><h1>Escala</h1><p class="muted">Monte a escala e consulte as indisponibilidades informadas pelos colaboradores.</p></div><span class="demo-tag">EQUIPE APROVADA</span></div>
- <div class="panel calendar-sync-panel"><div><div class="eyebrow">GOOGLE CALENDAR</div><h2>Sincronização da agenda</h2><p class="muted">Conecte a conta Google do Città para sincronizar as escalas com a agenda RH Città — Freelancers.</p></div><div class="calendar-sync-actions"><button class="btn btn-dark" id="connectGoogleCalendar" type="button">Conectar Google Calendar</button><button class="btn btn-outline" id="syncGoogleCalendar" type="button">Sincronizar agora</button></div><p class="calendar-sync-status" id="calendarSyncStatus" role="status">Ainda não conectado nesta sessão.</p><p class="calendar-sync-last" id="calendarLastSync" aria-live="polite"></p></div>
+ <div class="panel calendar-sync-panel"><div><div class="eyebrow">GOOGLE CALENDAR</div><h2>Sincronização da agenda</h2><p class="muted" id="calendarSyncIntro">Conecte a conta Google do Città para sincronizar as escalas com a agenda RH Città — Freelancers.</p></div><div class="calendar-sync-actions"><button class="btn btn-dark" id="connectGoogleCalendar" type="button">Conectar Google Calendar</button><button class="btn btn-outline" id="syncGoogleCalendar" type="button">Sincronizar agora</button></div><p class="calendar-sync-status" id="calendarSyncStatus" role="status">Ainda não conectado nesta sessão.</p><p class="calendar-sync-last" id="calendarLastSync" aria-live="polite"></p></div>
  <div class="panel agenda-editor"><div class="eyebrow">NOVA ESCALA</div><h2>Adicionar freelancer à agenda</h2>
  <form id="shiftForm" class="goal-form"><div class="goal-fields">
  <div class="shift-mode" role="group" aria-label="Como escalar"><button type="button" class="shift-mode-btn selected" data-shift-mode="day" aria-pressed="true">Um dia</button><button type="button" class="shift-mode-btn" data-shift-mode="month" aria-pressed="false">📅 Fixo no mês</button></div>
@@ -2222,11 +2223,43 @@ async function loadLastCalendarSync(){
    const latest=await getDocs(query(collection(db,"calendar_daily_events"),orderBy("updatedAt","desc"),limit(1)));
    daily=latest.docs.map(d=>d.data());
   }
-  el.textContent=lastSyncText(lastSyncMillis(saved.exists()?saved.data():null,daily));
+  const record=saved.exists()?saved.data():null;
+  el.textContent=lastSyncText(lastSyncMillis(record,daily));
+  showAutomaticSync(record);
  }catch(error){
   console.error("RH Città — última sincronização:",error);
   el.textContent="Não foi possível ler a data da última sincronização.";
  }
+}
+// Depois da primeira cópia feita pelo servidor (auto), ninguém precisa mais conectar a conta Google.
+function showAutomaticSync(record){
+ calendarAutoSync=record?.auto===true;
+ if(!calendarAutoSync)return;
+ const intro=document.getElementById("calendarSyncIntro"),connect=document.getElementById("connectGoogleCalendar");
+ if(intro)intro.textContent=AUTO_SYNC_TEXT;
+ if(connect)connect.hidden=true;
+ const problem=syncProblemText(record);
+ setCalendarSyncStatus(problem,Boolean(problem));
+}
+async function requestAutomaticSync(){
+ const button=document.getElementById("syncGoogleCalendar"),ref=doc(db,"app_settings",AGENDA_SYNC_DOC);
+ if(button){button.disabled=true;button.textContent="Sincronizando...";}
+ setCalendarSyncStatus("Conferindo a agenda...");
+ let stop=()=>{},timer;
+ try{
+  await setDoc(ref,{requestedAt:serverTimestamp()},{merge:true});
+  const requested=syncMillis((await getDocFromServer(ref)).data()?.requestedAt);
+  const done=await new Promise((resolve,reject)=>{
+   timer=setTimeout(()=>resolve(null),90000);
+   stop=onSnapshot(ref,snap=>{if(syncAnswered(snap.data(),requested))resolve(snap.data());},reject);
+  });
+  await loadLastCalendarSync();
+  if(!done)setCalendarSyncStatus("Está demorando mais que o normal. Volte a esta tela em alguns minutos para conferir.");
+  else if(!syncProblemText(done)){setCalendarSyncStatus("Agenda conferida.");await loadActiveAgenda();}
+ }catch(error){
+  console.error("RH Città — pedido de sincronização:",error);
+  setCalendarSyncStatus("Não foi possível pedir a sincronização. Tente de novo.",true);
+ }finally{clearTimeout(timer);stop();if(button){button.disabled=false;button.textContent="Sincronizar agora";}}
 }
 async function recordCalendarSync(){
  // Falhar aqui não desfaz a sincronização, que já terminou.
@@ -2304,6 +2337,7 @@ async function connectGoogleCalendar(){
  }finally{if(button){button.disabled=false;button.textContent="Conectar Google Calendar";}}
 }
 async function syncGoogleCalendar(){
+ if(calendarAutoSync)return requestAutomaticSync();
  if(!googleCalendarToken){
   try{await requestGoogleCalendarToken();}
   catch(error){setCalendarSyncStatus("Autorização não concluída: "+error.message,true);return;}

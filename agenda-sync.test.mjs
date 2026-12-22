@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lastSyncMillis, lastSyncText, syncMillis } from "./agenda-sync.mjs";
+import { lastSyncMillis, lastSyncText, syncMillis, syncProblemText, syncAnswered } from "./agenda-sync.mjs";
 
 const at = iso => ({ toMillis: () => Date.parse(iso) });
 
@@ -16,4 +16,13 @@ test("o registro vale mais que os dias; sem ele, usa o dia mais recente", () => 
   const days = [{ updatedAt: at("2026-12-20T10:00:00Z") }, { updatedAt: at("2026-12-21T10:00:00Z") }, {}];
   assert.equal(lastSyncMillis(null, days), Date.parse("2026-12-21T10:00:00Z"));
   assert.equal(lastSyncMillis({ lastSyncAt: at("2026-12-22T10:00:00Z") }, days), Date.parse("2026-12-22T10:00:00Z"));
+});
+
+test("pedido só termina com resposta posterior a ele, boa ou ruim", () => {
+  const asked = Date.parse("2026-12-22T15:00:00Z");
+  assert.equal(syncAnswered({ lastSyncAt: at("2026-12-22T14:59:00Z") }, asked), false);
+  assert.equal(syncAnswered({ lastSyncAt: at("2026-12-22T15:00:05Z") }, asked), true);
+  assert.equal(syncAnswered({ lastErrorAt: at("2026-12-22T15:00:05Z") }, asked), true);
+  assert.equal(syncProblemText({}), "");
+  assert.match(syncProblemText({ lastError: "sem_acesso" }), /compartilhamento/);
 });
