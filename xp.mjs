@@ -180,11 +180,18 @@ export function recognitionEvent({ employeeId, points, reason, actorUid, nonce }
 }
 // Reconhecimentos ainda não mostrados neste aparelho (só os dos últimos `days` dias), mais antigo primeiro.
 export function unseenRecognitions(events = [], seenIds = [], nowMs = Date.now(), days = 14) {
+  return unseenEvents(events, seenIds, nowMs - days * 86400000, (e) => e.eventType === "recognition");
+}
+// Descontos de XP ainda não avisados neste aparelho (mesmos 14 dias). Os de antes do aviso existir ficam de fora.
+export const PENALTY_NOTICE_SINCE = Date.parse("2026-12-22T16:30:00-03:00");
+export function unseenPenalties(events = [], seenIds = [], nowMs = Date.now(), days = 14) {
+  return unseenEvents(events, seenIds, Math.max(PENALTY_NOTICE_SINCE, nowMs - days * 86400000), (e) => e.eventType === "task_adjustment" && Number(e.points) < 0);
+}
+function unseenEvents(events, seenIds, since, match) {
   const seen = new Set(seenIds);
-  const since = nowMs - days * 86400000;
   const ms = (e) => (e?.createdAt?.toMillis ? e.createdAt.toMillis() : e?.createdAt instanceof Date ? e.createdAt.getTime() : Number(e?.createdAt) || 0);
   return events
-    .filter((e) => e && e.eventType === "recognition" && e.status === "active" && !seen.has(e.idempotencyKey) && ms(e) >= since)
+    .filter((e) => e && match(e) && e.status === "active" && !seen.has(e.idempotencyKey) && ms(e) >= since)
     .sort((a, b) => ms(a) - ms(b));
 }
 

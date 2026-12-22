@@ -11,7 +11,7 @@ import {
   STARTER_TEMPLATES, shiftLabel, isDeclaredDone, MISSING_STATUS, cleanMissingName, approvalGain, reviewQueue
 } from "./checklist.mjs?v=20261214-hist1";
 import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=20261211-conq3";
-import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, workedHoursEvent, hoursToClaim, falseMarkLoss, lossWithinBalance, xpRemovedFrom, RECOGNITION_POINTS, RECOGNITION_REASONS, XP_RECOGNITION_MAX, LEVELS } from "./xp.mjs?v=20261222-naofez1";
+import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, unseenPenalties, workedHoursEvent, hoursToClaim, falseMarkLoss, lossWithinBalance, xpRemovedFrom, RECOGNITION_POINTS, RECOGNITION_REASONS, XP_RECOGNITION_MAX, LEVELS } from "./xp.mjs?v=20261222-naofez2";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261213-horas1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { pushState, enablePush, disablePush } from "./push.js?v=20261214-sair2";
@@ -85,6 +85,7 @@ export function mountEmployeeChecklist({ employeeId, profile }) {
   }
   refreshEmployeeChecklist(true);
   showRecognitions();
+  showPenalties();
 }
 
 // Chamado ao abrir a aba: recarrega no máximo a cada 20 s (economiza leituras).
@@ -398,14 +399,14 @@ function confetti(count = 36) {
   const colors = ["#d4a94f", "#f2d58a", "#ee4d2d", "#713c36", "#ffffff", "#ff8a3d"];
   return '<div class="ck-confetti" aria-hidden="true">' + Array.from({ length: count }, (_, i) => `<i style="--x:${((Math.random() * 2 - 1) * 170).toFixed(0)}px;--y:${(-(110 + Math.random() * 200)).toFixed(0)}px;--r:${Math.round(Math.random() * 720 - 360)}deg;--d:${(Math.random() * 0.35).toFixed(2)}s;background:${colors[i % colors.length]}"></i>`).join("") + "</div>";
 }
-function overlay(inner, label) {
+function overlay(inner, label, sound = true) {
   const el = document.createElement("div");
   el.className = "ck-celebrate"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", label);
   el.innerHTML = inner;
   el.addEventListener("click", (e) => { if (e.target === el || e.target.closest("[data-ck-close]")) el.remove(); });
   document.querySelector(".emp-app")?.append(el);
   el.querySelector("[data-ck-close]")?.focus();
-  playPlim(inner.includes("ck-evolve") ? "nivel" : "conquista");
+  if (sound) playPlim(inner.includes("ck-evolve") ? "nivel" : "conquista");
 }
 // Aviso de reconhecimento: mostra uma vez por envio (guardado no aparelho), só dos últimos 14 dias.
 async function showRecognitions() {
@@ -422,6 +423,21 @@ async function showRecognitions() {
     overlay(`<div class="ck-celebrate-card">${confetti()}<div class="ck-trophy" aria-hidden="true">🎁</div><h3>${first}ocê recebeu +${total} XP!</h3>${list.map((e) => `<p class="ck-recog-reason">“${esc(e.reason)}”</p>`).join("")}<p>Valeu pela força! Isso é padrão Città! 🍷</p><button type="button" class="btn btn-dark emp-btn" data-ck-close>Valeu!</button></div>`, "XP de reconhecimento");
     devLoadedAt = 0;
   } catch (e) { console.warn("RH Città - reconhecimentos", e); }
+}
+// Aviso de penalidade: mesmo esquema, com o motivo que o RH escreveu. Sem festa e sem som.
+async function showPenalties() {
+  const key = "rhCittaPenaltySeen:" + me.employeeId;
+  let seen = [];
+  try { seen = JSON.parse(localStorage.getItem(key) || "[]"); } catch (e) {}
+  try {
+    const snap = await getDocs(query(collection(db, EVENTS), where("employeeId", "==", me.employeeId), where("eventType", "==", "task_adjustment")));
+    const list = unseenPenalties(snap.docs.map((d) => d.data()), seen);
+    if (!list.length) return;
+    try { localStorage.setItem(key, JSON.stringify([...seen, ...list.map((e) => e.idempotencyKey)].slice(-100))); } catch (e) {}
+    const total = -list.reduce((s, e) => s + (Number(e.points) || 0), 0);
+    overlay(`<div class="ck-celebrate-card ck-penalty-card"><div class="ck-penalty-icon" aria-hidden="true">⚠️</div><h3>Você foi penalizado(a): −${total} XP</h3><ul>${list.map((e) => `<li><b>−${Math.abs(e.points)} XP</b> ${esc(e.reason)}</li>`).join("")}</ul><p>Marque no Checklist só o que você fez de verdade. Se achar que foi engano, fale com o RH.</p><button type="button" class="btn btn-dark emp-btn" data-ck-close>Entendi</button></div>`, "Aviso de penalidade", false);
+    devLoadedAt = 0;
+  } catch (e) { console.warn("RH Città - penalidades", e); }
 }
 function celebrateTurn() {
   const key = celebrationKeyFor(me.employeeId, me.turn);
@@ -462,8 +478,8 @@ function pushCard(msg = "") {
   const body = {
     "ios-instalar": "<p>No iPhone, os avisos só chegam com o app instalado: no Safari, toque em Compartilhar › Adicionar à Tela de Início e abra o RH Città pelo ícone.</p>",
     bloqueado: "<p>Os avisos estão bloqueados neste celular. Para ligar, libere as notificações do RH Città nas configurações do aparelho.</p>",
-    desligado: '<p>Receba um aviso no celular quando ganhar XP ou uma escala nova.</p><button type="button" class="btn btn-dark emp-btn" data-push-on>Ativar avisos</button>',
-    ligado: '<p>Você recebe um aviso no celular quando ganhar XP ou uma escala nova.</p><button type="button" class="btn btn-outline emp-btn" data-push-off>Desligar avisos</button>',
+    desligado: '<p>Receba um aviso no celular quando ganhar ou perder XP e quando tiver escala nova.</p><button type="button" class="btn btn-dark emp-btn" data-push-on>Ativar avisos</button>',
+    ligado: '<p>Você recebe um aviso no celular quando ganhar ou perder XP e quando tiver escala nova.</p><button type="button" class="btn btn-outline emp-btn" data-push-off>Desligar avisos</button>',
   }[st];
   return `<div class="emp-card ck-push${st === "ligado" ? " is-on" : ""}" id="ckPushCard"><h3>🔔 Avisos no celular${st === "ligado" ? " ligados" : ""}</h3>${body}${msg ? `<small class="ck-push-msg" role="status">${esc(msg)}</small>` : ""}</div>`;
 }

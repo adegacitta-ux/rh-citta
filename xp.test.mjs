@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cleanTaskXp, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, xpBalance, XP_TASK_MAX, brasiliaParts, punctualityDay, punctualityEvent, recognitionEvent, unseenRecognitions, LEVELS, workedHoursPoints, workedHoursEvent, hoursToClaim, WORKED_HOURS, falseMarkLoss, lossWithinBalance, xpRemovedFrom } from "./xp.mjs";
+import { cleanTaskXp, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, xpBalance, XP_TASK_MAX, brasiliaParts, punctualityDay, punctualityEvent, recognitionEvent, unseenRecognitions, LEVELS, workedHoursPoints, workedHoursEvent, hoursToClaim, WORKED_HOURS, falseMarkLoss, lossWithinBalance, xpRemovedFrom, unseenPenalties } from "./xp.mjs";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs";
 
 const item = { id: "t_T1_emp_sS1", employeeId: "emp", title: "Repor vinhos", xpPoints: 10 };
@@ -192,4 +192,13 @@ test("marcou e não fez: perde os pontos da tarefa, sem saldo negativo", () => {
   assert.equal(xpRemovedFrom({ corrections: [{ xpRemoved: 5 }, { xpRemoved: 10 }] }), 10);
   assert.equal(xpRemovedFrom({ corrections: [{ xpRemoved: 10 }, { action: "reopen" }] }), 0);
   assert.equal(xpRemovedFrom({}), 0);
+});
+
+test("aviso de penalidade: só descontos novos, não vistos e depois da estreia", () => {
+  const mk = (id, iso, points = -10, extra = {}) => ({ idempotencyKey: id, eventType: "task_adjustment", points, status: "active", createdAt: new Date(iso), ...extra });
+  const list = unseenPenalties([
+    mk("b", "2026-12-24T22:00:00Z"), mk("a", "2026-12-23T22:00:00Z"), mk("visto", "2026-12-23T22:00:00Z"),
+    mk("antes", "2026-12-21T22:00:00Z"), mk("amais", "2026-12-23T22:00:00Z", 10), mk("outro", "2026-12-23T22:00:00Z", -5, { eventType: "recognition" }),
+  ], ["visto"], Date.parse("2026-12-25T12:00:00Z"));
+  assert.deepEqual(list.map((e) => e.idempotencyKey), ["a", "b"]);
 });

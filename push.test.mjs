@@ -30,7 +30,12 @@ test("aviso de XP: texto por tipo e total", () => {
   assert.equal(xpNotice(ev("punctuality", 1), null).body, "Continue assim!");
 });
 
-test("aviso de XP: correções, negativos e inativos não avisam", () => {
+test("aviso de XP: desconto do RH avisa sem expor o motivo", () => {
+  const n = xpNotice({ employeeId: "e", eventType: "task_adjustment", points: -10, reason: "Tarefa não feita: Varrer", status: "active" }, 25);
+  assert.deepEqual(n, { title: "⚠️ Você foi penalizado(a): −10 XP", body: "Abra o app para ver o motivo. Seu total: 25 XP.", tag: "rh-citta-xp-desconto", url: "./" });
+});
+
+test("aviso de XP: correções para mais, outros negativos e inativos não avisam", () => {
   assert.equal(xpNotice({ employeeId: "e", eventType: "task_adjustment", points: 5, status: "active" }, 10), null);
   assert.equal(xpNotice({ employeeId: "e", eventType: "recognition", points: -5, status: "active" }, 10), null);
   assert.equal(xpNotice({ employeeId: "e", eventType: "recognition", points: 5, status: "void" }, 10), null);
