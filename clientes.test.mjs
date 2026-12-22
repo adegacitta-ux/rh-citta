@@ -1,0 +1,84 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { customerKey, buildCustomers, searchCustomers, phoneForName, parseBirthday, formatBirthday, validateCustomer, SITE_CUSTOMERS_SINCE } from "./clientes.mjs";
+
+const TODAY = "2026-12-28";
+const NEW = new Date("2026-12-24T12:00:00-03:00"), OLD = new Date("2026-12-20T12:00:00-03:00");
+const site = (extra = {}) => ({ source: "site", name: "Ana Lima", phone: "19999991234", date: "2026-12-26", people: 4, status: "confirmed", createdAt: NEW, ...extra });
+
+test("telefone com ou sem 55 e com máscara é a mesma pessoa", () => {
+  assert.equal(customerKey("+55 (19) 99999-1234"), "19999991234");
+  assert.equal(customerKey("(19) 3333-1234"), "1933331234");
+  assert.equal(customerKey("9999"), "");
+  assert.equal(customerKey(null), "");
+});
+
+test("junta as reservas do mesmo WhatsApp e conta só confirmadas que já passaram", () => {
+  const [ana, ...rest] = buildCustomers([
+    site(), site({ date: "2026-12-30", status: "pending" }), site({ date: "2026-12-27", status: "cancelled" }),
+    { source: "rh_manual", name: "Ana", phone: "(19) 99999-1234", date: "2026-12-10", status: "confirmed", createdAt: OLD }
+  ], [], TODAY);
+  assert.equal(rest.length, 0);
+  assert.equal(ana.name, "Ana Lima");
+  assert.equal(ana.visits, 2);
+  assert.equal(ana.lastDate, "2026-12-26");
+  assert.equal(ana.nextDate, "2026-12-30");
+  assert.equal(ana.history.length, 4);
+});
+
+test("pedido do site com o aviso antigo não entra; manual, sem telefone e agenda seguem a regra", () => {
+  assert.equal(buildCustomers([site({ createdAt: OLD })], [], TODAY).length, 0);
+  assert.equal(buildCustomers([site({ createdAt: null })], [], TODAY).length, 0);
+  assert.equal(buildCustomers([site({ createdAt: new Date(SITE_CUSTOMERS_SINCE) })], [], TODAY).length, 1);
+  assert.equal(buildCustomers([{ ...site({ createdAt: OLD }), source: "rh_manual" }], [], TODAY).length, 1);
+  assert.equal(buildCustomers([{ ...site(), source: "rh_manual", phone: "" }], [], TODAY).length, 0);
+  assert.equal(buildCustomers([{ ...site(), source: undefined }], [], TODAY).length, 0);
+});
+
+test("o que a gestão digitou vale sobre a reserva e continua sem reservas recentes", () => {
+  const profile = { id: "19999991234", name: "Ana L.", birthday: "03-05", notes: "Prefere área externa" };
+  const [withBooking] = buildCustomers([site()], [profile], TODAY);
+  assert.deepEqual([withBooking.name, withBooking.birthday, withBooking.notes, withBooking.visits], ["Ana L.", "03-05", "Prefere área externa", 1]);
+  assert.equal(buildCustomers([], [profile], TODAY)[0].visits, 0);
+});
+
+test("cliente excluído some e só volta com reserva nova", () => {
+  const removed = { id: "19999991234", removedAt: new Date("2026-12-25T00:00:00-03:00") };
+  assert.equal(buildCustomers([site()], [removed], TODAY).length, 0);
+  const back = buildCustomers([site(), site({ createdAt: new Date("2026-12-26T10:00:00-03:00"), date: "2026-12-27" })], [removed], TODAY);
+  assert.equal(back[0].history.length, 1);
+});
+
+test("busca por nome sem acento ou por parte do telefone", () => {
+  const list = buildCustomers([site({ name: "José Prado" }), site({ name: "Bia", phone: "19988887777" })], [], TODAY);
+  assert.deepEqual(searchCustomers(list, "jose").map(c => c.name), ["José Prado"]);
+  assert.deepEqual(searchCustomers(list, "8888-77").map(c => c.name), ["Bia"]);
+  assert.equal(searchCustomers(list, "").length, 2);
+  assert.equal(searchCustomers(list, "zé").length, 0);
+});
+
+test("completa o telefone só quando o nome é de um único cliente", () => {
+  const list = buildCustomers([site({ name: "José Prado" }), site({ name: "Bia", phone: "19988887777" }), site({ name: "Bia", phone: "19977776666" })], [], TODAY);
+  assert.equal(phoneForName(list, "jose  prado"), "19999991234");
+  assert.equal(phoneForName(list, "Bia"), "");
+  assert.equal(phoneForName(list, ""), "");
+});
+
+test("aniversário é dia/mês", () => {
+  assert.equal(parseBirthday("5/3"), "03-05");
+  assert.equal(parseBirthday("29/02"), "02-29");
+  assert.equal(parseBirthday(""), "");
+  for (const bad of ["31/02", "10/13", "05/03/1990", "maio"]) assert.equal(parseBirthday(bad), null, bad);
+  assert.equal(formatBirthday("03-05"), "05/03");
+  assert.equal(formatBirthday(""), "");
+  assert.ok(validateCustomer({ name: "A" }).error);
+  assert.ok(validateCustomer({ name: "Ana", birthday: "99/99" }).error);
+  assert.deepEqual(validateCustomer({ name: " Ana  Lima ", birthday: "5/3", notes: " x " }).data, { name: "Ana Lima", birthday: "03-05", notes: "x" });
+});
+
+test("o formulário do site avisa sobre o cadastro de clientes", () => {
+  const html = readFileSync(new URL("./reservar.html", import.meta.url), "utf8");
+  assert.match(html, /cadastro de clientes/);
+  assert.doesNotMatch(html, /só para esta reserva/);
+});

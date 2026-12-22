@@ -2,7 +2,7 @@ import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { playPlim, soundOn, setSoundOn, unlockSound } from "./som.mjs?v=20261214-som1";
 import { pushState, disablePush } from "./push.js?v=20261214-sair2";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
-import { renderReservationsPage } from "./reservations.js?v=20261221-agendawhats1";
+import { renderReservationsPage } from "./reservations.js?v=20261222-clientes1";
 import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
@@ -19,7 +19,7 @@ import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelo
 import { mountAcademy, refreshAcademy, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261221-menu1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { buildTeamAreas, normalizeIdeals, areaStatus, IDEAL_MAX } from "./equipe-areas.mjs?v=20261221-menu1";
-import { BACKUP_COLLECTIONS } from "./backup.mjs?v=20261219-backupacad1";
+import { BACKUP_COLLECTIONS } from "./backup.mjs?v=20261222-clientes1";
 import { pendingReservationsNotice, arrivedIds, feedbackNotice } from "./dash-reservas.mjs?v=20261220-novareserva1";
 import { isAndroidInstalledApp } from "./nav-inferior.mjs?v=20261219-design1";
 import { authBrandHtml, sidebarBrandInnerHtml, brandSymbolHtml } from "./marca.mjs?v=20261221-logo1";

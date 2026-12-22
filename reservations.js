@@ -11,6 +11,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 import { buildOperationMonth } from "./operacao-mes.mjs?v=20261221-setor1";
+import { openCustomers, bindCustomerAutofill, forgetCustomers } from "./clientes.js?v=20261222-clientes1";
 import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261218-reservas1";
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";
@@ -433,8 +434,11 @@ function renderOperationDayDetail(data) {
 function setReservationView(view) {
   document.getElementById("reservationDailyView").hidden = view !== "daily";
   document.getElementById("reservationMonthlyView").hidden = view !== "monthly";
+  document.getElementById("reservationCustomersView").hidden = view !== "customers";
+  document.getElementById("showCustomers").classList.toggle("active", view === "customers");
   document.getElementById("showDailyReservations").classList.toggle("active", view === "daily");
   document.getElementById("showMonthlyReservations").classList.toggle("active", view === "monthly");
+  if (view === "customers") openCustomers(document.getElementById("reservationCustomersView"));
   if (view === "monthly") loadMonthlyData().catch(error => setStatus("Erro ao carregar mês: " + error.message, true));
 }
 function scheduleReleaseRefresh() {
@@ -840,6 +844,7 @@ async function createRhReservation() {
   await setDoc(ref, { source:"rh_manual", date, time, name, phone, people, note, description:note, accessibilityNeeded, accessibilityNotes, tableNumber, status:"confirmed",
     calendarSyncStatus:"pending", createdAt:serverTimestamp(), updatedAt:serverTimestamp(), createdBy:auth.currentUser.uid });
   document.getElementById("rhReservationForm").reset();
+  forgetCustomers();
   document.getElementById("rhReservationDate").value = currentDate;
   await loadSavedData(); await loadMonthlyData();
   setStatus("Reserva salva no RH. Sincronização com o Google Calendar iniciada.", false);
@@ -1064,7 +1069,8 @@ export async function renderReservationsPage(container) {
     '<section class="panel rv-site-pending-panel" id="sitePendingPanel" hidden></section>' +
     '<details class="panel rv-admin" id="publicReservationPanel"><summary>🌐 Página de reservas dos clientes</summary></details>' +
     '<div class="panel reservation-connect-panel"><div><div class="eyebrow">IMPORTAR RESERVAS DO GOOGLE CALENDAR</div><h2>Agenda de reservas</h2><p class="muted">Importe eventos digitados diretamente na agenda adegacitta@gmail.com. Reservas cadastradas pelo RH são enviadas e atualizadas automaticamente pela integração do Firebase.</p></div><div class="reservation-connect-actions"><label>Data de operação<input id="reservationDate" type="date"></label><button class="btn btn-outline" id="connectReservations" type="button">Conectar agenda</button><button class="btn btn-dark" id="syncReservations" type="button">Importar / atualizar reservas</button></div><p class="calendar-sync-status" id="reservationSyncStatus" role="status">Conecte sua agenda para importar as reservas. O acesso será somente de leitura.</p></div>' +
-    '<div class="reservation-view-switch"><button type="button" class="btn btn-outline active" id="showDailyReservations">Visão diária</button><button type="button" class="btn btn-outline" id="showMonthlyReservations">Visão mensal</button></div>' +
+    '<div class="reservation-view-switch"><button type="button" class="btn btn-outline active" id="showDailyReservations">Visão diária</button><button type="button" class="btn btn-outline" id="showMonthlyReservations">Visão mensal</button><button type="button" class="btn btn-outline" id="showCustomers">Clientes</button></div>' +
+    '<section id="reservationCustomersView" hidden></section>' +
     '<section id="reservationDailyView">' +
     '<div class="stats-grid" id="reservationStats"><article class="stat-card"><div class="stat-top"><span>Reservas no dia</span></div><strong>—</strong></article></div>' +
     '<div class="panel"><div class="panel-heading"><div><div class="eyebrow">LISTA DO DIA</div><h2>Reservas do dia</h2></div></div><div id="reservationList"><p class="muted">Carregando...</p></div></div>' +
@@ -1099,6 +1105,9 @@ export async function renderReservationsPage(container) {
   document.getElementById("syncReservations").addEventListener("click", importReservations);
   document.getElementById("showDailyReservations").addEventListener("click", () => setReservationView("daily"));
   document.getElementById("showMonthlyReservations").addEventListener("click", () => setReservationView("monthly"));
+  document.getElementById("showCustomers").addEventListener("click", () => setReservationView("customers"));
+  forgetCustomers();
+  bindCustomerAutofill(document.getElementById("rhReservationName"), document.getElementById("rhReservationPhone"));
   monthInput.addEventListener("change", async () => {
     currentMonth = monthInput.value || todayInSaoPaulo().slice(0, 7);
     await loadMonthlyData();

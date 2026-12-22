@@ -126,3 +126,19 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
   que a agenda devolver. Melhor escrever no evento que já existe.
 - Remover uma reserva de um dia sem evento RESERVAS não faz nada (não há linha para tirar).
 
+
+
+## Cadastro de clientes (22/12/2026)
+
+- Tela **Reservas › Clientes**, só para a gestão. A lista é montada ao abrir a aba, juntando pelo WhatsApp as reservas
+  do site e as manuais dos últimos 12 meses. Não há função nem cópia: a coleção `customers/{telefone}` guarda só o que a
+  gestão digita (nome, aniversário dia/mês, observações).
+- Reservas digitadas direto na agenda e reservas manuais sem WhatsApp não entram.
+- **Visita** = reserva confirmada cuja data já passou. O RH não registra quem de fato compareceu.
+- O formulário do site dizia que os dados eram usados "só para esta reserva". O texto mudou, e os pedidos do site
+  anteriores a `SITE_CUSTOMERS_SINCE` (`clientes.mjs`) ficam fora do cadastro. **Essa data deve ser igual ou posterior
+  à publicação do texto novo.**
+- **Excluir do cadastro** apaga nome, aniversário e observações e guarda só a data da exclusão, com o telefone como id.
+  A pessoa volta apenas se fizer uma reserva nova. As reservas em si não são apagadas.
+- Acesso: regra geral do RH em `firestore.rules` (colaborador e público não leem; testes em `tests/reservas-publico-rules.emulator.mjs`).
+- Em **Nova reserva**, digitar o nome de um cliente completa o WhatsApp quando só há uma pessoa com aquele nome.
