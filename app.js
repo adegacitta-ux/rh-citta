@@ -3033,7 +3033,9 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
  renderSwapOffers(swaps,employeeId,future,today);
  availabilityCalendarDates=new Set(requests.map(u=>u.date));
  renderShiftCalendar();
- unavailableTarget.innerHTML=availabilityError?'<p class="form-error">Não foi possível carregar suas indisponibilidades. As escalas continuam disponíveis.</p>':requests.length?requests.map(u=>`<article class="agenda-row"><div><b>${clockShortDateLabel(new Date(u.date+"T12:00:00"))}</b><small>${escapeHtml(u.reason||"Folga avisada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted emp-list-empty">Nenhuma folga avisada.</p>';
+ // A lista mostra só de hoje em diante; as datas passadas continuam salvas no banco e marcadas no calendário.
+ const upcomingOff=requests.filter(u=>u.date>=today);
+ unavailableTarget.innerHTML=availabilityError?'<p class="form-error">Não foi possível carregar suas indisponibilidades. As escalas continuam disponíveis.</p>':upcomingOff.length?upcomingOff.map(u=>`<article class="agenda-row"><div><b>${clockShortDateLabel(new Date(u.date+"T12:00:00"))}</b><small>${escapeHtml(u.reason||"Folga avisada")}</small></div><button type="button" class="text-button agenda-action" data-remove-my-availability="${escapeHtml(u.id)}">Já posso trabalhar</button></article>`).join(""):'<p class="muted emp-list-empty">Nenhuma folga avisada de hoje em diante.</p>';
 }
 
 
