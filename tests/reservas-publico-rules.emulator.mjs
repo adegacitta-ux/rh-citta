@@ -101,6 +101,14 @@ await check("público reserva hoje", assertSucceeds(book(anon, { date: spDate(0)
 await check("público NÃO edita a reserva", assertFails(updateDoc(doc(anon, "reservations/old"), { people: 1 })));
 await check("público NÃO apaga a reserva", assertFails(deleteDoc(doc(anon, "reservations/old"))));
 await check("RH lê reservas do site", assertSucceeds(getDocs(collection(admin, "reservations"))));
+// Cadastro de clientes (customers): só o RH, pela regra geral do fim do arquivo.
+await check("RH grava cliente", assertSucceeds(setDoc(doc(admin, "customers/19999991234"), { name: "Ana", phone: "19999991234" })));
+await check("RH lista clientes", assertSucceeds(getDocs(collection(admin, "customers"))));
+await check("colaborador NÃO lê cliente", assertFails(getDoc(doc(ana, "customers/19999991234"))));
+await check("colaborador NÃO lista clientes", assertFails(getDocs(collection(ana, "customers"))));
+await check("colaborador NÃO grava cliente", assertFails(setDoc(doc(ana, "customers/19999991234"), { name: "X" })));
+await check("público NÃO lê cliente", assertFails(getDoc(doc(anon, "customers/19999991234"))));
+await check("público NÃO grava cliente", assertFails(setDoc(doc(anon, "customers/19999991234"), { name: "X" })));
 await check("RH recusa pedido (cancelled + rejectedAt) e devolve lugares", assertSucceeds((async () => {
   const b = writeBatch(admin);
   b.update(doc(admin, "reservations/old"), { status: "cancelled", rejectedAt: serverTimestamp(), updatedAt: serverTimestamp() });

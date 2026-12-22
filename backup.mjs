@@ -9,7 +9,7 @@ export const BACKUP_COLLECTIONS = [
   "service_nights", "service_shares", "goals", "goal_public", "goal_bonus_payments", "goal_bonus_rules",
   "shifts", "shift_swaps", "availability", "calendar_daily_events", "employee_feedback", "recruitment_candidates",
   "privacy_consents", "reservations", "reservation_day_settings", "reservation_public", "reservation_counts",
-  "reservation_calendar_counts", "payroll_entries", "payroll_closures", "gamificationTips", "team_message",
+  "reservation_calendar_counts", "customers", "payroll_entries", "payroll_closures", "gamificationTips", "team_message",
   // Academia: cursos, aulas, gabaritos (só o RH lê), progresso e resultados corrigidos no servidor.
   "academy_courses", "academy_lessons", "academy_keys", "academy_progress", "academy_results",
   // Configurações editadas pelo RH (feriados, recompensa da Academia, texto de boas-vindas).
