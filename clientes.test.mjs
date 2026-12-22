@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { customerKey, buildCustomers, searchCustomers, phoneForName, parseBirthday, formatBirthday, validateCustomer, SITE_CUSTOMERS_SINCE } from "./clientes.mjs";
+import { attendanceOf, canMarkAttendance, customerKey, buildCustomers, searchCustomers, phoneForName, parseBirthday, formatBirthday, validateCustomer, SITE_CUSTOMERS_SINCE } from "./clientes.mjs";
 
 const TODAY = "2026-12-28";
 const NEW = new Date("2026-12-24T12:00:00-03:00"), OLD = new Date("2026-12-20T12:00:00-03:00");
@@ -81,4 +81,32 @@ test("o formulário do site avisa sobre o cadastro de clientes", () => {
   const html = readFileSync(new URL("./reservar.html", import.meta.url), "utf8");
   assert.match(html, /cadastro de clientes/);
   assert.doesNotMatch(html, /só para esta reserva/);
+});
+
+test("veio conta como visita, não veio conta como falta e sem marcação continua contando", () => {
+  const [ana] = buildCustomers([
+    site({ date: "2026-12-24", attendance: "came" }), site({ date: "2026-12-26", attendance: "no_show" }), site({ date: "2026-12-25" })
+  ], [], TODAY);
+  assert.deepEqual([ana.visits, ana.missed, ana.lastDate], [2, 1, "2026-12-25"]);
+});
+
+test("reserva de hoje: só conta depois de marcada e deixa de ser a próxima", () => {
+  const today = extra => buildCustomers([site({ date: TODAY, ...extra })], [], TODAY)[0];
+  assert.deepEqual([today().visits, today().missed, today().nextDate], [0, 0, TODAY]);
+  assert.deepEqual([today({ attendance: "came" }).visits, today({ attendance: "came" }).nextDate], [1, ""]);
+  assert.deepEqual([today({ attendance: "no_show" }).missed, today({ attendance: "no_show" }).nextDate], [1, ""]);
+});
+
+test("marcação só em reserva confirmada do site ou manual, no dia ou depois", () => {
+  assert.equal(canMarkAttendance(site({ date: TODAY }), TODAY), true);
+  assert.equal(canMarkAttendance(site({ source: "rh_manual" }), TODAY), true);
+  assert.equal(canMarkAttendance(site({ date: "2026-12-29" }), TODAY), false);
+  assert.equal(canMarkAttendance(site({ status: "pending" }), TODAY), false);
+  assert.equal(canMarkAttendance(site({ status: "cancelled" }), TODAY), false);
+  assert.equal(canMarkAttendance(site({ source: undefined }), TODAY), false);
+  // Marcação esquecida em reserva cancelada depois não vira falta nem visita.
+  const [ana] = buildCustomers([site({ status: "cancelled", attendance: "no_show" })], [], TODAY);
+  assert.deepEqual([ana.visits, ana.missed], [0, 0]);
+  assert.equal(attendanceOf({ status: "arrived" }), "came");
+  assert.equal(attendanceOf({ status: "arrived", attendance: "no_show" }), "no_show");
 });

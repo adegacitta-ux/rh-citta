@@ -134,7 +134,12 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
   do site e as manuais dos últimos 12 meses. Não há função nem cópia: a coleção `customers/{telefone}` guarda só o que a
   gestão digita (nome, aniversário dia/mês, observações).
 - Reservas digitadas direto na agenda e reservas manuais sem WhatsApp não entram.
-- **Visita** = reserva confirmada cuja data já passou. O RH não registra quem de fato compareceu.
+- **Visita** = reserva marcada **Veio**, ou confirmada de dia passado sem marcação. **Não veio** não conta como visita e
+  aparece como falta no cadastro.
+- **Veio / Não veio** (lista do dia, reservas do site confirmadas e manuais do RH, no dia ou depois): grava
+  `attendance` (`came` / `no_show`), `attendanceAt` e `attendanceBy` na reserva. O `status` continua `confirmed`, então agenda,
+  lotação e Reservas do dia da equipe não mudam. Tocar de novo na mesma opção desfaz. Mudar a data da reserva manual limpa a
+  marcação. Grupos digitados direto na agenda não têm os botões, porque não entram no cadastro.
 - O formulário do site dizia que os dados eram usados "só para esta reserva". O texto mudou, e os pedidos do site
   anteriores a `SITE_CUSTOMERS_SINCE` (`clientes.mjs`) ficam fora do cadastro. **Essa data deve ser igual ou posterior
   à publicação do texto novo.**

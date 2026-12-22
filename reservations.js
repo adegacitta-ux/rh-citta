@@ -7,11 +7,12 @@ import {
   ARRIVAL_WINDOW, ARRIVAL_WINDOW_SHORT, rejectionMessage, cancellationMessage, alternativeMessage, messageLink
 } from "./reservas-publico.mjs?v=20261221-manualwhats1";
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, serverTimestamp, query, where, runTransaction, onSnapshot
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 import { buildOperationMonth, staffNeeded, dayTeamSummary, dayUnavailable, staffingPickerRows } from "./operacao-mes.mjs?v=20261222-equipedia1";
-import { openCustomers, bindCustomerAutofill, forgetCustomers } from "./clientes.js?v=20261222-menuclientes1";
+import { attendanceOf, canMarkAttendance } from "./clientes.mjs?v=20261222-presenca1";
+import { openCustomers, bindCustomerAutofill, forgetCustomers } from "./clientes.js?v=20261222-presenca1";
 import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261218-reservas1";
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";
@@ -612,7 +613,7 @@ function renderReservationData() {
       ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Ocultar no RH">Ocultar no RH</button></div>'
       : "";
     return '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '">' +
-      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + peopleControl + (guests.length ? "" : tableControl) + manualActions + genericDelete +
+      '<div class="reservation-row-main"><div><b>' + escapeHtml(item.name || "Reserva") + '</b>' + syncState + '</div>' + badge + '</div>' + details + peopleControl + (guests.length ? "" : tableControl) + attendanceControl(item) + manualActions + genericDelete +
       (isToday && !cancelled && !guests.length && item.source !== "rh_manual" ? '<div class="reservation-row-actions rv-site-actions">' + reminderButton({ name: "", people: hasPeople ? peopleNumber : 0, phone: phoneInText(item.name + " " + item.description) }) + '</div>' : '') + '</article>';
   }).join("");
 }
@@ -651,6 +652,30 @@ function suggestSiteAlternative(id) {
   if (!alternative || !alternative.trim()) return;
   window.open(messageLink(item.phone, alternativeMessage(item, alternative)), "_blank", "noopener");
 }
+// "O cliente veio?": um toque marca, tocar de novo na mesma opção desmarca. Só no dia ou depois.
+function attendanceControl(item) {
+  if (!canMarkAttendance(item, todayInSaoPaulo())) return "";
+  const current = attendanceOf(item);
+  const option = (value, label) => '<button class="btn btn-outline btn-small" type="button" data-attendance="' + value + '" data-attendance-id="' + escapeHtml(item.id) + '" aria-pressed="' + (current === value) + '">' + label + '</button>';
+  return '<div class="reservation-attendance" role="group" aria-label="' + escapeHtml((item.name || "Cliente") + " veio?") + '"><span>O cliente veio?</span>' +
+    option("came", "✓ Veio") + option("no_show", "✕ Não veio") + '</div>';
+}
+async function markAttendance(id, value) {
+  const item = currentReservations.find(reservation => reservation.id === id);
+  if (!item || !canMarkAttendance(item, todayInSaoPaulo())) return;
+  const next = attendanceOf(item) === value ? "" : value;
+  await updateDoc(doc(db, "reservations", id), {
+    attendance: next || deleteField(), attendanceAt: serverTimestamp(), attendanceBy: auth.currentUser.uid,
+    // Marcação do botão antigo ("arrived"): volta a confirmada para a escolha nova valer.
+    ...(item.status === "arrived" ? { status: "confirmed" } : {}), updatedAt: serverTimestamp()
+  });
+  item.attendance = next;
+  if (item.status === "arrived") item.status = "confirmed";
+  renderReservationData();
+  document.querySelector('[data-attendance="' + value + '"][data-attendance-id="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
+  const name = item.name || "Cliente";
+  setStatus(next === "came" ? name + ": marcado que veio." : next === "no_show" ? name + ": marcado que não veio. Não conta como visita." : name + ": marcação desfeita.", false);
+}
 function siteReservationRow(item, cancelled, badge, showDate, isToday, peopleControl = "", tableControl = "") {
   const phone = formatPhoneBR(item.phone);
   const pending = !cancelled && item.status !== "confirmed";
@@ -669,7 +694,7 @@ function siteReservationRow(item, cancelled, badge, showDate, isToday, peopleCon
     (item.note ? '<small>' + escapeHtml(item.note) + '</small>' : '') +
     (item.accessibilityNeeded ? '<div class="rv-accessibility-note">♿ <b>Acessibilidade — preparar salão</b>' + (item.accessibilityNotes ? '<small>' + escapeHtml(item.accessibilityNotes) + '</small>' : '') + '</div>' : '') +
     (item.googleEventId ? '<small class="rv-agenda-ok">📅 Na agenda</small>' : item.calendarError ? '<small class="rv-agenda-err">⚠ Não foi para a agenda</small>' : '') + '</div>' + badge + '</div>' +
-    peopleControl + tableControl + actions + '</article>';
+    peopleControl + tableControl + attendanceControl(item) + actions + '</article>';
 }
 function findSiteReservation(id) {
   return currentReservations.find(r => r.id === id) || pendingSite.find(r => r.id === id);
@@ -913,7 +938,7 @@ async function editRhReservation(id) {
   if(name.trim().length<2 || !isValidManualDate(date) || !Number.isInteger(people) || people<1 || people>300) {
     setStatus("Dados inválidos. A reserva não foi alterada.",true); return;
   }
-  await updateDoc(doc(db,"reservations",id),{name:name.trim(),date,time,phone:phone.trim(),note:note.trim(),description:note.trim(),people,accessibilityNeeded,accessibilityNotes:String(accessibilityNotes).trim().slice(0,200),tableNumber:String(tableNumber).trim().slice(0,20),updatedAt:serverTimestamp(),calendarSyncStatus:"pending"});
+  await updateDoc(doc(db,"reservations",id),{name:name.trim(),date,time,phone:phone.trim(),note:note.trim(),description:note.trim(),people,accessibilityNeeded,accessibilityNotes:String(accessibilityNotes).trim().slice(0,200),tableNumber:String(tableNumber).trim().slice(0,20),...(date!==item.date?{attendance:deleteField()}:{}),updatedAt:serverTimestamp(),calendarSyncStatus:"pending"});
   await loadSavedData(); await loadMonthlyData();
   setStatus("Reserva atualizada no RH. A agenda Google será atualizada automaticamente.",false);
 }
@@ -1244,6 +1269,7 @@ export async function renderReservationsPage(container) {
     const suggestDateBtn = event.target.closest("[data-suggest-site-date]");
     const editRh = event.target.closest("[data-edit-rh-reservation]");
     const editTable = event.target.closest("[data-edit-table]");
+    const attendance = event.target.closest("[data-attendance]");
     const cancelRh = event.target.closest("[data-cancel-rh-reservation]");
     const retryRh = event.target.closest("[data-retry-rh-sync]");
     try {
@@ -1259,6 +1285,7 @@ export async function renderReservationsPage(container) {
       if (suggestDateBtn) suggestSiteAlternative(suggestDateBtn.dataset.suggestSiteDate);
       if (editRh) await editRhReservation(editRh.dataset.editRhReservation);
       if (editTable) await editReservationTable(editTable.dataset.editTable);
+      if (attendance) { attendance.disabled = true; try { await markAttendance(attendance.dataset.attendanceId, attendance.dataset.attendance); } finally { attendance.disabled = false; } }
       if (cancelRh) await cancelRhReservation(cancelRh.dataset.cancelRhReservation);
       if (retryRh) await retryRhReservationSync(retryRh.dataset.retryRhSync, retryRh);
     } catch (error) {

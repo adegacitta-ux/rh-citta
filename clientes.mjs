@@ -32,6 +32,20 @@ function belongs(reservation, removedAt, since) {
   return removedAt === null || (created !== null && created > removedAt);
 }
 
+// Presença marcada pela gestão na lista do dia (campo `attendance`): "came", "no_show" ou "" = não marcada.
+// O status não muda: "confirmed" continua valendo para agenda, lotação e equipe. "arrived" é o jeito antigo de "veio".
+export function attendanceOf(reservation) {
+  if (reservation.attendance === "came" || reservation.attendance === "no_show") return reservation.attendance;
+  return reservation.status === "arrived" ? "came" : "";
+}
+
+// Só dá para marcar reserva confirmada, do dia ou de dias passados, que tenha um cliente só (site e manual do RH).
+export function canMarkAttendance(reservation, today) {
+  return (reservation.source === "site" || reservation.source === "rh_manual")
+    && (reservation.status === "confirmed" || reservation.status === "arrived")
+    && Boolean(reservation.date) && reservation.date <= today;
+}
+
 // reservations: docs de `reservations`; profiles: docs de `customers` com id = telefone.
 export function buildCustomers(reservations, profiles, today, since = SITE_CUSTOMERS_SINCE) {
   const sinceMs = millis(since);
@@ -48,12 +62,15 @@ export function buildCustomers(reservations, profiles, today, since = SITE_CUSTO
     const profile = profileByKey.get(key) || {};
     const history = items.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
     const latest = items.slice().sort((a, b) => (millis(b.createdAt) ?? Infinity) - (millis(a.createdAt) ?? Infinity))[0];
-    // Reserva confirmada cuja data já passou. O RH não registra quem de fato veio.
-    const past = history.filter(item => item.date < today && (item.status === "confirmed" || item.status === "arrived"));
-    const next = history.filter(item => item.date >= today && item.status !== "cancelled" && item.status !== "released").pop();
+    // Visita: marcada "veio", ou confirmada de dia passado sem marcação. "Não veio" conta como falta.
+    const marked = history.filter(item => canMarkAttendance(item, today));
+    const past = marked.filter(item => attendanceOf(item) === "came" || (item.date < today && !attendanceOf(item)));
+    const missed = marked.filter(item => attendanceOf(item) === "no_show");
+    const next = history.filter(item => item.date >= today && item.status !== "cancelled" && item.status !== "released"
+      && !(item.date === today && attendanceOf(item))).pop();
     return {
       key, name: profile.name || latest?.name || "Cliente", birthday: profile.birthday || "", notes: profile.notes || "",
-      visits: past.length, lastDate: past[0]?.date || "", nextDate: next?.date || "", history
+      visits: past.length, missed: missed.length, lastDate: past[0]?.date || "", nextDate: next?.date || "", history
     };
   }).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 }
