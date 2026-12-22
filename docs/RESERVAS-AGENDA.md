@@ -27,6 +27,24 @@ do Google é de milhões por mês. As imagens antigas da função são apagadas 
 Se o passo 2 der erro de permissão na primeira vez, espere 2 minutos e rode de novo (o Google
 demora um pouco para liberar as APIs recém-ligadas).
 
+## E-mail de nova reserva (opcional)
+
+Cada pedido do site também pode mandar um e-mail à gestão (função `novaReservaPorEmail`), como reserva do aviso no
+celular. Vai com nome, número de pessoas, data, horário (se houver) e o link do RH, sem telefone nem observações. Reservas lançadas pelo
+RH ou na agenda não mandam e-mail. O envio sai de adegacitta@gmail.com pelo próprio Gmail, sem serviço pago.
+
+Os endereços e a senha ficam só no Secret Manager (`RESERVA_EMAIL_PARA`, `RESERVA_EMAIL_SENHA`). **Nunca** no repositório,
+que é público. Sem configurar, valem "desligado" e nada é enviado.
+
+1. Como adegacitta@gmail.com, crie uma senha de app em https://myaccount.google.com/apppasswords
+   (exige verificação em duas etapas). Ela dá acesso ao e-mail da conta: não mande por mensagem.
+2. No Cloud Shell: `cd ~/rh-citta && git pull && bash scripts/ligar-email-reserva.sh`. O script pergunta o e-mail e a senha
+   e publica as funções. Para trocar destinatário ou senha, rode de novo.
+3. Para desligar, revogue a senha de app na mesma página do Google.
+
+Falha passageira é tentada de novo por até 1 hora. Trocar a senha da conta Google revoga a senha de app: aí o registro da
+função mostra "o Google recusou a senha de app" e é preciso repetir os passos.
+
 ## Como funciona
 
 - `reservaNaAgenda`: ao criar uma reserva no site ou no RH, procura o evento diário com título exato `RESERVAS` e acrescenta uma linha à descrição. Não usa POST e nunca cria um evento.

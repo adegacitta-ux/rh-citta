@@ -9,7 +9,15 @@ gcloud config set project "$PROJ" >/dev/null
 echo "1/4 Ligando as APIs necessárias (Google Agenda e avisos no celular)..."
 gcloud services enable calendar-json.googleapis.com cloudfunctions.googleapis.com run.googleapis.com \
   eventarc.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com pubsub.googleapis.com \
-  fcm.googleapis.com fcmregistrations.googleapis.com cloudscheduler.googleapis.com
+  fcm.googleapis.com fcmregistrations.googleapis.com cloudscheduler.googleapis.com secretmanager.googleapis.com
+# E-mail de nova reserva: sem os segredos a publicação pararia, então começam como "desligado".
+# Para ligar: bash scripts/ligar-email-reserva.sh
+for S in RESERVA_EMAIL_PARA RESERVA_EMAIL_SENHA; do
+  if ! gcloud secrets versions describe latest --secret="$S" >/dev/null 2>&1; then
+    gcloud secrets describe "$S" >/dev/null 2>&1 || gcloud secrets create "$S" --replication-policy=automatic --quiet
+    printf %s desligado | gcloud secrets versions add "$S" --data-file=- --quiet
+  fi
+done
 
 echo "2/4 Descobrindo a região do banco Firestore..."
 LOC=$(gcloud firestore databases describe --database='(default)' --format='value(locationId)')
