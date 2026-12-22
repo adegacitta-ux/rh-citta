@@ -177,3 +177,33 @@ export function scaleNeedNote(need, scheduled) {
   if (have !== null) text += have >= total ? " Já tem " + have + " na escala: completa." : " Já tem " + have + " na escala, faltam " + (total - have) + ".";
   return text;
 }
+
+// Aviso em Hoje: dias que ficaram sem equipe porque quem estava na escala respondeu que não vai.
+// Só entram dias em que o RH chegou a escalar alguém: dia sem nenhuma escala não gera aviso, porque o bar
+// pode simplesmente não abrir. Com gente ainda na escala, só avisa se as reservas do dia pedirem mais.
+// Cancelar na Escala o turno de quem recusou tira o dia do aviso.
+export const TEAM_GAP_DAYS = 14;
+const GAP_WEEKDAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+export function teamGapDays({ shifts, reservations, settings, names, roles, from, to }) {
+  const dates = [...new Set((shifts || [])
+    .filter(item => item.status !== "cancelled" && item.responseStatus === "declined" && item.date >= from && item.date <= to)
+    .map(item => item.date))].sort();
+  return dates.map(date => {
+    const day = buildOperationDay({
+      date, reservations, settings: (settings || []).find(item => item.date === date) || {}, shifts, unavailable: [], names, roles
+    });
+    const have = day.team.scheduled, empty = have === 0;
+    if (!empty && have >= day.need.total) return null;
+    const who = [...new Set(day.team.people.filter(item => item.response === "declined").map(item => item.name.trim().split(/\s+/)[0]))];
+    const [year, month, number] = date.split("-").map(Number);
+    const booked = day.booking.booked;
+    return {
+      date, empty,
+      title: GAP_WEEKDAYS[new Date(Date.UTC(year, month - 1, number)).getUTCDay()] + ", " + date.slice(8) + "/" + date.slice(5, 7) + ": " +
+        (empty ? "ninguém na escala" : have + " de " + day.need.total + " na escala"),
+      detail: (who.length > 1 ? who.slice(0, -1).join(", ") + " e " + who.at(-1) + " não vão" : who[0] + " não vai") +
+        (booked ? " • " + booked + (booked === 1 ? " pessoa reservada" : " pessoas reservadas") : ""),
+      note: scaleNeedNote(day.need, have)
+    };
+  }).filter(Boolean);
+}
