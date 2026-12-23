@@ -12,9 +12,9 @@ import {
 } from "./checklist.mjs?v=20261214-hist1";
 import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=20261211-conq3";
 import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, unseenPenalties, workedHoursEvent, hoursToClaim, falseMarkLoss, strikeFor, talkAlerts, penaltyExplanation, penaltyNextStep, sadUntil, STRIKE_WINDOW_DAYS, lossWithinBalance, xpRemovedFrom, RECOGNITION_POINTS, RECOGNITION_REASONS, XP_RECOGNITION_MAX, LEVELS } from "./xp.mjs?v=20261222-naofez3";
-import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261223-pecas1";
-import { PIECES } from "./capivara-pecas.mjs?v=20261223-pecas1";
-import { loadMyGear } from "./academia.js?v=20261223-pragas1";
+import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261223-ofensiva1";
+import { PIECES } from "./capivara-pecas.mjs?v=20261223-ofensiva1";
+import { loadMyGear } from "./academia.js?v=20261223-ofensiva1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { pushState, enablePush, disablePush } from "./push.js?v=20261222-convite1";
 import { playPlim } from "./som.mjs?v=20261214-som1";

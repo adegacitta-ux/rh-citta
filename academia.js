@@ -16,11 +16,14 @@ import {
   nextLesson, welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, teamProgress, progressAfterWatch, shouldSaveWatch, cleanCourse, cleanLesson, newId, selectQuestions
 } from "./academia.mjs?v=20261223-etiquetas2";
 import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } from "./boas-vindas.mjs?v=20261214-bvedit1";
-import { PIECES, gearFor, newPieces } from "./capivara-pecas.mjs?v=20261223-pecas1";
-import { pecaSVG } from "./capivara.mjs?v=20261223-pecas1";
+import { PIECES, gearFor, newPieces } from "./capivara-pecas.mjs?v=20261223-ofensiva1";
+import { capivaraSVG, pecaSVG } from "./capivara.mjs?v=20261223-ofensiva1";
 import { playPlim } from "./som.mjs?v=20261214-som1";
-import { forceOf, powerBonus, bossById, bossWeek, battleDay, daysLeft, BOOST, boostHoursLeft, DUO, duoState, duoHelps, hoursLeft } from "./chefao-regras.mjs?v=20261223-pragas1";
-import { PESTS, caught, helpedWeeks } from "./pragario.mjs?v=20261223-pragas1";
+import { forceOf, powerBonus, bossById, bossWeek, battleDay, daysLeft, BOOST, boostHoursLeft, DUO, duoState, duoHelps, hoursLeft } from "./chefao-regras.mjs?v=20261223-ofensiva1";
+import { STREAK, streakOf, streakText, weeksLabel, halfwayLine, quizLine, passLine, failLine } from "./ofensiva.mjs?v=20261223-ofensiva1";
+import { normalizeClosedDates } from "./reservas-publico.mjs?v=20261222-semexpediente1";
+import { levelFor } from "./xp.mjs?v=20261222-naofez3";
+import { PESTS, caught, helpedWeeks } from "./pragario.mjs?v=20261223-ofensiva1";
 
 const COURSES = "academy_courses";
 const LESSONS = "academy_lessons";
@@ -94,7 +97,7 @@ export async function markWelcomeDone(employeeId) {
   if (st.employeeId === employeeId && st.progress) { st.progress = { ...st.progress, welcomeDoneAt: saved.welcomeDoneAt }; st.rawProgress = { ...st.rawProgress, welcomeDoneAt: saved.welcomeDoneAt }; }
   return true;
 }
-const st = { employeeId: null, catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, beaten: null, force: 0, phaseId: null, training: false, colegas: null, duoBusy: false, duoError: "", mapAt: {}, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
+const st = { employeeId: null, catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, beaten: null, closed: null, force: 0, phaseId: null, training: false, cheered: null, colegas: null, duoBusy: false, duoError: "", mapAt: {}, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
 const attemptKey = (lid) => `rhCittaAcademiaTentativa:${st.employeeId}:${lid}`;
 const watchKey = (lid) => `rhCittaAcademiaVideo:${st.employeeId}:${lid}`;
 const curCourse = () => st.courses.find((c) => c.id === st.courseId) || null;
@@ -102,7 +105,7 @@ const curLesson = () => findLesson(st.catalog, st.lessonId);
 
 export function mountAcademy({ employeeId, openWelcome, openAcademy }) {
   // Outra pessoa entrou neste celular: não reaproveita o progresso de quem estava antes.
-  if (st.employeeId !== employeeId) Object.assign(st, { catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, beaten: null, force: 0, phaseId: null, training: false, mapAt: {}, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null });
+  if (st.employeeId !== employeeId) Object.assign(st, { catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, beaten: null, closed: null, force: 0, phaseId: null, training: false, cheered: null, mapAt: {}, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null });
   st.employeeId = employeeId;
   paintLessonCard();
   if (openAcademy) st.openAcademy = openAcademy;
@@ -169,7 +172,7 @@ function paintGameBanner() {
       <button type="button" class="btn btn-dark emp-btn" data-game-open>${ready ? "Conhecer o jogo" : "Ir para a Academia"}</button>
     </div>`;
   const cv = box.querySelector("canvas"), key = gameBannerKey();
-  import("./chefao-arte.mjs?v=20261223-pragas1").then((art) => cv.getContext("2d").drawImage(art.bossCanvas("barata"), 0, 0)).catch((e) => { cv.remove(); console.warn("RH Città - banner do jogo:", e); });
+  import("./chefao-arte.mjs?v=20261223-ofensiva1").then((art) => cv.getContext("2d").drawImage(art.bossCanvas("barata"), 0, 0)).catch((e) => { cv.remove(); console.warn("RH Città - banner do jogo:", e); });
   let timer = 0;
   const seen = () => { // coberto pelo tutorial ou por um aviso não conta: tenta de novo
     const card = box.firstElementChild;
@@ -210,7 +213,7 @@ function loadAcademy() {
   if (st.loading) return st.loading;
   const employeeId = st.employeeId;
   const job = (async () => {
-    const [cSnap, lSnap, pSnap, rSnap, sSnap, boss, phases, force] = await Promise.all([
+    const [cSnap, lSnap, pSnap, rSnap, sSnap, boss, phases, force, closed] = await Promise.all([
       getDocs(query(collection(db, COURSES), where("status", "==", "published"))),
       getDocs(query(collection(db, LESSONS), where("active", "==", true))),
       getDoc(doc(db, PROGRESS, employeeId)),
@@ -220,11 +223,14 @@ function loadAcademy() {
       getDoc(doc(db, BOSS, bossWeek())).then((s) => ({ data: s.exists() ? s.data() : null })).catch(() => null),
       getDoc(doc(db, PHASES, employeeId)).then((s) => (s.exists() ? s.data() : {})).catch(() => null),
       getDoc(doc(db, "gamificationProfiles", employeeId)).then((s) => forceOf(s.data()?.totalXp)).catch(() => 0),
+      // Dias sem expediente (Reservas): sem essa leitura a ofensiva não aparece, para não dizer que ela se perdeu.
+      getDoc(doc(db, "reservation_public", "config")).then((s) => normalizeClosedDates(s.data()?.closedDates)).catch(() => null),
     ]);
     if (st.employeeId !== employeeId) return;
     st.boss = boss;
     st.phases = phases;
     st.force = force;
+    st.closed = closed;
     st.catalog = { courses: docs(cSnap), lessons: docs(lSnap) };
     st.courses = catalogView(st.catalog).filter((c) => c.lessons.length);
     st.rawProgress = pSnap.exists() ? pSnap.data() : { employeeId, lessons: {} };
@@ -238,12 +244,16 @@ function loadAcademy() {
   return job;
 }
 
+// Ofensiva (ofensiva.mjs): null quando não deu para ler os treinos ou os dias fechados.
+const myStreak = () => (st.phases && st.closed ? streakOf({ progress: st.progress, phases: st.phases, closedDates: st.closed }) : null);
+const myGear = () => ({ ...gearFor(st.progress, st.courses), elmo: !!myStreak()?.helmet });
+const anyPassed = () => Object.values(st.progress?.lessons || {}).some((l) => l?.passedAt);
 // Peças da capivara para o Checklist e Meu Desenvolvimento (mesma leitura do cartão do Ponto).
 export async function loadMyGear(employeeId) {
   await null; // o checklist é montado antes da Academia, no mesmo passo
   if (!employeeId || st.employeeId !== employeeId) return null;
   if (!st.progress || Date.now() - st.loadedAt > NUDGE_MAX_AGE) await loadAcademy();
-  return st.employeeId === employeeId && st.progress ? gearFor(st.progress, st.courses) : null;
+  return st.employeeId === employeeId && st.progress ? myGear() : null;
 }
 
 export async function refreshAcademy(force = false) {
@@ -271,7 +281,8 @@ function render() {
   const html = st.view === "lesson" ? lessonView() : st.view === "quiz" ? quizView() : st.view === "result" ? resultView() : st.view === "boss" ? bossView() : st.view === "map" ? mapView() : st.view === "duo" ? duoPickView() : st.view === "album" ? albumView()
     : (st.view === "course" || st.courses.length === 1) && curCourse() ? courseView() : homeView();
   root.innerHTML = html;
-  if (st.view === "lesson") startVideo();
+  halfWatch?.disconnect();
+  if (st.view === "lesson") { startVideo(); watchHalfway(); } else st.cheered = null;
   if (st.view === "boss") startBattle(); else if (st.view === "map") startMap(); else if (st.view === "album") startAlbum(); else paintBossCard();
   window.scrollTo?.(0, 0);
 }
@@ -293,8 +304,46 @@ function badgesCard() {
       <div class="ck-medals">${badgeList(st.courses).map((b) => `<div class="ck-medal${earned.has(b.id) ? "" : " is-locked"}"><span>${esc(b.emoji)}</span><b>${esc(b.label)}</b><small>${earned.has(b.id) ? "conquistada" : esc(b.hint)}</small></div>`).join("")}</div>
     </div>`;
 }
+const myCapy = (size) => capivaraSVG(levelFor(st.force).level, { size, title: "Sua capivara", gear: myGear() });
+function streakCard() {
+  const s = myStreak();
+  if (!s) return "";
+  const n = Math.min(s.count, STREAK.helmet);
+  return `<div class="emp-card ac-streak${s.count ? " is-lit" : ""}"><div class="ac-streak-top"><span class="ac-streak-fire" aria-hidden="true">🔥</span>
+        <div><h3>Ofensiva${s.count ? `: ${weeksLabel(s.count)}` : ""}</h3><p>${streakText(s, { canTrain: anyPassed() })}</p></div></div>
+      ${s.helmet ? "" : `<div class="ac-streak-goal"><div class="ac-streak-dots" role="img" aria-label="${n} de ${STREAK.helmet} semanas para o elmo">${Array.from({ length: STREAK.helmet }, (_, i) => `<i${i < n ? ' class="is-on"' : ""}></i>`).join("")}</div>${pecaSVG("elmo", { size: 44 })}<small>Com ${STREAK.helmet} semanas seguidas, sua capivara ganha o Elmo de Escorredor.</small></div>`}
+    </div>`;
+}
+// A capivara entra pelo canto, fala e sai sozinha. Mora dentro da tela da Academia: trocar de tela tira ela dali.
+let capyTimer = null;
+function capySays(text) {
+  const root = document.getElementById("employeeAcademy");
+  if (!root) return;
+  clearTimeout(capyTimer);
+  root.querySelector(".ac-capy")?.remove();
+  const el = document.createElement("div");
+  el.className = "ac-capy"; el.setAttribute("role", "status");
+  el.innerHTML = `${myCapy(112)}<button type="button" data-ac-capy></button>`;
+  el.querySelector("button").textContent = text;
+  root.append(el);
+  capyTimer = setTimeout(() => el.remove(), 7000);
+}
+// No meio da aula, uma vez a cada vez que a pessoa abre a aula: metade do texto ou metade do vídeo, o que vier primeiro.
+function cheerHalfway() {
+  if (st.view !== "lesson" || st.cheered === st.lessonId) return;
+  st.cheered = st.lessonId;
+  const b = st.boss?.data;
+  capySays(halfwayLine(b && !b.defeatedAt ? bossById(b.bossId) : null));
+}
+let halfWatch = null;
+function watchHalfway() {
+  const parts = document.querySelector("#employeeAcademy .ac-content")?.children || [], middle = parts[Math.floor(parts.length / 2)];
+  if (!middle || parts.length < 4) return;
+  halfWatch = new IntersectionObserver(([e]) => { if (e.isIntersecting) { halfWatch.disconnect(); cheerHalfway(); } }, { rootMargin: "0px 0px -45% 0px" });
+  halfWatch.observe(middle);
+}
 function armorCard() {
-  const gear = gearFor(st.progress, st.courses);
+  const gear = myGear();
   return `<div class="emp-card ac-armor"><h3>Armadura da capivara</h3>
       <div class="ck-medals">${PIECES.map((p) => `<div class="ck-medal${gear[p.id] ? "" : " is-locked"}"><span>${pecaSVG(p.id)}</span><b>${esc(p.name)}</b><small>${gear[p.id] ? "conquistada" : esc(p.how)}</small></div>`).join("")}</div>
     </div>`;
@@ -365,21 +414,27 @@ async function duoAction(body) {
 async function paintBossCard() {
   const cv = document.querySelector("canvas[data-cf-boss]");
   if (!cv) return;
-  try { const art = await import("./chefao-arte.mjs?v=20261223-pragas1"); cv.getContext("2d").drawImage(art.bossCanvas(cv.dataset.cfBoss), 0, 0); }
+  try { const art = await import("./chefao-arte.mjs?v=20261223-ofensiva1"); cv.getContext("2d").drawImage(art.bossCanvas(cv.dataset.cfBoss), 0, 0); }
   catch (e) { console.warn("RH Città - desenho do chefão:", e); }
 }
 function bossView() { return '<button type="button" class="ac-back" ' + (st.phaseId ? "data-ac-map" : "data-ac-home") + '>‹ Sair da batalha</button><div id="acBattle" class="cf-game"><p class="muted">Preparando a batalha…</p></div>'; }
 async function startBattle() {
   const host = document.getElementById("acBattle");
   try {
-    const { mountBattle } = await import("./chefao.js?v=20261223-pragas1");
+    const { mountBattle } = await import("./chefao.js?v=20261223-ofensiva1");
     if (!host.isConnected) return;
     await mountBattle(host, {
       call: async (body) => (await lutarFn()(body)).data,
       lessonId: st.phaseId,
       training: st.training,
       onOver: () => { if (!st.phaseId && !st.training) store(bossDayKey(), battleDay()); },
-      onExit: () => { st.view = st.phaseId ? "map" : "home"; st.phaseId = null; return refreshAcademy(true); },
+      onExit: async () => {
+        const trained = st.training, before = myStreak(), gear = myGear();
+        st.view = st.phaseId ? "map" : "home"; st.phaseId = null;
+        await refreshAcademy(true);
+        const now = myStreak();
+        if (trained && before && !before.done && now?.done) capySays(newPieces(gear, myGear()).length ? `${weeksLabel(now.count)}! O Elmo de Escorredor é seu.` : now.count > 1 ? `🔥 ${weeksLabel(now.count)}! Esta já está garantida.` : "🔥 Fogo aceso! Sua ofensiva começou.");
+      },
     });
   } catch (e) { console.error(e); if (host?.isConnected) host.innerHTML = '<p class="form-error">Não foi possível abrir a batalha agora. Confira a internet e tente de novo.</p>'; }
 }
@@ -416,7 +471,7 @@ async function startAlbum() {
       st.beaten = beaten;
       return render();
     }
-    const art = await import("./chefao-arte.mjs?v=20261223-pragas1"), got = caught(st.phases, st.courses, st.beaten);
+    const art = await import("./chefao-arte.mjs?v=20261223-ofensiva1"), got = caught(st.phases, st.courses, st.beaten);
     for (const cv of document.querySelectorAll("canvas[data-pest]")) {
       const p = PESTS.find((x) => x.id === cv.dataset.pest);
       cv.getContext("2d").drawImage(art.bossCanvas(...p.art, got.has(p.id) ? undefined : "#cdbfae"), 0, 0);
@@ -431,14 +486,14 @@ function mapView() {
 }
 async function startMap() {
   try {
-    const { mountWorld, mapPhases, startPhase } = await import("./chefao-mapa.js?v=20261223-pragas1");
+    const { mountWorld, mapPhases, startPhase } = await import("./chefao-mapa.js?v=20261223-ofensiva1");
     st.courses.forEach((course, index) => {
       const host = document.querySelector(`[data-cf-world="${CSS.escape(course.id)}"]`);
       if (!host) return;
       const phases = mapPhases(lessonStates(course, st.progress), { ...st.phases, force: st.force });
       const at = Math.min(st.mapAt[course.id] ?? startPhase(phases), phases.length - 1);
       const show = (i) => { st.mapAt[course.id] = i; host.nextElementSibling.innerHTML = phaseCard(phases[i]); };
-      mountWorld(host, { course, index, phases, gear: gearFor(st.progress, st.courses), at, onPick: show });
+      mountWorld(host, { course, index, phases, gear: myGear(), at, onPick: show });
       show(at);
     });
   } catch (e) { console.error(e); const box = document.querySelector(".cf-phase"); if (box) box.innerHTML = '<p class="form-error">Não foi possível abrir o mapa agora. Confira a internet e tente de novo.</p>'; }
@@ -472,6 +527,7 @@ function academyHelp() {
     st.phases ? `Dupla: convide um colega para o chefão da semana. Se os dois lutarem em até ${DUO.hours} horas, sai o golpe em dupla. Passou do prazo, só o golpe em dupla se perde.` : "",
     st.phases ? "Pragário: capangas entram no álbum quando você vence a fase. O chefão entra quando você acerta pelo menos um golpe na semana e a equipe derrota ele." : "",
     st.phases ? `Treino: vencendo, as tarefas e aulas que você fizer nas próximas ${BOOST.hours} horas valem ${BOOST.percent}% a mais de XP. Treinar de novo reinicia o prazo, mas não soma outro bônus.` : "",
+    st.phases ? `Ofensiva: conta as semanas seguidas, de segunda a domingo, em que você passou em uma aula ou venceu um treino. Semana com ${STREAK.closedDays} dias ou mais sem expediente não quebra a sequência. O elmo de ${STREAK.helmet} semanas é seu para sempre.` : "",
     "XP é reconhecimento: não muda pagamento, diária, taxa de serviço, bônus nem presença.",
   ].filter(Boolean));
 }
@@ -482,7 +538,7 @@ function moneyBanner() {
 }
 function homeView() {
   if (!st.courses.length) return `<div class="emp-card academy-empty"><div class="ac-cover" aria-hidden="true">🎓</div><b>Em breve</b><p>Ainda não há cursos publicados. Quando o RH publicar, eles aparecem aqui.</p></div>`;
-  return `${moneyBanner()}${bossCard()}${duoCard()}${trainingCard()}${albumCard()}${st.courses.map((c) => courseCard(c, { link: true })).join("")}${armorCard()}${badgesCard()}${academyHelp()}`;
+  return `${moneyBanner()}${streakCard()}${bossCard()}${duoCard()}${trainingCard()}${albumCard()}${st.courses.map((c) => courseCard(c, { link: true })).join("")}${armorCard()}${badgesCard()}${academyHelp()}`;
 }
 function courseView() {
   const c = curCourse();
@@ -498,7 +554,7 @@ function courseView() {
         <span class="ac-go" aria-hidden="true">›</span>
       </button></li>`).join("")}
     </ol>
-    ${st.courses.length === 1 ? bossCard() + duoCard() + trainingCard() + albumCard() + armorCard() + badgesCard() + academyHelp() : ""}`;
+    ${st.courses.length === 1 ? streakCard() + bossCard() + duoCard() + trainingCard() + albumCard() + armorCard() + badgesCard() + academyHelp() : ""}`;
 }
 
 function lessonView() {
@@ -554,14 +610,16 @@ function resultView() {
   if (!r || !c || !lesson) { st.view = "course"; return curCourse() ? courseView() : homeView(); }
   const row = lessonStates(c, st.progress).find((x) => x.lesson.id === r.lessonId);
   const next = c.lessons[c.lessons.indexOf(lesson) + 1];
-  const badges = badgeList(st.courses);
+  const badges = badgeList(st.courses), streak = myStreak();
   if (r.grade.passed) {
     return `<div class="emp-card ac-result is-pass">
-      <div class="ac-result-icon" aria-hidden="true">🎉</div>
+      <div class="ac-result-capy">${myCapy(136)}</div>
       <h3>Aprovado(a)!</h3>
+      <p class="ac-capy-line">${esc(r.line)}</p>
       <p>Você acertou <b>${r.grade.correct} de ${r.grade.total}</b> (${r.grade.scorePct}%).</p>
       ${r.xpGiven ? `<p class="ac-xp">+${r.xpGiven} XP para a sua capivara</p>` : ""}
       ${r.money ? `<p class="ac-xp ac-money-won">+${brl(r.money)} nos seus Ganhos</p>` : ""}
+      ${streak ? `<p class="ac-streak-won">🔥 <b>${streak.count > 1 ? `${weeksLabel(streak.count)}!` : "Sua ofensiva começou!"}</b>${streak.helmet ? "" : `<small>${streak.count >= STREAK.helmet - 1 ? "Falta 1 semana" : `Faltam ${STREAK.helmet - streak.count} semanas`} para o Elmo de Escorredor</small>`}</p>` : ""}
       ${(r.newPieces || []).map((p) => `<div class="ac-new-piece">${pecaSVG(p.id, { size: 96 })}<p>${p.id === "lendaria" ? "Armadura completa! Sua capivara virou" : "Sua capivara ganhou uma peça:"} <b>${esc(p.name)}</b></p></div>`).join("")}
       ${(r.newBadges || []).map((id) => { const b = badges.find((x) => x.id === id); return b ? `<p class="ac-new-badge">${esc(b.emoji)} Nova conquista: <b>${esc(b.label)}</b></p>` : ""; }).join("")}
       ${next ? `<button type="button" class="btn btn-dark emp-btn" data-ac-open="${esc(next.id)}">Próxima aula: ${esc(next.title)}</button>` : ""}
@@ -570,8 +628,9 @@ function resultView() {
   }
   const paused = row?.status.lockedUntil;
   return `<div class="emp-card ac-result is-fail">
-    <div class="ac-result-icon" aria-hidden="true">📚</div>
+    <div class="ac-result-capy">${myCapy(120)}</div>
     <h3>Quase lá</h3>
+    <p class="ac-capy-line">${esc(r.line)}</p>
     <p>Você acertou <b>${r.grade.correct} de ${r.grade.total}</b> (${r.grade.scorePct}%). Para passar são ${ACADEMY_RULES.passPct}%.</p>
     ${r.grade.reviewHints.length ? `<div class="ac-hints"><b>Vale revisar:</b><ul>${r.grade.reviewHints.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></div>` : ""}
     <p class="muted">${paused ? `As ${ACADEMY_RULES.maxAttempts} tentativas acabaram. A avaliação volta ${esc(untilLabel(paused))}.` : `Restam ${row?.status.attemptsLeft ?? 0} tentativa(s). As perguntas mudam a cada tentativa.`}</p>
@@ -616,6 +675,7 @@ function startVideo() {
       const pct = watchedPct(merged.s, merged.d);
       const el = document.querySelector("[data-ac-pct]");
       if (el) { el.textContent = String(pct); el.closest(".ac-watch")?.querySelector(".ac-progress i")?.setAttribute("style", `width:${pct}%`); }
+      if (pct >= 50 && pct < min) cheerHalfway();
       if (pct >= min) markVideoDone(lid, "player");
       else saveWatch(lid, pct);
     };
@@ -702,7 +762,7 @@ async function submitQuiz() {
   if (!a || !lesson || !c || st.saving || !a.questionIds.every((id) => a.answers[id] !== undefined)) return;
   const row = lessonStates(c, st.progress).find((r) => r.lesson.id === a.lessonId);
   if (!row || row.state !== "open") { st.view = "lesson"; render(); return; }
-  const before = earnedBadges(st.courses, st.progress), gearBefore = gearFor(st.progress, st.courses);
+  const before = earnedBadges(st.courses, st.progress), gearBefore = myGear();
   st.saving = true; render();
   let res;
   try {
@@ -728,7 +788,7 @@ async function submitQuiz() {
   st.progress = mergeProgress(st.rawProgress, st.results);
   const after = earnedBadges(st.courses, st.progress);
   const grade = { passed: !!res.passed, correct: res.correct ?? 0, total: res.total ?? a.questionIds.length, scorePct: res.scorePct ?? 0, reviewHints: res.reviewHints || [] };
-  st.result = { lessonId: a.lessonId, grade, xpGiven: res.xpGiven || 0, money: res.money || 0, newBadges: [...after].filter((id) => !before.has(id)), newPieces: newPieces(gearBefore, gearFor(st.progress, st.courses)) };
+  st.result = { lessonId: a.lessonId, grade, xpGiven: res.xpGiven || 0, money: res.money || 0, newBadges: [...after].filter((id) => !before.has(id)), newPieces: newPieces(gearBefore, myGear()), line: grade.passed ? passLine(grade.correct === grade.total) : failLine() };
   st.attempt = null; st.view = "result";
   st.saving = false; render();
   if (grade.passed) playPlim("conquista");
@@ -737,6 +797,7 @@ async function submitQuiz() {
 function onClick(event) {
   const t = event.target;
   if (t.closest("[data-ac-welcome]")) { st.openWelcome?.(); return; }
+  if (t.closest("[data-ac-capy]")) { t.closest(".ac-capy").remove(); return; }
   if (t.closest("[data-ac-reload]")) return refreshAcademy(true);
   const course = t.closest("[data-ac-course]");
   if (course) { st.courseId = course.dataset.acCourse; st.view = "course"; return render(); }
@@ -764,10 +825,14 @@ function onClick(event) {
 function onChange(event) {
   const t = event.target;
   if (st.view !== "quiz" || !st.attempt || t.type !== "radio") return;
+  const first = st.attempt.answers[t.name] === undefined;
   st.attempt.answers[t.name] = Number(t.value);
   store(attemptKey(st.attempt.lessonId), st.attempt);
   const btn = document.querySelector("[data-ac-send]");
-  if (btn) btn.disabled = !st.attempt.questionIds.every((id) => st.attempt.answers[id] !== undefined);
+  const left = st.attempt.questionIds.filter((id) => st.attempt.answers[id] === undefined).length;
+  if (btn) btn.disabled = left > 0;
+  // Só a contagem: dizer aqui se acertou entregaria o gabarito de uma prova que vale XP e R$.
+  if (first && left && left === Math.floor(st.attempt.questionIds.length / 2)) capySays(quizLine(left));
 }
 
 // =====================================================================

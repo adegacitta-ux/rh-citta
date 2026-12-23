@@ -1316,6 +1316,26 @@ button.gm-stage{cursor:pointer}
 .ac-xp{display:inline-block;margin:8px 0!important;padding:6px 14px;border-radius:20px;background:linear-gradient(135deg,#fff8e8,#f2d58a);color:#713c36!important;font-weight:700}
 .ac-new-badge{font-size:14px}
 .ac-result .btn{margin-top:12px}
+.ac-result-capy .capivara{animation:ckIdle 3.2s ease-in-out infinite;transform-origin:50% 90%}
+.ac-result .ac-capy-line{color:#713c36;font-weight:600}
+.ac-result .ac-streak-won{margin:12px 0;padding:10px 14px;border-radius:14px;background:#fff1dc;color:#713c36;font-size:17px}
+.ac-streak-won small{display:block;margin-top:2px;color:#6b4a3a;font-size:13.5px}
+.ac-streak h3{margin:0;font:700 18px "Playfair Display",Georgia,serif;color:#262b35}
+.ac-streak p{margin:3px 0 0;color:#4a3a36;font-size:15px;line-height:1.4}
+.ac-streak-top{display:flex;gap:12px;align-items:center}
+.ac-streak-fire{flex:0 0 auto;font-size:38px;line-height:1;filter:grayscale(1);opacity:.5}
+.ac-streak.is-lit .ac-streak-fire{filter:none;opacity:1}
+.ac-streak-goal{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;margin-top:10px}
+.ac-streak-goal small{grid-column:1/-1;color:#5b6270;font-size:13.5px}
+.ac-streak-dots{display:flex;gap:6px}
+.ac-streak-dots i{flex:1;height:10px;border-radius:10px;background:#eee7db}
+.ac-streak-dots i.is-on{background:linear-gradient(90deg,#ff8a3d,#d4a94f)}
+.ac-capy{position:fixed;z-index:90;left:10px;right:10px;bottom:calc(76px + env(safe-area-inset-bottom,0px));display:flex;align-items:flex-end;gap:6px;max-width:420px;pointer-events:none;animation:acCapyIn .45s cubic-bezier(.3,1.4,.5,1) both}
+.is-android-app .ac-capy{bottom:calc(128px + env(safe-area-inset-bottom,0px))}
+.ac-capy svg{flex:0 0 auto;margin:0 -16px 0 -12px;filter:drop-shadow(0 6px 8px #0003)}
+.ac-capy button{min-height:48px;margin-bottom:26px;padding:11px 15px;border:2px solid #713c36;border-radius:16px 16px 16px 4px;background:#fff8e7;color:#2b1512;font:600 15.5px/1.35 "DM Sans",Arial,sans-serif;text-align:left;box-shadow:0 12px 24px -12px #0007;pointer-events:auto;cursor:pointer}
+@keyframes acCapyIn{from{opacity:0;transform:translateX(-60px)}}
+@media(prefers-reduced-motion:reduce){.ac-capy,.ac-result-capy .capivara{animation:none}}
 .ac-new-piece{margin:12px 0 4px}
 .ac-new-piece svg{display:block;margin:0 auto}
 .ac-armor .ck-medal span{height:72px}

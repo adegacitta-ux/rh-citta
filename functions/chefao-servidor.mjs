@@ -171,7 +171,8 @@ async function responderSolo(db, FieldValue, { emp, now, index, answer, training
     const { battle, turn } = strike(cur, foe, index, answer, now);
     battle.foe = foe;
     if (turn.final) {
-      if (training) tx.set(phasesRef, { employeeId: emp, boosts: addBoost(phasesSnap.exists ? phasesSnap.data().boosts : [], now), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      // trained: semanas com treino vencido, para a ofensiva (ofensiva.mjs); boosts só guarda os últimos períodos.
+      if (training) tx.set(phasesRef, { employeeId: emp, trained: { [bossWeek(now)]: now }, boosts: addBoost(phasesSnap.exists ? phasesSnap.data().boosts : [], now), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       const cleared = phasesSnap.exists ? phasesSnap.data().cleared || {} : {};
       if (!training && !cleared[foe.phase]) tx.set(phasesRef, { employeeId: emp, cleared: { [foe.phase]: now }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     }
