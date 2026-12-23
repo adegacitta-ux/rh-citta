@@ -24,6 +24,8 @@ const HOUR = 3600 * 1000, DAY = 24 * HOUR;
 // Ordem de aparição. Chefão novo entra aqui e no desenho (chefao-arte.mjs; o teste confere os dois).
 export const BOSSES = [
   { id: "barata", name: "Barata Gigante", article: "A", intro: "invadiu a cozinha do Città!", attacks: ["Patada Suja", "Garfada Roubada", "Chuva de Migalhas"] },
+  { id: "rato", name: "Rato do Estoque", article: "O", intro: "roeu as caixas do estoque!", attacks: ["Dentada na Caixa", "Rabada", "Molho de Chaves"] },
+  { id: "rolha", name: "Rolha Maldita", article: "A", intro: "estragou o vinho da noite!", attacks: ["Sopro de Mofo", "Respingo Tinto", "Giro do Saca-Rolhas"] },
 ];
 export const bossById = (id) => BOSSES.find((b) => b.id === id) || BOSSES[0];
 
