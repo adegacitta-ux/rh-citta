@@ -778,11 +778,12 @@ function suggestSiteAlternative(id) {
   if (!alternative || !alternative.trim()) return;
   window.open(messageLink(item.phone, alternativeMessage(item, alternative)), "_blank", "noopener");
 }
-// "O cliente veio?": um toque marca, tocar de novo na mesma opção desmarca. Só no dia ou depois.
+// "O cliente veio?": um toque marca e os botões dão lugar à resposta por extenso, com "Desfazer". Só no dia ou depois.
 function attendanceControl(item) {
   if (!canMarkAttendance(item, todayInSaoPaulo())) return "";
   const current = attendanceOf(item);
-  const option = (value, label) => '<button class="btn btn-outline btn-small" type="button" data-attendance="' + value + '" data-attendance-id="' + escapeHtml(item.id) + '" aria-pressed="' + (current === value) + '">' + label + '</button>';
+  const option = (value, label) => '<button class="btn btn-outline btn-small" type="button" data-attendance="' + value + '" data-attendance-id="' + escapeHtml(item.id) + '">' + label + '</button>';
+  if (current) return '<div class="reservation-attendance is-' + current + '"><b>' + (current === "came" ? "✓ Cliente veio" : "✕ Cliente não veio") + '</b>' + option(current, "Desfazer") + '</div>';
   return '<div class="reservation-attendance" role="group" aria-label="' + escapeHtml((item.name || "Cliente") + " veio?") + '"><span>O cliente veio?</span>' +
     option("came", "✓ Veio") + option("no_show", "✕ Não veio") + '</div>';
 }

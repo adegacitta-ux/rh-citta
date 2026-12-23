@@ -2,7 +2,7 @@ import { auth, db, iosAppRedirectLogin } from "./firebase.js";
 import { playPlim, soundOn, setSoundOn, unlockSound } from "./som.mjs?v=20261214-som1";
 import { pushState, disablePush } from "./push.js?v=20261222-convite1";
 import { FEEDBACK_SLOW_MS, feedbackDraftKey, cleanFeedbackDraft, feedbackSentText, feedbackErrorText } from "./feedback.mjs?v=20261213-fale1";
-import { renderReservationsPage } from "./reservations.js?v=20261223-presencaagenda1";
+import { renderReservationsPage } from "./reservations.js?v=20261223-presencafrase1";
 import { teamGapDays, TEAM_GAP_DAYS } from "./operacao-mes.mjs?v=20261223-presencaagenda1";
 import { normalizeClosedDates, isClosedDate, closedDateLabel } from "./reservas-publico.mjs?v=20261222-semexpediente1";
 import { mountAdminPushInvite } from "./admin-push.js?v=20261222-convite1";

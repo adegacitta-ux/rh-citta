@@ -2076,8 +2076,10 @@ a.rv-whats{background:#1f8f4e;border-color:#1f8f4e;color:#fff;text-decoration:no
 .reservation-attendance{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
 .reservation-attendance>span{flex:1 1 auto;font-size:13px;font-weight:600}
 .reservation-attendance .btn{min-height:44px}
-.reservation-attendance [data-attendance="came"][aria-pressed="true"]{background:#3f6d3b;border-color:#3f6d3b;color:#fff}
-.reservation-attendance [data-attendance="no_show"][aria-pressed="true"]{background:var(--wine,#713c36);border-color:var(--wine,#713c36);color:#fff}
+.reservation-attendance.is-came,.reservation-attendance.is-no_show{flex-wrap:nowrap;justify-content:space-between;padding:8px 8px 8px 14px;border-radius:10px;font-size:15px}
+.reservation-attendance.is-came{background:#e5f2e9;color:#286b43}
+.reservation-attendance.is-no_show{background:#fbe7e5;color:#8f302a}
+.reservation-attendance.is-came .btn,.reservation-attendance.is-no_show .btn{flex:0 0 auto}
 @media(max-width:560px){.reservation-attendance>span{flex-basis:100%}.reservation-attendance .btn{flex:1}}
 
 /* Nome do cliente nas reservas: abre o cadastro */
