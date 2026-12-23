@@ -12,7 +12,9 @@ import {
 } from "./checklist.mjs?v=20261214-hist1";
 import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=20261211-conq3";
 import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, unseenPenalties, workedHoursEvent, hoursToClaim, falseMarkLoss, strikeFor, talkAlerts, penaltyExplanation, penaltyNextStep, sadUntil, STRIKE_WINDOW_DAYS, lossWithinBalance, xpRemovedFrom, RECOGNITION_POINTS, RECOGNITION_REASONS, XP_RECOGNITION_MAX, LEVELS } from "./xp.mjs?v=20261222-naofez3";
-import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261222-triste1";
+import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261223-pecas1";
+import { PIECES } from "./capivara-pecas.mjs?v=20261223-pecas1";
+import { loadMyGear } from "./academia.js?v=20261223-pecas1";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { pushState, enablePush, disablePush } from "./push.js?v=20261222-convite1";
 import { playPlim } from "./som.mjs?v=20261214-som1";
@@ -54,10 +56,12 @@ const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l
 
 // Bloco "capivara + nível + XP + barra" (também usado fora da aba, ex.: Meta individual).
 function isSad() { return Date.now() < (me.sadUntil || 0); }
-function xpCard(totalXp, { compact = false, sad = isSad() } = {}) {
+const hasGear = (gear) => PIECES.some((p) => gear?.[p.id]);
+function gearLabel(gear) { return hasGear(gear) ? ". Peças: " + PIECES.filter((p) => gear[p.id]).map((p) => p.name).join(", ") : ""; }
+function xpCard(totalXp, { compact = false, sad = isSad(), gear = me.gear } = {}) {
   const p = levelProgress(totalXp);
   return `<div class="ck-mascot${compact ? " is-compact" : ""} ck-mascot-l${p.level}">
-    <div class="ck-mascot-art">${capivaraSVG(p.level, { size: compact ? 84 : 112, title: "Sua capivara: " + p.name + (sad ? " (triste)" : ""), sad })}</div>
+    <div class="ck-mascot-art">${capivaraSVG(p.level, { size: compact ? 84 : hasGear(gear) ? 128 : 112, title: "Sua capivara: " + p.name + (sad ? " (triste)" : "") + gearLabel(gear), sad, gear })}</div>
     <div class="ck-mascot-main">
       <small class="ck-level-tag">NÍVEL ${p.level}</small>
       <b class="ck-level-name">${esc(p.name)}</b>
@@ -75,7 +79,7 @@ function xpCard(totalXp, { compact = false, sad = isSad() } = {}) {
 const me = { employeeId: null, name: "", roles: [], templates: null, templatesAt: 0, items: [], missing: [], turn: null, workDay: "", totalXp: 0, levels: [], loading: false, loadedAt: 0, saving: new Set(), mounted: false };
 
 export function mountEmployeeChecklist({ employeeId, profile }) {
-  Object.assign(me, { employeeId, name: String(profile?.fullName || "").trim(), roles: Array.isArray(profile?.roles) ? profile.roles : [], items: [], missing: [], turn: null, loadedAt: 0, templates: null, saving: new Set(), mounted: true, sadUntil: 0 });
+  Object.assign(me, { employeeId, name: String(profile?.fullName || "").trim(), roles: Array.isArray(profile?.roles) ? profile.roles : [], items: [], missing: [], turn: null, loadedAt: 0, templates: null, saving: new Set(), mounted: true, sadUntil: 0, gear: null });
   const root = document.getElementById("employeeChecklist");
   if (!root) return;
   root.addEventListener("click", onEmployeeClick);
@@ -116,10 +120,13 @@ async function loadTemplates() {
 }
 
 async function loadXp() {
-  const [prof, ups] = await Promise.all([
+  const [prof, ups, gear] = await Promise.all([
     getDoc(doc(db, PROFILES, me.employeeId)).catch(() => null),
     getDocs(query(collection(db, LEVELUPS), where("employeeId", "==", me.employeeId))).catch(() => null),
+    // Só enfeite: se a leitura falhar, a capivara aparece como estava.
+    loadMyGear(me.employeeId).catch(() => null),
   ]);
+  if (gear) me.gear = gear;
   me.totalXp = prof?.exists() ? Number(prof.data().totalXp) || 0 : 0;
   me.levels = ups ? ups.docs.map((d) => Number(d.data().level)) : me.levels;
 }
@@ -440,7 +447,7 @@ async function showPenalties() {
     if (!list.length) return;
     try { localStorage.setItem(key, JSON.stringify([...seen, ...list.map((e) => e.idempotencyKey)].slice(-100))); } catch (e) {}
     const total = -list.reduce((s, e) => s + (Number(e.points) || 0), 0);
-    overlay(`<div class="ck-celebrate-card ck-penalty-card"><div class="ck-penalty-icon">${capivaraSVG(levelFor(me.totalXp).level, { size: 104, title: "Sua capivara triste", sad: true })}</div><h3>Você foi penalizado(a): −${total} XP</h3><ul>${list.map((e) => `<li><b>−${Math.abs(e.points)} XP</b>${penaltyExplanation(e, dayLabel).map((l) => `<span>${esc(l)}</span>`).join("")}</li>`).join("")}</ul><p>${esc(penaltyNextStep(Math.max(0, ...list.map((e) => Number(e.detail?.strike) || 0))))}</p><button type="button" class="btn btn-dark emp-btn" data-ck-close>Entendi</button></div>`, "Aviso de penalidade", false);
+    overlay(`<div class="ck-celebrate-card ck-penalty-card"><div class="ck-penalty-icon">${capivaraSVG(levelFor(me.totalXp).level, { size: 104, title: "Sua capivara triste", sad: true, gear: me.gear })}</div><h3>Você foi penalizado(a): −${total} XP</h3><ul>${list.map((e) => `<li><b>−${Math.abs(e.points)} XP</b>${penaltyExplanation(e, dayLabel).map((l) => `<span>${esc(l)}</span>`).join("")}</li>`).join("")}</ul><p>${esc(penaltyNextStep(Math.max(0, ...list.map((e) => Number(e.detail?.strike) || 0))))}</p><button type="button" class="btn btn-dark emp-btn" data-ck-close>Entendi</button></div>`, "Aviso de penalidade", false);
     devLoadedAt = 0;
   } catch (e) { console.warn("RH Città - penalidades", e); }
 }
@@ -468,7 +475,7 @@ function celebrateLevel(level) {
   const info = LEVELS.find((l) => l.level === level) || LEVELS[0];
   overlay(`<div class="ck-celebrate-card ck-evolve">${confetti(44)}
     <small class="ck-level-tag">EVOLUÇÃO!</small>
-    <div class="ck-evolve-art"><span class="ck-evolve-old">${capivaraSVG(Math.max(1, level - 1), { size: 110 })}</span><span class="ck-evolve-new">${capivaraSVG(level, { size: 150 })}</span></div>
+    <div class="ck-evolve-art"><span class="ck-evolve-old">${capivaraSVG(Math.max(1, level - 1), { size: 110, gear: me.gear })}</span><span class="ck-evolve-new">${capivaraSVG(level, { size: 150, gear: me.gear })}</span></div>
     <h3>Sua capivara evoluiu!</h3>
     <p class="ck-evolve-level">Nível ${level}: <b>${esc(info.name)}</b> · Você conquistou uma nova medalha!</p>
     <p>${esc(CAPIVARA_LEVEL_TEXT[level] || "")} Continue assim!</p>

@@ -38,3 +38,11 @@
 - Não aparece: antes de concluir as boas-vindas (vale o aviso "Novo por aqui?"), com tudo concluído, com a aula em pausa de 24 h ou se a leitura falhar. O ✕ esconde até o dia seguinte, naquele celular (localStorage).
 - Só curso Publicado entra. Sem coleção nem regra nova; a leitura é a mesma da tela Academia, feita ao abrir o app e reaproveitada por 30 min.
 - Lembrete semanal no celular para quem parou no meio: `docs/AVISOS-XP.md`.
+
+## Armadura da capivara (23/12/2026)
+- Cada conquista na Academia veste uma peça na capivara: **Capa de Guardanapo** (aula Atendimento à mesa), **Escudo de Tampa** (curso Boas práticas), **Espada Saca-Rolhas** (curso Vinhos). As três juntas viram a **Capivara Lendária**, dourada, com elmo e peitoral.
+- Regra em `capivara-pecas.mjs`, desenho em `capivara.mjs`. Aparece no Checklist, em Meu Desenvolvimento, no cartão "Armadura" da Academia e na tela de aula aprovada.
+- Só enfeite: não vale XP nem dinheiro. Nada é gravado e não há regra nova; a peça sai das aulas já aprovadas, então quem já concluiu ganha na hora e o desconto de XP não tira peça.
+- Aula nova no curso, ou curso arquivado, não tira a peça. Curso novo não muda a Lendária; se quiser peça nova, ela entra em `PIECES`.
+- As peças se somam ao nível: a capa troca o lenço e a capa do nível, e a Lendária troca também avental, folhinha e coroa.
+- Elmo prateado (escorredor de macarrão) ficou para quando existir a pergunta do dia.
