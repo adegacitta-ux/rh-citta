@@ -238,6 +238,10 @@ export const TEAM_MESSAGE_SUGGESTIONS = [
   "O cliente percebe quando trabalhamos juntos.",
   "Obrigado por fazer parte dessa equipe.",
 ];
+/** Marca de cada recado salvo, para o ✕ do Ponto esconder só aquele. */
+export function teamMessageId(m = {}) {
+  return String(m.updatedAt?.toMillis?.() || m.text || "");
+}
 export function cleanTeamMessage(input = {}) {
   const text = String(input.text || "").replace(/\s+/g, " ").trim().slice(0, 160);
   const signature = String(input.signature || "").replace(/\s+/g, " ").trim().slice(0, 40);
