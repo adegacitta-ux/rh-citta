@@ -16,6 +16,8 @@ import {
   nextLesson, welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, teamProgress, progressAfterWatch, shouldSaveWatch, cleanCourse, cleanLesson, newId, selectQuestions
 } from "./academia.mjs?v=20261222-continuar1";
 import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } from "./boas-vindas.mjs?v=20261214-bvedit1";
+import { PIECES, gearFor, newPieces } from "./capivara-pecas.mjs?v=20261223-pecas1";
+import { pecaSVG } from "./capivara.mjs?v=20261223-pecas1";
 import { playPlim } from "./som.mjs?v=20261214-som1";
 
 const COURSES = "academy_courses";
@@ -173,6 +175,14 @@ function loadAcademy() {
   return job;
 }
 
+// Peças da capivara para o Checklist e Meu Desenvolvimento (mesma leitura do cartão do Ponto).
+export async function loadMyGear(employeeId) {
+  await null; // o checklist é montado antes da Academia, no mesmo passo
+  if (!employeeId || st.employeeId !== employeeId) return null;
+  if (!st.progress || Date.now() - st.loadedAt > NUDGE_MAX_AGE) await loadAcademy();
+  return st.employeeId === employeeId && st.progress ? gearFor(st.progress, st.courses) : null;
+}
+
 export async function refreshAcademy(force = false) {
   const root = document.getElementById("employeeAcademy");
   if (!root || !st.employeeId) return;
@@ -219,6 +229,12 @@ function badgesCard() {
       <div class="ck-medals">${badgeList(st.courses).map((b) => `<div class="ck-medal${earned.has(b.id) ? "" : " is-locked"}"><span>${esc(b.emoji)}</span><b>${esc(b.label)}</b><small>${earned.has(b.id) ? "conquistada" : esc(b.hint)}</small></div>`).join("")}</div>
     </div>`;
 }
+function armorCard() {
+  const gear = gearFor(st.progress, st.courses);
+  return `<div class="emp-card ac-armor"><h3>Armadura da capivara</h3>
+      <div class="ck-medals">${PIECES.map((p) => `<div class="ck-medal${gear[p.id] ? "" : " is-locked"}"><span>${pecaSVG(p.id)}</span><b>${esc(p.name)}</b><small>${gear[p.id] ? "conquistada" : esc(p.how)}</small></div>`).join("")}</div>
+    </div>`;
+}
 function academyHelp() {
   return help("Como funciona a Academia", [
     "Assista ao vídeo (quando a aula tiver), leia a aula e faça a avaliação de 5 perguntas.",
@@ -236,7 +252,7 @@ function moneyBanner() {
 }
 function homeView() {
   if (!st.courses.length) return `<div class="emp-card academy-empty"><div class="ac-cover" aria-hidden="true">🎓</div><b>Em breve</b><p>Ainda não há cursos publicados. Quando o RH publicar, eles aparecem aqui.</p></div>`;
-  return `${moneyBanner()}${st.courses.map((c) => courseCard(c, { link: true })).join("")}${badgesCard()}${academyHelp()}`;
+  return `${moneyBanner()}${st.courses.map((c) => courseCard(c, { link: true })).join("")}${armorCard()}${badgesCard()}${academyHelp()}`;
 }
 function courseView() {
   const c = curCourse();
@@ -252,7 +268,7 @@ function courseView() {
         <span class="ac-go" aria-hidden="true">›</span>
       </button></li>`).join("")}
     </ol>
-    ${st.courses.length === 1 ? badgesCard() + academyHelp() : ""}`;
+    ${st.courses.length === 1 ? armorCard() + badgesCard() + academyHelp() : ""}`;
 }
 
 function lessonView() {
@@ -316,6 +332,7 @@ function resultView() {
       <p>Você acertou <b>${r.grade.correct} de ${r.grade.total}</b> (${r.grade.scorePct}%).</p>
       ${r.xpGiven ? `<p class="ac-xp">+${r.xpGiven} XP para a sua capivara</p>` : ""}
       ${r.money ? `<p class="ac-xp ac-money-won">+${brl(r.money)} nos seus Ganhos</p>` : ""}
+      ${(r.newPieces || []).map((p) => `<div class="ac-new-piece">${pecaSVG(p.id, { size: 96 })}<p>${p.id === "lendaria" ? "Armadura completa! Sua capivara virou" : "Sua capivara ganhou uma peça:"} <b>${esc(p.name)}</b></p></div>`).join("")}
       ${(r.newBadges || []).map((id) => { const b = badges.find((x) => x.id === id); return b ? `<p class="ac-new-badge">${esc(b.emoji)} Nova conquista: <b>${esc(b.label)}</b></p>` : ""; }).join("")}
       ${next ? `<button type="button" class="btn btn-dark emp-btn" data-ac-open="${esc(next.id)}">Próxima aula: ${esc(next.title)}</button>` : ""}
       <button type="button" class="text-button" data-ac-back-course>Ver o curso</button>
@@ -455,7 +472,7 @@ async function submitQuiz() {
   if (!a || !lesson || !c || st.saving || !a.questionIds.every((id) => a.answers[id] !== undefined)) return;
   const row = lessonStates(c, st.progress).find((r) => r.lesson.id === a.lessonId);
   if (!row || row.state !== "open") { st.view = "lesson"; render(); return; }
-  const before = earnedBadges(st.courses, st.progress);
+  const before = earnedBadges(st.courses, st.progress), gearBefore = gearFor(st.progress, st.courses);
   st.saving = true; render();
   let res;
   try {
@@ -481,7 +498,7 @@ async function submitQuiz() {
   st.progress = mergeProgress(st.rawProgress, st.results);
   const after = earnedBadges(st.courses, st.progress);
   const grade = { passed: !!res.passed, correct: res.correct ?? 0, total: res.total ?? a.questionIds.length, scorePct: res.scorePct ?? 0, reviewHints: res.reviewHints || [] };
-  st.result = { lessonId: a.lessonId, grade, xpGiven: res.xpGiven || 0, money: res.money || 0, newBadges: [...after].filter((id) => !before.has(id)) };
+  st.result = { lessonId: a.lessonId, grade, xpGiven: res.xpGiven || 0, money: res.money || 0, newBadges: [...after].filter((id) => !before.has(id)), newPieces: newPieces(gearBefore, gearFor(st.progress, st.courses)) };
   st.attempt = null; st.view = "result";
   st.saving = false; render();
   if (grade.passed) playPlim("conquista");
