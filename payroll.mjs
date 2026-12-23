@@ -10,6 +10,32 @@ export function calculateHourlyAmount(hours, hourlyRate) {
   return roundMoney(parsedHours * parsedRate);
 }
 
+// Valor das horas pelos minutos exatos do ponto: 5h20 x R$ 20,00 = R$ 106,67.
+// (Até 22/12/2026 as horas eram arredondadas para 5,33 antes da conta e davam R$ 106,60.)
+export function calculateMinutesAmount(minutes, hourlyRate) {
+  const parsedMinutes = Number(minutes);
+  const parsedRate = Number(hourlyRate);
+  if (!Number.isFinite(parsedMinutes) || parsedMinutes < 0) throw new RangeError("Minutos inválidos.");
+  if (!Number.isFinite(parsedRate) || parsedRate < 0) throw new RangeError("Valor-hora inválido.");
+  // Conta em centavos inteiros para não perder o meio centavo na divisão.
+  return Math.round((parsedMinutes * Math.round(parsedRate * 100)) / 60) / 100;
+}
+
+// ---- Trava contra pagamento em dobro ----
+// Compara o que está gravado agora com o que se quer gravar. Devolve os itens que já
+// estão no estado pedido (já pagos, ou já desfeitos): nesse caso nada deve ser gravado.
+// items: [{ label, current }] onde current é o documento gravado, ou null se não existe.
+export function paymentConflicts(items, wantPaid) {
+  return (items || []).filter((item) => (item.current?.status === "paid") === !!wantPaid);
+}
+
+export function paymentConflictText(conflicts, wantPaid) {
+  const what = conflicts.map((item) => item.label).join(", ");
+  return wantPaid
+    ? `⚠ Já estava pago: ${what}. Foi marcado antes, talvez em outro aparelho. Nada foi gravado agora: confira antes de fazer outro PIX.`
+    : `Já estava desfeito: ${what}. Nada foi gravado agora.`;
+}
+
 function positiveRate(value) {
   const rate = Number(value);
   return Number.isFinite(rate) && rate > 0 ? roundMoney(rate) : null;
@@ -186,7 +212,7 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
     const dayType = specialDay(day.date) || null;
     const { rate: hourlyRate, special: specialRate } = getPayRateForDate(person, day.date, !!dayType);
     const serviceAmount = serviceByKey.get(day.key)?.amount || 0;
-    const hourAmount = hourlyRate ? calculateHourlyAmount(hours, hourlyRate) : 0;
+    const hourAmount = hourlyRate ? calculateMinutesAmount(day.minutes, hourlyRate) : 0;
     const payment = paymentByKey.get(day.key);
     const paid = payment?.status === "paid";
     const dayAdjustments = (adjByKey.get(day.key) || []).sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
@@ -199,6 +225,8 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
       totalAmount: roundMoney(hourAmount + serviceAmount + tipAmount + academyAmount - deductionAmount),
       dayType, specialRate,
     };
+    // Dia pago pela conta antiga (horas arredondadas): os centavos de diferença não são mudança no dia.
+    const oldRoundingTotal = roundMoney(live.totalAmount - hourAmount + (hourlyRate ? calculateHourlyAmount(hours, hourlyRate) : 0));
     const paidAdjustments = paid && Array.isArray(payment.adjustments) ? payment.adjustments.map((a) => normalizeAdjustment({ date: day.date, employeeId: day.employeeId, ...a })).filter(Boolean) : [];
     const snapshot = paid && Number.isFinite(Number(payment.totalAmount)) ? {
       minutes: Number(payment.minutes) || 0, hours: Number(payment.hours) || 0, hourlyRate: Number(payment.hourlyRate) || null,
@@ -214,7 +242,7 @@ export function buildPayDays({ shifts = [], nights = [], payments = [], employee
       key: day.key, date: day.date, employeeId: day.employeeId, name: person?.fullName || day.name,
       shifts: day.shifts, openShifts: day.openShifts, paid, ...live,
       paidSnapshot: snapshot,
-      changedAfterPayment: !!snapshot && Math.abs(snapshot.totalAmount - live.totalAmount) >= 0.01,
+      changedAfterPayment: !!snapshot && [live.totalAmount, oldRoundingTotal].every((total) => Math.abs(snapshot.totalAmount - total) >= 0.01),
       // Dia só com gorjeta/desconto (sem turno) não precisa de taxa lançada.
       serviceMissing: !nightDates.has(day.date) && (day.shifts > 0 || day.openShifts > 0),
       // Dia com desconto pode ficar negativo: entra no "Marcar pago" da pessoa e abate dos outros dias.

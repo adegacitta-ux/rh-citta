@@ -35,6 +35,7 @@ await check("RH NÃO paga bônus do mês corrente", assertFails(setDoc(doc(admin
 await check("RH NÃO paga bônus de mês futuro", assertFails(setDoc(doc(admin, "goal_bonus_payments/" + next + "_emp1"), paid(next))));
 await check("RH NÃO grava com id de outro mês", assertFails(setDoc(doc(admin, "goal_bonus_payments/" + previous + "_emp3"), paid(current))));
 await check("RH NÃO grava sem mês", assertFails(setDoc(doc(admin, "goal_bonus_payments/" + previous + "_emp4"), { employeeId: "emp4", status: "paid", amount: 1 })));
+await check("RH NÃO paga de novo bônus já pago", assertFails(setDoc(doc(admin, "goal_bonus_payments/" + previous + "_emp1"), paid(previous), { merge: true })));
 await check("RH desfaz (pending) bônus pago", assertSucceeds(setDoc(doc(admin, "goal_bonus_payments/" + previous + "_emp1"), { month: previous, status: "pending", paidAt: null }, { merge: true })));
 await check("RH paga de novo depois de desfazer", assertSucceeds(setDoc(doc(admin, "goal_bonus_payments/" + previous + "_emp1"), paid(previous), { merge: true })));
 await check("RH lista bônus do mês", assertSucceeds(getDocs(query(collection(admin, "goal_bonus_payments"), where("month", "==", previous)))));

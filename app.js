@@ -8,7 +8,7 @@ import { normalizeClosedDates, isClosedDate, closedDateLabel } from "./reservas-
 import { mountAdminPushInvite } from "./admin-push.js?v=20261222-convite1";
 import { renderCustomersPage, loadFollowUps } from "./clientes.js?v=20261222-opiniao1";
 import { birthdayKeys, birthdayNotice, followUpNotice } from "./clientes.mjs?v=20261222-opiniao1";
-import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput } from "./payroll.mjs?v=20261214-dinheiro1";
+import { buildDailyServiceShares, buildPayDays, buildGoalBonus, buildPayPeople, addDaysToDateKey, isBonusMonthClosed, closedBonusMonths, eligibleForBonusMonth, goalsEligibleDateKey, parseMoneyInput, paymentConflicts, paymentConflictText } from "./payroll.mjs?v=20261223-travapagar1";
 import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, specialDayLabel } from "./holidays.mjs?v=20261211-feriado1";
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261214-voutodos1";
@@ -3558,9 +3558,43 @@ function bindPayScreen(){
  setPayRange("open");
  loadMonthBonus();
 }
+// --- Trava contra pagamento em dobro (dois aparelhos com a tela Pagar aberta) ---
+// 1) a lista se atualiza sozinha quando outro aparelho paga ou desfaz;
+// 2) antes de perguntar, confere no servidor; 3) grava em transação, que recusa o que já está pago.
+let payWatchUnsubscribe=null;
+function stopPayWatch(){if(payWatchUnsubscribe){payWatchUnsubscribe();payWatchUnsubscribe=null;}}
+function paidKeys(docs){return docs.filter(d=>d.data().status==="paid").map(d=>d.id).sort().join("|");}
+function watchPayments(from,to,loaded){
+ stopPayWatch();
+ if(!document.getElementById("payList")||document.getElementById("payFrom").value!==from||document.getElementById("payTo").value!==to)return;
+ payWatchUnsubscribe=onSnapshot(query(collection(db,"daily_payments"),where("date",">=",from),where("date","<=",to)),async snap=>{
+  if(!document.getElementById("payList")){stopPayWatch();return;}
+  if(snap.metadata.fromCache||paidKeys(snap.docs)===loaded)return;
+  // Formulário de gorjeta aberto dentro do card: volta para o topo, com a pessoa à vista, para não se perder.
+  payAdjParkForm();
+  const person=document.getElementById("payAdjEmployee")?.closest("label");if(person)person.hidden=false;
+  await loadPayScreen();
+  const message=document.getElementById("payMessage");
+  if(message){message.textContent="A lista mudou: um pagamento foi marcado ou desfeito em outro aparelho.";message.className="form-error is-success";}
+ },error=>console.warn("RH Città - pagamentos ao vivo indisponíveis:",error));
+}
+class PayConflictError extends Error{}
+function assertNoPayConflict(writes,snaps,paid){
+ const conflicts=paymentConflicts(writes.map((w,i)=>({label:w.label,current:snaps[i].exists()?snaps[i].data():null})),paid);
+ if(conflicts.length)throw new PayConflictError(paymentConflictText(conflicts,paid));
+}
+async function checkPayments(writes,paid){assertNoPayConflict(writes,await Promise.all(writes.map(w=>getDocFromServer(w.ref))),paid);}
+// Tudo ou nada: se um dos dias já estiver no estado pedido, nenhum é gravado.
+async function savePayments(writes,paid){
+ await runTransaction(db,async tx=>{
+  assertNoPayConflict(writes,await Promise.all(writes.map(w=>tx.get(w.ref))),paid);
+  writes.forEach(w=>tx.set(w.ref,w.data,{merge:true}));
+ });
+}
 async function loadPayScreen(){
  const list=document.getElementById("payList"),from=document.getElementById("payFrom")?.value,to=document.getElementById("payTo")?.value;
  if(!list)return;
+ stopPayWatch();
  if(!from||!to||from>to){list.innerHTML='<p class="form-error">Confira o período.</p>';return;}
  list.innerHTML='<p class="muted">Calculando...</p>';
  try{
@@ -3575,6 +3609,7 @@ async function loadPayScreen(){
   payScreenEmployees=employeeSnap.docs.map(d=>({id:d.id,...d.data()}));
   payScreenRows=buildPayDays({shifts,payments:paySnap.docs.map(d=>d.data()),nights:nightSnap.docs.map(d=>d.data()),adjustments:adjSnap.docs.map(d=>({id:d.id,...d.data()})),employees:payScreenEmployees,specialDay:await specialDayResolver()});
   renderPayScreen();
+  watchPayments(from,to,paidKeys(paySnap.docs));
  }catch(error){console.error("Erro na tela de pagamento:",error);list.innerHTML='<p class="form-error">Não foi possível calcular os pagamentos. Verifique a conexão e tente novamente.</p>';}
 }
 function payDayLine(day){
@@ -3696,24 +3731,30 @@ async function handleBonusClick(event){
  const pick=event.target.closest("#payBonusMonth");if(pick)return;
  const button=event.target.closest("[data-pay-bonus],[data-pay-bonus-all],[data-unpay-bonus]");if(!button||!monthBonus)return;
  const b=monthBonus,message=document.getElementById("payMessage"),label=bonusMonthLabel(b.month);
- const batch=writeBatch(db);let question="",done="";
+ const writes=[],paid=!button.dataset.unpayBonus;let question="",done="";
  if(button.dataset.unpayBonus){
   const prev=b.payments.find(p=>p.employeeId===button.dataset.unpayBonus&&p.status==="paid");if(!prev)return;
   // Desfazer não apaga: o pagamento anterior vai para o histórico do documento.
-  batch.set(doc(db,"goal_bonus_payments",prev.id),{status:"pending",paidAt:null,paidBy:null,undoneBy:auth.currentUser.uid,updatedAt:serverTimestamp(),
-   history:arrayUnion({amount:Number(prev.amount)||0,hours:Number(prev.hours)||0,paidAt:prev.paidAt||null,paidBy:prev.paidBy||null,undoneAt:Timestamp.now(),undoneBy:auth.currentUser.uid})},{merge:true});
+  writes.push({label:`bônus de ${prev.employeeName||"Freelancer"}`,ref:doc(db,"goal_bonus_payments",prev.id),data:{status:"pending",paidAt:null,paidBy:null,undoneBy:auth.currentUser.uid,updatedAt:serverTimestamp(),
+   history:arrayUnion({amount:Number(prev.amount)||0,hours:Number(prev.hours)||0,paidAt:prev.paidAt||null,paidBy:prev.paidBy||null,undoneAt:Timestamp.now(),undoneBy:auth.currentUser.uid})}});
   question=`Desfazer o pagamento do bônus de ${label} de ${prev.employeeName||"Freelancer"} (${money(prev.amount)})?\nO registro fica guardado no histórico.`;done="Pagamento do bônus desfeito.";
  }else{
   const rows=button.dataset.payBonusAll?b.rows.filter(r=>r.payable):b.rows.filter(r=>r.payable&&r.employeeId===button.dataset.payBonus);if(!rows.length)return;
-  rows.forEach(r=>batch.set(doc(db,"goal_bonus_payments",b.month+"_"+r.employeeId),payBonusDoc(r,b),{merge:true}));
+  rows.forEach(r=>writes.push({label:`bônus de ${r.name}`,ref:doc(db,"goal_bonus_payments",b.month+"_"+r.employeeId),data:payBonusDoc(r,b)}));
   const total=rows.reduce((s,r)=>s+r.amount,0);
   question=rows.length===1?`Confirmar que você pagou o bônus de ${label} de ${rows[0].name}: ${money(total)}?${rows[0].pixKey?"\nPIX: "+rows[0].pixKey:""}`:`Confirmar que você pagou o bônus de ${label} de ${rows.length} pessoas: ${money(total)}?`;
   done=`✓ Bônus de ${label} registrado (${money(total)}).`;
  }
- if(!confirm(question))return;
  button.disabled=true;
- try{await batch.commit();await loadMonthBonus(b.month);if(message){message.textContent=done;message.className="form-error is-success";}}
- catch(error){console.error(error);if(message){message.textContent="Não foi possível salvar o bônus. Verifique a conexão.";message.className="form-error";}button.disabled=false;}
+ try{
+  await checkPayments(writes,paid);
+  if(!confirm(question)){button.disabled=false;return;}
+  await savePayments(writes,paid);await loadMonthBonus(b.month);if(message){message.textContent=done;message.className="form-error is-success";}
+ }catch(error){
+  const conflict=error instanceof PayConflictError;if(!conflict)console.error(error);
+  if(conflict)await loadMonthBonus(b.month);
+  if(message){message.textContent=conflict?error.message:"Não foi possível salvar o bônus. Verifique a conexão.";message.className="form-error";message.scrollIntoView({block:"center"});}button.disabled=false;
+ }
 }
 // Pagar antes de lançar a taxa deixa a parte da taxa de fora: se lançar depois, o dia aparece como "mudou depois do pagamento".
 function payNoTaxWarning(days){
@@ -3733,11 +3774,11 @@ async function handlePayClick(event){
  if(pix){try{await navigator.clipboard.writeText(pix.dataset.copyPix);message.textContent="Chave PIX copiada: "+pix.dataset.copyPix;message.className="form-error is-success";}catch(e){message.textContent="Não foi possível copiar. PIX: "+pix.dataset.copyPix;message.className="form-error";}return;}
  if(event.target.closest("[data-adj-open],[data-adj-del]"))return; // gorjeta/desconto: bindPayAdjustments
  const button=event.target.closest("[data-pay-day],[data-unpay],[data-pay-person]");if(!button)return;
- const batch=writeBatch(db);let question="",paid=true,count=0,done="",waLink="",waName="";
+ const writes=[],dayWrite=(d,paid)=>writes.push({label:`${d.name} em ${dateLabel(d.date).slice(0,5)}`,ref:doc(db,"daily_payments",d.key),data:payDayDoc(d,paid)});let question="",paid=true,done="",waLink="",waName="";
  if(button.dataset.payPerson){
   const p=payPeople.find(x=>x.employeeId===button.dataset.payPerson);if(!p)return;
   const days=p.days.filter(d=>d.payable);
-  days.forEach(d=>{batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count++;});
+  days.forEach(d=>dayWrite(d,true));
   const what=days.length+(days.length===1?" dia":" dias");
   const tips=days.reduce((s,d)=>s+(d.tipAmount||0),0),cuts=days.reduce((s,d)=>s+(d.deductionAmount||0),0);
   const extra=(tips>0?"\nInclui gorjeta "+money(tips):"")+(cuts>0?"\nJá descontado "+money(cuts):"");
@@ -3748,17 +3789,26 @@ async function handlePayClick(event){
   waName=p.name;
  }else if(button.dataset.payDay){
   const d=findPayDay(button.dataset.payDay);if(!d?.payable)return;
-  batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,true),{merge:true});count=1;question=payNoTaxWarning([d])+`Pagar só ${dateLabel(d.date)} de ${d.name}: ${money(d.totalAmount)}?`;
+  dayWrite(d,true);question=payNoTaxWarning([d])+`Pagar só ${dateLabel(d.date)} de ${d.name}: ${money(d.totalAmount)}?`;
  }else if(button.dataset.unpay){
   const d=findPayDay(button.dataset.unpay);if(!d)return;paid=false;
-  batch.set(doc(db,"daily_payments",d.key),payDayDoc(d,false),{merge:true});count=1;question=`Desfazer o pagamento de ${d.name} em ${dateLabel(d.date)}?`;
+  dayWrite(d,false);question=`Desfazer o pagamento de ${d.name} em ${dateLabel(d.date)}?`;
  }
- if(!count||!confirm(question))return;
+ if(!writes.length)return;
  button.disabled=true;message.textContent="";message.className="form-error";
- try{await batch.commit();await loadPayScreen();message.textContent=done||(paid?"Pagamento registrado.":"Pagamento desfeito.");message.className="form-error is-success";
+ try{
+  await checkPayments(writes,paid);
+  if(!confirm(question)){button.disabled=false;return;}
+  stopPayWatch(); // o próprio pagamento não é "outro aparelho"; loadPayScreen volta a acompanhar
+  await savePayments(writes,paid);await loadPayScreen();message.textContent=done||(paid?"Pagamento registrado.":"Pagamento desfeito.");message.className="form-error is-success";
   if(waName)message.append(document.createTextNode(" O aviso aparece para a pessoa quando ela abrir o app."));
   if(waLink){const a=document.createElement("a");a.className="btn btn-outline pay-wa-btn";a.href=waLink;a.target="_blank";a.rel="noopener";a.textContent="📲 Avisar "+String(waName).trim().split(/\s+/)[0]+" no WhatsApp";message.append(document.createElement("br"),a);}}
- catch(error){console.error(error);message.textContent="Não foi possível salvar. Verifique a conexão.";button.disabled=false;}
+ catch(error){
+  const conflict=error instanceof PayConflictError;if(!conflict)console.error(error);
+  await loadPayScreen();
+  message.textContent=conflict?error.message:"Não foi possível confirmar o pagamento. Verifique a conexão e veja na lista se ele aparece antes de tentar de novo.";message.className="form-error";
+  message.scrollIntoView({block:"center"});
+ }
 }
 // --- Gorjeta e desconto (pay_adjustments) ---
 // Um formulário só: abre no topo (escolhe a pessoa) ou dentro do card da pessoa.
@@ -4531,6 +4581,7 @@ function navigate(view){
  if(view==="payroll")view="payments";
  if(!viewNames[view])return;
  if(view!=="timeclock"){if(timeClockAdminUnsubscribe){timeClockAdminUnsubscribe();timeClockAdminUnsubscribe=null;}timeClockAdminKnownIds=null;}
+ if(view!=="payments")stopPayWatch();
  const content=document.getElementById("appContent");
  document.getElementById("breadcrumbCurrent").textContent=viewNames[view];
  document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
