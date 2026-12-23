@@ -208,3 +208,12 @@ test("a lista da equipe nunca mostra telefone", () => {
   assert.deepEqual(items.map(item => [item.name, item.people, item.tableNumber]), [["Paula", 20, "3"], ["Regina", 3, "4"]]);
   assert.equal(withoutPhone("Mesa 14 Ana 21h"), "Mesa 14 Ana 21h");
 });
+
+test("espaço especial do Google Agenda e sobra de texto não escondem a linha do RH", () => {
+  for (const gap of ["\u00a0 · ", " \u00a0· ", "\u200b · ", " chega 21h · "]) {
+    const event = dailyEvent("Marcos - 10 pessoas\nÉrico Silva - 2 pessoas" + gap + "WhatsApp\u00a019900000001", { s1: editedLines.s1 });
+    assert.equal(manualDescription(event), "Marcos - 10 pessoas", JSON.stringify(gap));
+  }
+  const items = reservationStaffItems({ id: "e", name: "RESERVAS", description: "Ana - 2 pessoas\u00a0 · WhatsApp 19900000001" });
+  assert.deepEqual(items.map(item => item.name), ["Ana"]);
+});

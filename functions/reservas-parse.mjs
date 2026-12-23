@@ -4,14 +4,15 @@
 const ENTRY = /([^\n]*?)[\s\-–—:,;|]*(\d{1,3})\s*(?:pessoas?|pax|adultos?|clientes?)\b[\s.,;]*(?:\((?!\d{2}\)[ \t]*\d)([^)]*)\))?/giu;
 
 function clean(text) {
-  return String(text || "").replace(/\s+/g, " ").replace(/^[\s\-–—:,;|•*]+|[\s\-–—:,;|•*]+$/g, "").trim();
+  return String(text || "").replace(/\s+/g, " ").replace(/^[\s\-–—:,;|•·*]+|[\s\-–—:,;|•·*]+$/g, "").trim();
 }
 
 // Contato escrito depois da quantidade, fora de parênteses ("Ana - 3 pessoas · WhatsApp 19 99999-0000").
 // É observação daquele grupo, nunca o nome de outro. Na mesma linha, ou sozinho na linha de baixo; 10 a 13 dígitos.
-const PHONE = "\\+?\\(?\\d(?:[ \\t().-]*\\d){9,12}(?!\\d)";
-const CONTACT = "(?:(?:whats\\s?app|whats|zap|telefone|tel|fone|celular|cel)\\b[ \\t.:]*)?" + PHONE;
-const TRAILING_CONTACT = new RegExp("[ \\t.·•\\-–—|,;:]*(?:(" + CONTACT + ")|\\n\\s*(" + CONTACT + ")[ \\t]*(?=\\n|$))", "iuy");
+// \p{Zs} inclui o espaço especial (nbsp) que o Google Agenda grava ao editar o evento à mão.
+const PHONE = "\\+?\\(?\\d(?:[\\p{Zs}\\t\\u200b().-]*\\d){9,12}(?!\\d)";
+const CONTACT = "(?:(?:whats\\s?app|whats|zap|telefone|tel|fone|celular|cel)\\b[\\p{Zs}\\t\\u200b.:]*)?" + PHONE;
+const TRAILING_CONTACT = new RegExp("[\\p{Zs}\\t\\u200b.·•\\-–—|,;:]*(?:(" + CONTACT + ")|\\n\\s*(" + CONTACT + ")[\\p{Zs}\\t\\u200b]*(?=\\n|$))", "iuy");
 const ANY_CONTACT = new RegExp(CONTACT, "giu");
 
 /** Tira telefone (e a palavra "WhatsApp" antes dele) de um texto que a equipe vai ver. */
@@ -104,8 +105,8 @@ function descriptionLines(description) {
 }
 
 function lineGuest(line) {
-  const groups = parseReservationGuests(line);
-  if (groups.length !== 1 || !groups[0].people) return null; // linha com vários grupos: não dá para decidir
+  const groups = parseReservationGuests(line).filter(entry => entry.people); // sobra de texto não é grupo
+  if (groups.length !== 1) return null; // linha com vários grupos: não dá para decidir
   const name = groups[0].name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const digits = ((String(line).match(ANY_CONTACT) || [])[0] || "").replace(/\D/g, "");
   return { name, people: groups[0].people, phone: digits.length > 11 ? digits.replace(/^55/, "") : digits };
