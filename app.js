@@ -13,7 +13,7 @@ import { holidaysForYear, makeSpecialDayResolver, normalizeHolidaySettings, spec
 import { clockExitReminderAt, validateClockExit, workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { buildShiftWhatsAppMessage, shiftWhatsAppLink, buildDayGroupWhatsAppMessage, groupWhatsAppLink, buildMultiShiftWhatsAppMessage, buildMonthScheduleWhatsAppMessage, buildMonthGroupWhatsAppMessage, buildPaymentWhatsAppMessage } from "./whatsapp.mjs?v=20261214-voutodos1";
 import { newPaymentNotices, rememberSeen, parseSeen, paymentNoticeLine, payNoticeStorageKey } from "./pay-notice.mjs?v=20261213-pago1";
-import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, shiftDaySummary, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView, unavailableByDate, unavailableConflictWarning, shiftsToDeclineOn } from "./escala-mes.mjs?v=20261221-recolher1";
+import { WEEKDAY_SHORT, weekdayOf, monthOptions, monthDays, datesForWeekdays, fullWeekdays, planMonthShifts, shortDate, splitShiftsByDay, shiftDaySummary, noticeMonths, monthNoticePeople, shiftResponseView, buildShiftCalendar, addMonths, pendingShiftPrompt, absenceNoticeKind, absenceNoticeView, unavailableByDate, unavailableConflictWarning, shiftsToDeclineOn } from "./escala-mes.mjs?v=20261222-escalafechada1";
 import { AGENDA_SYNC_DOC, AUTO_SYNC_TEXT, lastSyncMillis, lastSyncText, syncMillis, syncProblemText, syncAnswered } from "./agenda-sync.mjs?v=20261222-auto1";
 import { SWAP_STATUS, canRequestSwap, buildSwapRequest, swapsICanCover, swapView, approvedShiftPatch } from "./trocas.mjs?v=20261220-troca1";
 import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
@@ -3125,6 +3125,7 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
  const shiftsTarget=document.getElementById("myShifts"),unavailableTarget=document.getElementById("myUnavailable");if(!shiftsTarget||!unavailableTarget)return;
  const today=todayKey();
  let allShifts=[],requests=[];
+ const closedLoading=loadClosedDates();
  let shiftsError=null,availabilityError=null;
  try{
   const shifts=await getDocs(query(collection(db,"shifts"),where("uid","==",employeeId)));
@@ -3136,6 +3137,7 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
  }catch(error){availabilityError=error;console.error("RH Città - falha ao carregar indisponibilidades:",error);}
  employeeShiftStatus.clear();allShifts.forEach(s=>employeeShiftStatus.set(s.id,{date:s.date,responseStatus:s.responseStatus}));
  const future=allShifts.filter(s=>(s.date||"")>=today&&s.status!=="cancelled").sort((a,b)=>a.date.localeCompare(b.date));
+ const closedDates=await closedLoading,isClosed=date=>isClosedDate(closedDates,date);
  shiftCalendarState.shifts=allShifts;shiftCalendarState.today=today;
  let swaps=[];if(!shiftsError){try{swaps=await loadEmployeeSwaps(employeeId);}catch(error){console.error("RH Città - falha ao carregar trocas:",error);}}
  employeeSwapCache=swaps;
@@ -3144,11 +3146,11 @@ async function loadEmployeeAgenda(user,employeeId=user.uid){
  shiftsTarget.innerHTML=shiftsError?'<p class="form-error">Não foi possível carregar as escalas. Tente atualizar a Agenda.</p>':future.length?future.map(s=>{
   const view=shiftResponseView(s.responseStatus,s.autoConfirmed===true);
   const buttons=`<div class="shift-response-actions">${view.actions.map(a=>`<button type="button" class="btn ${a.primary?"btn-dark":"btn-outline"}" data-respond-shift="${escapeHtml(s.id)}" data-response="${a.response}">${a.label}</button>`).join("")}</div>`;
-  return `<article class="agenda-row employee-shift-row${view.answered?" is-answered":""}" data-shift-date="${escapeHtml(s.date)}"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${view.cls}">${view.label}</span>${swapShiftBlock(s,mySwapByShift.get(s.id),employeeId,today)}</div>${view.answered?`<details class="shift-change"><summary>${view.changeLabel}</summary>${buttons}</details>`:buttons}</article>`;
+  return `<article class="agenda-row employee-shift-row${view.answered?" is-answered":""}" data-shift-date="${escapeHtml(s.date)}"><div><b>${clockShortDateLabel(new Date(s.date+"T12:00:00"))}</b><small>${escapeHtml(shiftTimeLabel(s))} ${s.role?"• "+escapeHtml(s.role):""}</small><span class="shift-response ${view.cls}">${view.label}</span>${isClosed(s.date)?`<span class="shift-response is-declined">${escapeHtml(closedDateLabel(closedDates,s.date))}</span><small>O Città não abre neste dia. Na dúvida, fale com o RH.</small>`:""}${swapShiftBlock(s,mySwapByShift.get(s.id),employeeId,today)}</div>${view.answered?`<details class="shift-change"><summary>${view.changeLabel}</summary>${buttons}</details>`:buttons}</article>`;
  }).join(""):'<p class="muted">Nenhuma escala marcada.</p>';
  const badge=document.getElementById("employeeAgendaBadge");
- if(badge){const pending=future.filter(s=>!s.responseStatus||s.responseStatus==="pending").length;badge.hidden=!!shiftsError||!pending;badge.textContent=pending?String(pending):"";}
- renderShiftPrompt(shiftsError?[]:pendingShiftPrompt(future,today));
+ if(badge){const pending=future.filter(s=>(!s.responseStatus||s.responseStatus==="pending")&&!isClosed(s.date)).length;badge.hidden=!!shiftsError||!pending;badge.textContent=pending?String(pending):"";}
+ renderShiftPrompt(shiftsError?[]:pendingShiftPrompt(future,today,isClosed));
  renderSwapOffers(swaps,employeeId,future,today);
  availabilityCalendarDates=new Set(requests.map(u=>u.date));
  renderShiftCalendar();

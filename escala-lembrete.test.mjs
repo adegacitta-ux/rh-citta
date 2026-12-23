@@ -32,11 +32,15 @@ test("lembrete: dois turnos no dia viram um aviso só, em ordem", () => {
   assert.equal(lembreteNotice(list).body, "11:00 às 15:00 e 18:00 às 23:00. Toque para responder Vou ou Não vou.");
 });
 
-function fakeEnv(shifts, tokens, fail = {}) {
+function fakeEnv(shifts, tokens, fail = {}, closedDates = null) {
   const sent = [], updates = [];
   const db = {
     collection: () => ({ where: (f, op, v) => ({ get: async () => ({ docs: shifts.filter((s) => s[f] === v).map((s) => ({ data: () => s })) }) }) }),
     doc: (path) => {
+      if (path === "reservation_public/config") return { get: async () => {
+        if (fail.config) throw new Error("sem leitura");
+        return { data: () => (closedDates ? { closedDates } : undefined) };
+      } };
       const uid = path.split("/")[1];
       return { get: async () => {
         if (fail.read === uid) throw new Error("sem leitura");
@@ -66,4 +70,17 @@ test("lembrete: erro com uma pessoa não impede as outras", async () => {
   const total = await enviarLembretes({ ...env, date, arrayRemove: (...t) => t, onError: (uid) => errors.push(uid) });
   assert.equal(total.sent, 1);
   assert.deepEqual(errors, ["ana"]);
+});
+
+test("lembrete: dia sem expediente não avisa ninguém; outra data fechada não atrapalha", async () => {
+  const closed = fakeEnv([sh("ana")], { ana: ["a1"] }, {}, { [date]: "" });
+  assert.deepEqual(await enviarLembretes({ ...closed, date, arrayRemove: (...t) => t }), { closed: true, pending: 0, withoutPush: 0, sent: 0, failed: 0, removed: 0 });
+  assert.equal(closed.sent.length, 0);
+  const other = fakeEnv([sh("ana")], { ana: ["a1"] }, {}, { "2020-01-01": "Natal" });
+  assert.equal((await enviarLembretes({ ...other, date, arrayRemove: (...t) => t })).sent, 1);
+});
+
+test("lembrete: falha ao ler os dias sem expediente não impede o aviso", async () => {
+  const env = fakeEnv([sh("ana")], { ana: ["a1"] }, { config: true });
+  assert.equal((await enviarLembretes({ ...env, date, arrayRemove: (...t) => t })).sent, 1);
 });
