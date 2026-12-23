@@ -113,6 +113,7 @@ export function mountAcademy({ employeeId, openWelcome, openAcademy }) {
   root.addEventListener("change", onChange);
   root.addEventListener("submit", (e) => { e.preventDefault(); submitQuiz(); });
   document.getElementById("employeeLessonCard")?.addEventListener("click", onNudgeClick);
+  document.getElementById("employeeGameBanner")?.addEventListener("click", onGameBannerClick);
   // O app reabre na última aba: se for a Academia, carrega já (a aba abriu antes desta montagem).
   if (root.closest("[data-emp-view]")?.hidden === false) refreshAcademy(); else refreshLessonCard();
 }
@@ -125,7 +126,7 @@ const nudgeKey = () => `rhCittaAulaDepois:${st.employeeId}`;
 const nudgeDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 export async function refreshLessonCard() {
   if (!document.getElementById("employeeLessonCard") || !st.employeeId) return;
-  if (store(nudgeKey()) === nudgeDay()) { paintLessonCard(); return; }
+  if (store(nudgeKey()) === nudgeDay() && store(gameBannerKey())) { paintLessonCard(); return; }
   if (!st.progress || Date.now() - st.loadedAt > NUDGE_MAX_AGE) {
     try { await loadAcademy(); } catch (e) { console.warn("RH Città - cartão da aula:", e?.code || e); }
   }
@@ -134,6 +135,7 @@ export async function refreshLessonCard() {
 function paintLessonCard() {
   const box = document.getElementById("employeeLessonCard");
   if (!box) return;
+  if (paintGameBanner()) { box.innerHTML = ""; return; } // um convite por vez
   const n = st.progress && store(nudgeKey()) !== nudgeDay() ? nextLesson(st.courses, st.progress) : null;
   if (!n) { box.innerHTML = ""; return; }
   const min = n.lesson.minutes || 5, money = rewardAmount(st.settings);
@@ -144,6 +146,54 @@ function paintLessonCard() {
         <button type="button" class="emp-welcome-close" data-lesson-later aria-label="Esconder até amanhã">✕</button></div>
       <button type="button" class="btn btn-light emp-btn" data-lesson-go data-course="${esc(n.course.id)}" data-lesson="${esc(n.lesson.id)}">${n.started ? "Continuar aula" : "Começar aula"}</button>
     </div>`;
+}
+// --- Banner do jogo no Ponto (Ronan, 23/12): aparece uma vez só para cada pessoa ---
+// "Visto" só depois de 1 s na tela; até fechar o app ele continua ali. Fica guardado neste celular, e
+// quem já mexeu no jogo (academy_phases) não vê nem em outro aparelho. Precisa das boas-vindas concluídas.
+const gameBannerKey = () => `rhCittaJogoVisto:${st.employeeId}`;
+let gameBanner = null, gameBannerWatch = null; // gameBanner: pessoa para quem está aberto agora
+function paintGameBanner() {
+  const box = document.getElementById("employeeGameBanner");
+  if (!box) return false;
+  const news = st.boss && st.phases && welcomeDone(st.progress) && st.courses.length && !Object.keys(st.phases).length && !store(gameBannerKey());
+  if (news) gameBanner = st.employeeId;
+  if (gameBanner !== st.employeeId) { box.innerHTML = ""; return false; }
+  if (box.firstElementChild) return true;
+  const ready = Object.values(st.progress?.lessons || {}).some((l) => l?.passedAt);
+  box.innerHTML = `<div class="emp-card emp-game-banner">
+      <button type="button" class="emp-welcome-close" data-game-close aria-label="Fechar aviso">✕</button>
+      <canvas width="100" height="84" aria-hidden="true"></canvas>
+      <div><small>NOVIDADE NA ACADEMIA</small><b>O jogo da capivara chegou!</b>
+        <p>${ready ? "Responda certo para atacar o chefão da semana e chame um colega para o golpe em dupla." : "Passe na sua primeira aula e enfrente o chefão da semana junto com a equipe."}</p></div>
+      <button type="button" class="btn btn-dark emp-btn" data-game-open>${ready ? "Conhecer o jogo" : "Ir para a Academia"}</button>
+    </div>`;
+  const cv = box.querySelector("canvas"), key = gameBannerKey();
+  import("./chefao-arte.mjs?v=20261223-dupla1").then((art) => cv.getContext("2d").drawImage(art.bossCanvas("barata"), 0, 0)).catch((e) => { cv.remove(); console.warn("RH Città - banner do jogo:", e); });
+  let timer = 0;
+  const seen = () => { // coberto pelo tutorial ou por um aviso não conta: tenta de novo
+    const card = box.firstElementChild;
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    if (!card.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) { timer = setTimeout(seen, 1000); return; }
+    store(key, "1"); gameBannerWatch?.disconnect();
+  };
+  gameBannerWatch?.disconnect();
+  gameBannerWatch = new IntersectionObserver(([e]) => {
+    clearTimeout(timer);
+    if (e.isIntersecting) timer = setTimeout(seen, 1000);
+  }, { threshold: 0.6 });
+  gameBannerWatch.observe(box.firstElementChild);
+  return true;
+}
+function onGameBannerClick(event) {
+  const open = event.target.closest("[data-game-open]");
+  if (!open && !event.target.closest("[data-game-close]")) return;
+  store(gameBannerKey(), "1");
+  gameBannerWatch?.disconnect();
+  gameBanner = null;
+  document.getElementById("employeeGameBanner").innerHTML = "";
+  paintLessonCard();
+  if (open) { st.view = "home"; st.courseId = null; st.openAcademy?.(); }
 }
 function onNudgeClick(event) {
   if (event.target.closest("[data-lesson-later]")) { store(nudgeKey(), nudgeDay()); paintLessonCard(); return; }

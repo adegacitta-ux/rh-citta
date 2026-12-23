@@ -74,3 +74,8 @@ Jogo da Academia pedido pelo Ronan: a capivara luta em turnos, e a resposta cert
 - **Avisos no celular**: convite, aceite, "agora é você" e golpe em dupla, só para quem ativou avisos. Nada de lembrete automático; o prazo aparece na tela.
 - **Dados**: campo `duo` em `academy_phases/{pessoa}` dos dois, gravado só pela função na mesma transação (`functions/chefao-dupla.mjs`). Sem coleção nem regra nova. Não mexe em XP, dinheiro ou ponto. Valores em `DUO` (regras).
 - **Publicação**: só a função `chefaoBatalha`, antes do merge. Voltar atrás: reverter o merge.
+
+### Banner do jogo no Ponto (23/12/2026)
+- Anuncia o jogo uma vez para cada pessoa, abaixo do ponto, com botão que abre a Academia. Enquanto está aberto, o cartão "Continuar aula" espera.
+- Conta como visto depois de 1 segundo na tela, ou ao tocar em ✕ ou no botão. Quem já mexeu no jogo não vê. Sem boas-vindas concluídas, espera.
+- "Visto" fica no celular (localStorage). Quem trocar de aparelho sem nunca ter jogado pode ver mais uma vez. Sem coleção nem regra nova.

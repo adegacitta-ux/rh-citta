@@ -22,8 +22,8 @@ import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentV
 import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261216-gestaoadd1";
 import { talkAlerts } from "./xp.mjs?v=20261222-naofez3";
-import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261223-dupla1";
-import { mountAcademy, refreshAcademy, refreshLessonCard, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261223-dupla1";
+import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261223-banner1";
+import { mountAcademy, refreshAcademy, refreshLessonCard, renderAcademyPage, loadWelcomeDone, markWelcomeDone, loadWelcomeText } from "./academia.js?v=20261223-banner1";
 import { WELCOME, welcomeHtml, welcomeBannerHtml, welcomeDoneHtml, showWelcomeBanner, WELCOME_DISMISS_KEY } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { buildTeamAreas, normalizeIdeals, areaStatus, IDEAL_MAX } from "./equipe-areas.mjs?v=20261222-atalhos1";
 import { BACKUP_COLLECTIONS } from "./backup.mjs?v=20261222-clientes1";
@@ -420,6 +420,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         <p class="emp-hint">📍 Só registra no Città (até 100 m)</p>
         <div class="shift-prompt-slot" data-shift-prompt="ponto" hidden></div>
         <div id="employeeWelcomeBanner"></div>
+        <div id="employeeGameBanner"></div>
         <div id="employeeLessonCard"></div>
         <div class="emp-card employee-reservations-card"><button class="employee-reservations-toggle" id="employeeReservationsToggle" type="button" aria-expanded="false"><span>📅 Reservas do dia</span><span aria-hidden="true">⌄</span></button><div id="employeeReservationsContent" class="employee-reservations-content" hidden><p class="muted">Carregando reservas…</p></div></div>
         <div class="emp-card employee-clock-history"><h3>Últimos registros</h3><div id="employeeClockHistory"><p class="muted">Carregando…</p></div></div>
