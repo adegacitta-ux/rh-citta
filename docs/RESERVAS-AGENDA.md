@@ -189,8 +189,9 @@ opcional que o cliente vê. **Voltar a abrir** desfaz.
 - O formulário do site recusa a data, e as regras do Firestore também (`reservationDateOk`).
 - Calendário mensal mostra "Fechado"; o dia não conta como falta de equipe nem aparece no aviso de Hoje.
 - Escala avisa e pede confirmação ao escalar ou repetir a semana; no "Fixo no mês" o dia fica de fora.
-- Também aparece na agenda "RH Città — Freelancers" (ver AGENDA-FREELANCERS.md) e no site cittaboteco.com.br, que lê só
-  `closedDates` desta configuração pública. Se o App Check do Firestore passar a exigir token, o aviso do site para de aparecer.
+- Também aparece na agenda "RH Città — Freelancers" (ver AGENDA-FREELANCERS.md) e no site cittaboteco.com.br, que
+  pergunta à função pública `diasFechados` (só datas de hoje em diante e o motivo; cache de 5 min). O site não lê o banco direto
+  porque não tem App Check, e o Firestore exige o token.
 - O Google (Maps e busca) não é atualizado pelo RH. O dia marcado mostra um lembrete com o botão **Abrir no Google**, que abre a
   busca do Città; com a conta dona do perfil, aparece "Editar perfil". Ao tocar em **Voltar a abrir**, o lembrete pede para apagar a
   data lá. O RH não sabe se isso foi feito, por isso o lembrete continua no dia marcado.

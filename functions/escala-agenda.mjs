@@ -25,6 +25,10 @@ export function closedDatesOf(config) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   return Object.fromEntries(Object.keys(raw).filter(isDate).map(date => [date, typeof raw[date] === "string" ? raw[date].trim().slice(0, 60) : ""]));
 }
+// O que o site cittaboteco.com.br pode saber: só as datas de hoje em diante e o motivo, que já é público.
+export function upcomingClosedDates(config, today) {
+  return Object.fromEntries(Object.entries(closedDatesOf(config)).filter(([date]) => date >= today).sort());
+}
 // Datas marcadas, desmarcadas ou com motivo trocado entre duas versões da configuração.
 export function closedDatesChanged(before, after) {
   const a = closedDatesOf(before), b = closedDatesOf(after);
