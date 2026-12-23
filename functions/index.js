@@ -8,7 +8,8 @@
 // 2d) escala ou indisponibilidade mudou -> agenda "RH Città — Freelancers" (e conferência de hora em hora);
 // 2e) terça às 15h -> lembrete a quem começou um curso da Academia e parou há 7 dias (lembreteAcademiaSemanal);
 // 2f) site cittaboteco.com.br pergunta os dias sem expediente (diasFechados, público, só leitura);
-// 3) Academia: corrige a avaliação no servidor e credita XP e R$ por aula (academiaCorrigir).
+// 3) Academia: corrige a avaliação no servidor e credita XP e R$ por aula (academiaCorrigir);
+// 3b) Academia: batalha do chefão da semana, só jogo, sem XP nem R$ (chefaoBatalha).
 // A agenda precisa estar compartilhada com a conta de serviço da função ("Fazer alterações nos eventos").
 // Passo a passo: docs/RESERVAS-AGENDA.md
 import { setGlobalOptions } from "firebase-functions/v2";
@@ -31,6 +32,7 @@ import { enviarLembretes } from "./escala-lembrete.mjs";
 import { enviarLembretesAcademia } from "./academia-lembrete.mjs";
 import { createAgendaSync, shiftDates, availabilityDates, closedDatesChanged, upcomingClosedDates, CLOSED_DOC } from "./escala-agenda.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
+import { batalhaChefao } from "./chefao-servidor.mjs";
 import { updateReservationDescription } from "./reservas-diarias.mjs";
 // Cópia local: o deploy envia só a pasta functions/ (um import de "../" quebraria todas as funções).
 import { reservationStaffItems } from "./reservas-parse.mjs";
@@ -442,5 +444,16 @@ export const academiaCorrigir = onCall(async (request) => {
     if (e instanceof AcademyError) throw new HttpsError(e.code, e.message, e.details || null);
     logger.error("academiaCorrigir falhou", { message: e?.message });
     throw new HttpsError("internal", "Não foi possível corrigir agora.");
+  }
+});
+
+// Academia: chefão da semana. Sorteia as perguntas, confere cada resposta e desce a vida do chefão da equipe.
+export const chefaoBatalha = onCall(async (request) => {
+  try {
+    return await batalhaChefao(getFirestore(), FieldValue, { uid: request.auth?.uid, data: request.data });
+  } catch (e) {
+    if (e instanceof AcademyError) throw new HttpsError(e.code, e.message, e.details || null);
+    logger.error("chefaoBatalha falhou", { message: e?.message });
+    throw new HttpsError("internal", "Não foi possível lutar agora.");
   }
 });

@@ -1,0 +1,91 @@
+// Chefão da semana (jogo da Academia) — regras puras. O MESMO arquivo roda no app (chefao-regras.mjs) e na
+// função do servidor (functions/chefao-regras.mjs); o teste confere que as duas cópias são iguais.
+// Quem decide acerto, golpe e vida do chefão é o servidor (functions/chefao-servidor.mjs).
+// O XP acumulado é a força da capivara: só é lido, jogar nunca gasta XP.
+// Só jogo: não dá nem tira XP, dinheiro, presença ou qualquer outra coisa.
+export const BOSS_RULES = Object.freeze({
+  questions: 5,       // perguntas por batalha
+  energy: 3,          // golpes que a capivara aguenta
+  hit: 10,            // dano de um acerto
+  critEvery: 3,       // a cada 3 acertos seguidos, golpe crítico
+  crit: 20,
+  hpPerPerson: 60,    // vida do chefão por pessoa que pode lutar (dano de uma batalha perfeita)
+  minHp: 120,
+  stronger: 0.25,     // fugiu? volta com +25% de vida por semana seguida
+  maxLevel: 5,
+  forceStep: 100,     // força pedida: fase 1 livre, fase 2 = 100, fase 3 = 200…
+  maxForce: 500,
+  phaseHp: 40,        // capanga da fase: 4 acertos em 5, ou 3 seguidos
+});
+const HOUR = 3600 * 1000, DAY = 24 * HOUR;
+
+// Ordem de aparição. Chefão novo entra aqui e no desenho (chefao-arte.mjs; o teste confere os dois).
+export const BOSSES = [
+  { id: "barata", name: "Barata Gigante", article: "A", intro: "invadiu a cozinha do Città!", attacks: ["Patada Suja", "Garfada Roubada", "Chuva de Migalhas"] },
+];
+export const bossById = (id) => BOSSES.find((b) => b.id === id) || BOSSES[0];
+
+/** Força da capivara. training = pontos de treino do jogo (ainda não existem), que nunca viram XP. */
+export function forceOf(xp = 0, training = 0) { return Math.max(0, Number(xp) || 0) + Math.max(0, Number(training) || 0); }
+// Cada nível da capivara (mesmos degraus de xp.mjs; o teste confere) soma 2 em cada golpe.
+export const FORCE_LEVELS = [0, 200, 750, 2500, 8000];
+export function powerBonus(force = 0) { return 2 * Math.max(0, FORCE_LEVELS.filter((min) => (Number(force) || 0) >= min).length - 1); }
+/** Força pedida na fase. A primeira de cada curso é livre, para quem acabou de chegar. */
+export function forceNeeded(number) { return Math.min(BOSS_RULES.maxForce, BOSS_RULES.forceStep * Math.max(0, number - 1)); }
+
+// Mapa de fases: cada aula aprovada abre uma fase, guardada por um capanga (a cor muda de fase em fase).
+const HENCHMEN = ["Capanga Verde", "Capanga Roxo", "Capanga Azul", "Capanga Vermelho", "Capanga Cinza"];
+export function newPhaseFoe(lessonId, number) {
+  const n = (Math.max(1, number) - 1) % HENCHMEN.length;
+  return { phase: String(lessonId), tint: n + 1, name: HENCHMEN[n], level: 1, hp: BOSS_RULES.phaseHp, maxHp: BOSS_RULES.phaseHp, defeatedAt: null };
+}
+/** Nome e golpes de quem está na tela: o chefão da semana ou o capanga da fase. */
+export function foeInfo(foe) {
+  return foe?.phase ? { id: "capanga", name: foe.name, article: "O", attacks: ["Rasteira", "Antenada", "Chuva de Migalhas"] } : bossById(foe?.bossId);
+}
+
+/** Dia da noite de trabalho em Brasília: antes das 6h ainda é a noite anterior (igual à Academia). */
+export function battleDay(now = Date.now()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now - 6 * HOUR));
+}
+const addDays = (key, n) => new Date(Date.parse(key + "T12:00:00Z") + n * DAY).toISOString().slice(0, 10);
+/** Semana do chefão = a segunda-feira em que ele chegou. Vai embora na noite de domingo (segunda, 6h). */
+export function bossWeek(now = Date.now()) {
+  const day = battleDay(now), dow = new Date(day + "T12:00:00Z").getUTCDay();
+  return addDays(day, -((dow + 6) % 7));
+}
+export const previousWeek = (week) => addDays(week, -7);
+/** Dias que faltam, contando hoje: 7 na segunda, 1 no domingo. */
+export function daysLeft(now = Date.now()) {
+  return Math.round((Date.parse(bossWeek(now) + "T12:00:00Z") + 7 * DAY - Date.parse(battleDay(now) + "T12:00:00Z")) / DAY);
+}
+
+/** Chefão novo da semana. Se o da semana passada fugiu, é ele de novo, mais forte; senão, o próximo da lista. */
+export function newBoss({ week, previous = null, fighters = 0 }) {
+  const R = BOSS_RULES;
+  const escaped = !!previous && !previous.defeatedAt;
+  const i = previous ? Math.max(0, BOSSES.findIndex((b) => b.id === previous.bossId)) : -1;
+  const boss = escaped ? BOSSES[i] : BOSSES[(i + 1) % BOSSES.length];
+  const level = escaped ? Math.min(R.maxLevel, (Number(previous.level) || 1) + 1) : 1;
+  const base = Math.max(R.minHp, R.hpPerPerson * Math.max(0, Math.floor(fighters)));
+  const maxHp = Math.round((base * (1 + R.stronger * (level - 1))) / 10) * 10;
+  return { week, bossId: boss.id, level, maxHp, hp: maxHp, fighters: 0, defeatedAt: null };
+}
+
+/** Uma resposta: devolve a batalha depois do golpe. power = o que a força soma em cada golpe. shield = o Escudo de Tampa ainda segura um golpe. */
+export function applyAnswer(battle, right) {
+  const R = BOSS_RULES;
+  const b = { ...battle, index: battle.index + 1 };
+  const out = { right: !!right, damage: 0, crit: false, blocked: false };
+  if (right) {
+    b.streak = battle.streak + 1;
+    out.crit = b.streak % R.critEvery === 0;
+    out.damage = (out.crit ? R.crit : R.hit) + (battle.power || 0);
+    b.damage = battle.damage + out.damage;
+  } else {
+    b.streak = 0;
+    if (battle.shield) { b.shield = false; out.blocked = true; } else b.energy = battle.energy - 1;
+  }
+  b.over = b.energy <= 0 || b.index >= battle.total;
+  return { battle: b, turn: out };
+}

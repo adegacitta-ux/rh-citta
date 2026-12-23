@@ -1205,6 +1205,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Academia: chefão da semana (só jogo, sem XP nem R$). A vida do chefão é da equipe toda, por isso
+    // todos leem; quem grava é só a função chefaoBatalha. As batalhas guardam as respostas certas:
+    // ninguém lê pelo app.
+    match /academy_boss/{week} {
+      allow get: if isAdmin() || isActiveEmployee();
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+    // Mapa de fases: fases que a pessoa conquistou (uma por aula aprovada). Só a função grava.
+    match /academy_phases/{employeeId} {
+      allow get: if isAdmin() || (isActiveEmployee() && employeeId == employeeIdForAuth());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+    match /academy_battles/{employeeId} {
+      allow read, write: if false;
+    }
+
     // Academia: recompensa em dinheiro (ligada/desligada e valor por aula). Todos leem para mostrar
     // "vale R$ X"; só o RH muda. O crédito em si é feito pela função, uma vez por aula.
     match /app_settings/academia {
@@ -1303,6 +1321,9 @@ service cloud.firestore {
         && collectionId != 'academy_lessons'
         && collectionId != 'academy_results'
         && collectionId != 'academy_keys'
+        && collectionId != 'academy_boss'
+        && collectionId != 'academy_battles'
+        && collectionId != 'academy_phases'
         && collectionId != 'shift_swaps';
     }
   }
