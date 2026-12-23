@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BOSS_RULES, BOSSES, battleDay, bossWeek, previousWeek, daysLeft, newBoss, newPhaseFoe, foeInfo, forceNeeded, forceOf, powerBonus, FORCE_LEVELS, applyAnswer } from "./chefao-regras.mjs";
+import { BOSS_RULES, BOSSES, battleDay, bossWeek, previousWeek, daysLeft, newBoss, newPhaseFoe, foeInfo, forceNeeded, forceOf, newTrainingFoe, BOOST, addBoost, boostedAt, boostHoursLeft, boostPoints, powerBonus, FORCE_LEVELS, applyAnswer } from "./chefao-regras.mjs";
 import { BOSS_ART, HENCH_COLORS } from "./chefao-arte.mjs";
 import { LEVELS } from "./xp.mjs";
 import { HARD_QUESTIONS, hardCount } from "./functions/chefao-perguntas.mjs";
@@ -98,8 +98,36 @@ test("força: a primeira fase é livre e o XP que falta aparece no mapa", () => 
   assert.equal(mapPhases(rows, { force: 0, cleared: { b: 1 } })[1].state, "won");
 });
 
-test("força é o XP, com espaço para treino, e nunca fica negativa", () => {
-  assert.deepEqual([forceOf(120), forceOf(undefined), forceOf(-5), forceOf(100, 30)], [120, 0, 0, 130]);
+test("força é o XP e nunca fica negativa", () => {
+  assert.deepEqual([forceOf(120), forceOf(undefined), forceOf(-5)], [120, 0, 0]);
+});
+
+test("treino: dois acertos vencem em qualquer nível, um só não", () => {
+  for (const power of [0, 2, 8]) {
+    const start = { index: 0, total: BOSS_RULES.trainQuestions, energy: BOSS_RULES.energy, streak: 0, damage: 0, power };
+    const play = (answers) => answers.reduce((b, a) => applyAnswer(b, a).battle, start).damage;
+    const { hp } = newTrainingFoe(power);
+    assert.ok(play([true, false, true]) >= hp); assert.ok(play([false, false, true]) < hp);
+  }
+});
+
+test("XP turbinado: 48 h, treinar de novo reinicia o prazo e não soma bônus", () => {
+  const H = 3600000, t = 1e12, one = addBoost(undefined, t);
+  assert.deepEqual(one, [{ from: t, until: t + 48 * H }]);
+  const again = addBoost(one, t + 10 * H);
+  assert.deepEqual(again, [{ from: t, until: t + 58 * H }]);
+  assert.equal(addBoost(again, t + 60 * H).length, 2, "prazo vencido começa outro período");
+  assert.deepEqual([t - 1, t, t + 58 * H - 1, t + 58 * H].map((x) => boostedAt(again, x)), [false, true, true, false]);
+  assert.deepEqual([boostHoursLeft(again, t + 57.5 * H), boostHoursLeft(again, t + 58 * H), boostHoursLeft(null, t)], [1, 0, 0]);
+  let many = []; for (let i = 0; i < 30; i++) many = addBoost(many, t + i * 100 * H);
+  assert.equal(many.length, BOOST.keep);
+});
+
+test("XP turbinado: +20% só em tarefa e aula; desconto e o próprio bônus ficam de fora", () => {
+  const p = (eventType, points, status = "active") => boostPoints({ eventType, points, status });
+  assert.deepEqual([p("task_completed", 10), p("academy_lesson", 50), p("task_completed", 1)], [2, 10, 1]);
+  for (const type of ["task_adjustment", "recognition", "worked_hours", "punctuality", "training_bonus"]) assert.equal(p(type, 50), 0, type);
+  assert.deepEqual([p("task_completed", -10), p("task_completed", 10, "cancelled"), boostPoints(null)], [0, 0, 0]);
 });
 
 test("força soma no golpe conforme o nível da capivara", () => {

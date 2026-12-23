@@ -299,7 +299,7 @@ export async function refreshEmployeeDevelopment(force = false) {
         </div>
       </div>
       <details class="emp-card ck-history" open><summary>⭐ Histórico de XP</summary>
-        ${events.length ? events.slice(0, 50).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste do RH: " + (e.reason || "") : e.eventType === "punctuality" ? "⏰ Pontualidade" : e.eventType === "worked_hours" ? "⏱️ Horas trabalhadas" : e.eventType === "recognition" ? "🎁 Reconhecimento: " + (e.reason || "") : e.eventType === "academy_lesson" ? "🎓 " + (e.reason || "Academia") : e.reason || "Tarefa")}</span><b class="${e.points < 0 ? "is-neg" : "is-pos"}">${e.points > 0 ? "+" : ""}${e.points} XP</b></div><small class="ck-hist-pend">${esc(dateTimeLabel(e.createdAt))}</small>${e.detail ? `<details class="ck-why"><summary>Entenda o desconto</summary>${penaltyExplanation(e, dayLabel).map((l) => `<p>${esc(l)}</p>`).join("")}</details>` : ""}`).join("") : '<p class="muted">Conclua tarefas do Checklist para ganhar seus primeiros XP.</p>'}
+        ${events.length ? events.slice(0, 50).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste do RH: " + (e.reason || "") : e.eventType === "punctuality" ? "⏰ Pontualidade" : e.eventType === "worked_hours" ? "⏱️ Horas trabalhadas" : e.eventType === "recognition" ? "🎁 Reconhecimento: " + (e.reason || "") : e.eventType === "training_bonus" ? "🔥 " + (e.reason || "XP turbinado") : e.eventType === "academy_lesson" ? "🎓 " + (e.reason || "Academia") : e.reason || "Tarefa")}</span><b class="${e.points < 0 ? "is-neg" : "is-pos"}">${e.points > 0 ? "+" : ""}${e.points} XP</b></div><small class="ck-hist-pend">${esc(dateTimeLabel(e.createdAt))}</small>${e.detail ? `<details class="ck-why"><summary>Entenda o desconto</summary>${penaltyExplanation(e, dayLabel).map((l) => `<p>${esc(l)}</p>`).join("")}</details>` : ""}`).join("") : '<p class="muted">Conclua tarefas do Checklist para ganhar seus primeiros XP.</p>'}
       </details>
       ${help("Sobre o XP", [
         "Você ganha XP quando o RH aprova as tarefas que você marcou no Checklist. Cada tarefa vale uma vez por turno.",
@@ -729,8 +729,15 @@ function rejectForm(it) {
   </form>`;
 }
 
-// Aprova uma tarefa: status "confirmed" + evento de XP (id fixo) + saldo somado, numa transação.
+// O XP turbinado (servidor) pode somar no mesmo saldo entre a leitura e a gravação; aí as regras recusam. Lê de novo e repete.
 async function approveItem(itemId) {
+  for (let left = 2; ; left--) {
+    try { return await approveItemOnce(itemId); }
+    catch (e) { if (e?.code !== "permission-denied" || !left) throw e; await new Promise((r) => setTimeout(r, 500)); }
+  }
+}
+// Aprova uma tarefa: status "confirmed" + evento de XP (id fixo) + saldo somado, numa transação.
+async function approveItemOnce(itemId) {
   const uid = auth.currentUser?.uid || null;
   await runTransaction(db, async (tx) => {
     const ref = doc(db, ITEMS, itemId);

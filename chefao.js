@@ -1,6 +1,6 @@
 // Chefão da semana — tela da batalha (Academia › Enfrentar o chefão). Só mostra: quem sorteia as perguntas,
 // confere a resposta e desce a vida do chefão é a função chefaoBatalha. Desenhos em chefao-arte.mjs.
-import { BOSS_RULES, foeInfo } from "./chefao-regras.mjs?v=20261223-chefao1";
+import { BOOST, BOSS_RULES, foeInfo } from "./chefao-regras.mjs?v=20261223-chefao1";
 import { W, H, LINE, OX, OY, buildArt } from "./chefao-arte.mjs?v=20261223-chefao1";
 import { soundOn } from "./som.mjs?v=20261214-som1";
 
@@ -39,11 +39,11 @@ function shuffled(list) {
 }
 const reasonOf = (e) => e?.details?.reason || "";
 
-/** host: onde a batalha aparece. lessonId: fase do mapa (sem ele, é o chefão da semana). call(body): chama a função do servidor. onOver: batalha do dia usada. onExit: voltar. */
-export async function mountBattle(host, { call, lessonId = null, onOver, onExit }) {
+/** host: onde a batalha aparece. lessonId: fase do mapa (sem ele, é o chefão da semana). training: treino do XP turbinado. call(body): chama a função do servidor. onOver: batalha do dia usada. onExit: voltar. */
+export async function mountBattle(host, { call, lessonId = null, training = false, onOver, onExit }) {
   if (!document.querySelector(`link[href="${FONT}"]`)) { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = FONT; document.head.append(l); }
   let start;
-  try { start = await call(lessonId ? { action: "iniciar", lessonId } : { action: "iniciar" }); }
+  try { start = await call(training ? { action: "iniciar", treino: true } : lessonId ? { action: "iniciar", lessonId } : { action: "iniciar" }); }
   catch (e) {
     if (!host.isConnected) return;
     const why = reasonOf(e);
@@ -60,7 +60,7 @@ class Battle {
   constructor(host, { boss, battle, resumed }, hooks) {
     Object.assign(this, { host, boss, battle, resumed, ...hooks });
     this.info = foeInfo(boss);
-    this.phase = !!boss.phase;
+    this.phase = !!boss.phase; this.training = !!boss.training;
     this.gear = battle.gear || {};
     this.still = !!globalThis.matchMedia?.("(prefers-reduced-motion:reduce)").matches;
     this.art = buildArt(this.info.id, this.gear, boss.tint);
@@ -188,7 +188,7 @@ class Battle {
   // --- batalha ---
   async answer(index, option) { // sem internet: tenta de novo; o servidor não bate duas vezes
     for (;;) {
-      try { return await this.call({ action: "responder", index, answer: option, ...(this.phase ? { fase: true } : {}) }); }
+      try { return await this.call({ action: "responder", index, answer: option, ...(this.training ? { treino: true } : this.phase ? { fase: true } : {}) }); }
       catch (e) {
         if (!this.alive) return null;
         if (reasonOf(e)) { await this.choose(e.message, ["Voltar"], true); this.onExit?.(); return null; }
@@ -199,7 +199,7 @@ class Battle {
   async play() {
     const { info, s } = this, who = `${info.article} ${info.name}`;
     this.host.scrollIntoView?.({ block: "start" });
-    await this.choose(this.resumed ? "Sua batalha ficou pela metade. Vamos continuar?" : this.phase ? `${who} bloqueou o caminho!\nTire ${this.boss.hp} de vida dele para conquistar a fase.` : `${who} ${info.intro}\nA equipe precisa tirar ${this.boss.hp} de vida até domingo.`, [this.resumed ? "Continuar" : "Começar a batalha"], true);
+    await this.choose(this.resumed ? "Sua batalha ficou pela metade. Vamos continuar?" : this.training ? `${who} apareceu no treino!\nAcerte 2 de 3 para turbinar o seu XP.` : this.phase ? `${who} bloqueou o caminho!\nTire ${this.boss.hp} de vida dele para conquistar a fase.` : `${who} ${info.intro}\nA equipe precisa tirar ${this.boss.hp} de vida até domingo.`, [this.resumed ? "Continuar" : "Começar a batalha"], true);
     sfx.start(); await this.move("wipe", 1, 380); s.bx = 90; s.px = -90; await wait(120); await this.move("wipe", 0, 300);
     this.move("bx", 0, 600); await this.move("px", 0, 600);
     await this.say("Responda certo para atacar!", 900);
@@ -219,6 +219,7 @@ class Battle {
     this.onExit?.();
   }
   async ending(who) {
+    if (this.training) return this.trainingEnding(who);
     if (this.phase) return this.phaseEnding(who);
     const { boss, battle } = this, dealt = `Você tirou ${battle.damage} de vida.`;
     if (boss.defeated) {
@@ -235,6 +236,11 @@ class Battle {
   fallDown() {
     this.move("drop", 90, 900);
     return wait(500).then(() => { sfx.win(); for (let i = 0; i < 4; i++) this.burst(40 + i * 32, 30 + (i % 2) * 24, "#f2cf7a", 10, 26, i * 160); });
+  }
+  async trainingEnding(who) {
+    if (this.boss.defeated) { await this.fallDown(); await this.say(`${who} saiu correndo!`, 1300); return this.choose(`XP turbinado!\nPor ${BOOST.hours} horas, suas tarefas e aulas valem ${BOOST.percent}% a mais.`, ["Voltar para a Academia"], true); }
+    sfx.lose();
+    return this.choose(`Quase! ${who} escapou.\nRespire e treine de novo quando quiser.`, ["Voltar para a Academia"], true);
   }
   async phaseEnding(who) {
     if (this.boss.defeated) { await this.fallDown(); await this.say(`${who} saiu correndo!`, 1300); return this.choose("Fase conquistada!", ["Voltar para o mapa"], true); }

@@ -9,7 +9,8 @@
 // 2e) terça às 15h -> lembrete a quem começou um curso da Academia e parou há 7 dias (lembreteAcademiaSemanal);
 // 2f) site cittaboteco.com.br pergunta os dias sem expediente (diasFechados, público, só leitura);
 // 3) Academia: corrige a avaliação no servidor e credita XP e R$ por aula (academiaCorrigir);
-// 3b) Academia: batalha do chefão da semana, só jogo, sem XP nem R$ (chefaoBatalha).
+// 3b) Academia: batalha do chefão da semana, só jogo, sem XP nem R$ (chefaoBatalha);
+// 3c) Treino vencido: tarefas e aulas valem 20% mais XP por 48 h (xpTurbinado).
 // A agenda precisa estar compartilhada com a conta de serviço da função ("Fazer alterações nos eventos").
 // Passo a passo: docs/RESERVAS-AGENDA.md
 import { setGlobalOptions } from "firebase-functions/v2";
@@ -32,6 +33,7 @@ import { enviarLembretes } from "./escala-lembrete.mjs";
 import { enviarLembretesAcademia } from "./academia-lembrete.mjs";
 import { createAgendaSync, shiftDates, availabilityDates, closedDatesChanged, upcomingClosedDates, CLOSED_DOC } from "./escala-agenda.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
+import { aplicarXpTurbinado } from "./xp-turbinado.mjs";
 import { batalhaChefao } from "./chefao-servidor.mjs";
 import { updateReservationDescription } from "./reservas-diarias.mjs";
 // Cópia local: o deploy envia só a pasta functions/ (um import de "../" quebraria todas as funções).
@@ -342,6 +344,12 @@ export const xpNoCelular = onDocumentCreated("gamificationEvents/{eventId}", asy
   res.responses.forEach((r, i) => { if (!r.success && DEAD_TOKEN_CODES.includes(r.error && r.error.code)) dead.push(tokens[i]); });
   if (dead.length) await tokSnap.ref.update({ tokens: FieldValue.arrayRemove(...dead) }).catch(() => {});
   logger.info("Aviso de XP", { employeeId: ev.employeeId, type: ev.eventType, sent: res.successCount, failed: res.failureCount, removed: dead.length });
+});
+
+// Venceu um treino nas últimas 48 h? A tarefa ou a aula ganha 20% a mais de XP, em um evento próprio.
+export const xpTurbinado = onDocumentCreated({ document: "gamificationEvents/{eventId}", retry: true }, async event => {
+  const r = await aplicarXpTurbinado(getFirestore(), FieldValue, { eventId: event.params.eventId, event: event.data?.data() });
+  if (r.status === "somado") logger.info("XP turbinado", { eventId: event.params.eventId, points: r.points });
 });
 
 // Escala nova -> aviso no celular de quem foi escalado (mesmos aparelhos dos avisos de XP).

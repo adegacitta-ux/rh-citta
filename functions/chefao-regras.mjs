@@ -2,7 +2,7 @@
 // função do servidor (functions/chefao-regras.mjs); o teste confere que as duas cópias são iguais.
 // Quem decide acerto, golpe e vida do chefão é o servidor (functions/chefao-servidor.mjs).
 // O XP acumulado é a força da capivara: só é lido, jogar nunca gasta XP.
-// Só jogo: não dá nem tira XP, dinheiro, presença ou qualquer outra coisa.
+// Batalha não dá nem tira XP, dinheiro ou presença. Só o treino vencido liga o XP turbinado (functions/xp-turbinado.mjs).
 export const BOSS_RULES = Object.freeze({
   questions: 5,       // perguntas por batalha
   energy: 3,          // golpes que a capivara aguenta
@@ -15,6 +15,8 @@ export const BOSS_RULES = Object.freeze({
   maxLevel: 5,
   forceStep: 100,     // força pedida: fase 1 livre, fase 2 = 100, fase 3 = 200…
   maxForce: 500,
+  trainQuestions: 3,  // treino: 2 acertos em 3 vencem
+  trainHits: 2,
   phaseHp: 40,        // capanga da fase: 4 acertos em 5, ou 3 seguidos
 });
 const HOUR = 3600 * 1000, DAY = 24 * HOUR;
@@ -25,8 +27,8 @@ export const BOSSES = [
 ];
 export const bossById = (id) => BOSSES.find((b) => b.id === id) || BOSSES[0];
 
-/** Força da capivara. training = pontos de treino do jogo (ainda não existem), que nunca viram XP. */
-export function forceOf(xp = 0, training = 0) { return Math.max(0, Number(xp) || 0) + Math.max(0, Number(training) || 0); }
+/** Força da capivara = XP total. */
+export function forceOf(xp = 0) { return Math.max(0, Number(xp) || 0); }
 // Cada nível da capivara (mesmos degraus de xp.mjs; o teste confere) soma 2 em cada golpe.
 export const FORCE_LEVELS = [0, 200, 750, 2500, 8000];
 export function powerBonus(force = 0) { return 2 * Math.max(0, FORCE_LEVELS.filter((min) => (Number(force) || 0) >= min).length - 1); }
@@ -39,9 +41,33 @@ export function newPhaseFoe(lessonId, number) {
   const n = (Math.max(1, number) - 1) % HENCHMEN.length;
   return { phase: String(lessonId), tint: n + 1, name: HENCHMEN[n], level: 1, hp: BOSS_RULES.phaseHp, maxHp: BOSS_RULES.phaseHp, defeatedAt: null };
 }
+/** Monstrinho do treino: a vida acompanha a força, então são sempre 2 acertos. */
+export function newTrainingFoe(power = 0, rng = Math.random) {
+  const hp = BOSS_RULES.trainHits * (BOSS_RULES.hit + power);
+  return { training: true, tint: 1 + Math.floor(rng() * HENCHMEN.length), name: "Baratinha", level: 1, hp, maxHp: hp, defeatedAt: null };
+}
+
+// XP turbinado: treino vencido faz tarefas e aulas valerem 20% a mais por 48 horas (Ronan, 23/12/2026).
+// Treinar de novo reinicia o prazo e nunca soma outro bônus. Descontos, ajustes, reconhecimento, horas e pontualidade ficam de fora.
+export const BOOST = Object.freeze({ percent: 20, hours: 48, types: ["task_completed", "academy_lesson"], keep: 10 });
+/** boosts = períodos { from, until } da pessoa. O período aberto é esticado; senão, começa outro. */
+export function addBoost(boosts = [], now = Date.now()) {
+  const list = Array.isArray(boosts) ? boosts : [], last = list[list.length - 1], until = now + BOOST.hours * HOUR;
+  return (last && now < last.until ? [...list.slice(0, -1), { from: last.from, until }] : [...list, { from: now, until }]).slice(-BOOST.keep);
+}
+export const boostedAt = (boosts, at) => (Array.isArray(boosts) ? boosts : []).some((b) => at >= b.from && at < b.until);
+/** Horas que faltam do período aberto (0 = sem bônus). */
+export function boostHoursLeft(boosts, now = Date.now()) {
+  const last = Array.isArray(boosts) ? boosts[boosts.length - 1] : null;
+  return last && boostedAt([last], now) ? Math.ceil((last.until - now) / HOUR) : 0;
+}
+export function boostPoints(event) {
+  const p = Number(event?.points) || 0;
+  return event?.status === "active" && BOOST.types.includes(event.eventType) && p > 0 ? Math.max(1, Math.round((p * BOOST.percent) / 100)) : 0;
+}
 /** Nome e golpes de quem está na tela: o chefão da semana ou o capanga da fase. */
 export function foeInfo(foe) {
-  return foe?.phase ? { id: "capanga", name: foe.name, article: "O", attacks: ["Rasteira", "Antenada", "Chuva de Migalhas"] } : bossById(foe?.bossId);
+  return foe?.phase || foe?.training ? { id: "capanga", name: foe.name, article: foe.training ? "A" : "O", attacks: ["Rasteira", "Antenada", "Chuva de Migalhas"] } : bossById(foe?.bossId);
 }
 
 /** Dia da noite de trabalho em Brasília: antes das 6h ainda é a noite anterior (igual à Academia). */

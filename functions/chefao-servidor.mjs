@@ -3,16 +3,17 @@
 // { action: "responder", index, answer }      confere a resposta, aplica o golpe e desce a vida do chefão da equipe.
 // Com lessonId, "iniciar" abre a fase daquela aula no mapa: perguntas só dela, contra um capanga com vida
 // própria, quantas vezes a pessoa quiser. "responder" com fase: true responde essa batalha.
+// Com treino: true, "iniciar" abre um treino de 3 perguntas contra um monstrinho; vencer liga o XP turbinado por 48 h.
 // Por que só aulas já aprovadas: aqui a pessoa fica sabendo na hora se acertou, e isso não pode virar
 // um jeito de descobrir o gabarito da avaliação que ainda vale XP e R$.
-// Grava só academy_boss/{semana} (a equipe lê), academy_phases/{pessoa} (fases conquistadas; a pessoa lê) e
-// academy_battles/{pessoa} e {pessoa}_fase (ninguém lê: têm as respostas).
+// Grava só academy_boss/{semana} (a equipe lê), academy_phases/{pessoa} (fases conquistadas e períodos de XP turbinado; a pessoa lê) e
+// academy_battles/{pessoa}, {pessoa}_fase e {pessoa}_treino (ninguém lê: têm as respostas).
 // O XP total é lido como força (soma no golpe e abre as fases). Não grava XP nem encosta em dinheiro, ponto nem no progresso das aulas.
 import { AcademyError } from "./academia-servidor.mjs";
 import { joinAnswerKey } from "./academia-prova.mjs";
 import { HARD_QUESTIONS, hardCount } from "./chefao-perguntas.mjs";
 import { gearFor } from "./capivara-pecas.mjs";
-import { BOSS_RULES, applyAnswer, battleDay, bossWeek, forceNeeded, forceOf, newBoss, newPhaseFoe, powerBonus, previousWeek } from "./chefao-regras.mjs";
+import { BOSS_RULES, addBoost, applyAnswer, battleDay, bossWeek, forceNeeded, forceOf, newBoss, newPhaseFoe, newTrainingFoe, powerBonus, previousWeek } from "./chefao-regras.mjs";
 
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 function pickSome(list, n, rng) {
@@ -33,7 +34,7 @@ async function whoIs(db, uid) {
   if (!employee.exists || employee.data().status !== "active") throw new AcademyError("permission-denied", "Cadastro inativo.");
   return emp;
 }
-const publicFoe = (b) => ({ phase: b.phase, name: b.name, tint: b.tint, level: b.level, hp: b.hp, maxHp: b.maxHp, defeated: !!b.defeatedAt });
+const publicFoe = (b) => ({ ...(b.training ? { training: true } : { phase: b.phase }), name: b.name, tint: b.tint, level: b.level, hp: b.hp, maxHp: b.maxHp, defeated: !!b.defeatedAt });
 const publicBoss = (b) => ({ week: b.week, bossId: b.bossId, level: b.level, hp: b.hp, maxHp: b.maxHp, fighters: b.fighters || 0, defeated: !!b.defeatedAt });
 const publicBattle = (b) => ({
   index: b.index, total: b.total, energy: b.energy, shield: !!b.shield, damage: b.damage, over: !!b.over, gear: b.gear,
@@ -60,8 +61,8 @@ async function clockedIn(db, emp) {
 
 export async function batalhaChefao(db, FieldValue, { uid, data, now = Date.now(), rng = Math.random }) {
   const emp = await whoIs(db, uid);
-  if (data?.action === "iniciar") return iniciar(db, FieldValue, { emp, now, rng, lessonId: data.lessonId });
-  if (data?.action === "responder") return (data.fase === true ? responderFase : responder)(db, FieldValue, { emp, now, ...checkAnswer(data) });
+  if (data?.action === "iniciar") return iniciar(db, FieldValue, { emp, now, rng, lessonId: data.lessonId, training: data.treino === true });
+  if (data?.action === "responder") return (data.fase === true || data.treino === true ? responderSolo : responder)(db, FieldValue, { emp, now, training: data.treino === true, ...checkAnswer(data) });
   throw new AcademyError("invalid-argument", "Ação inválida.");
 }
 
@@ -70,8 +71,8 @@ function checkAnswer({ index, answer }) {
   return { index, answer };
 }
 
-async function iniciar(db, FieldValue, { emp, now, rng, lessonId }) {
-  const phase = lessonId == null ? null : String(lessonId);
+async function iniciar(db, FieldValue, { emp, now, rng, lessonId, training }) {
+  const phase = training || lessonId == null ? null : String(lessonId);
   if (phase !== null && !ID.test(phase)) throw new AcademyError("invalid-argument", "Fase inválida.");
   const week = bossWeek(now), day = battleDay(now);
   const bossRef = db.doc(`academy_boss/${week}`), battleRef = db.doc(`academy_battles/${emp}`);
@@ -103,15 +104,15 @@ async function iniciar(db, FieldValue, { emp, now, rng, lessonId }) {
       await phasesRef.set({ employeeId: emp, opened: { [phase]: now }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     }
   }
-  const questions = pickQuestions(bank, phase, number, rng).map((q) => ({ id: String(q.id), text: q.text, options: q.options, correct: q.correct, hint: q.hint || "" }));
+  const questions = (training ? pickSome(bank, BOSS_RULES.trainQuestions, rng) : pickQuestions(bank, phase, number, rng)).map((q) => ({ id: String(q.id), text: q.text, options: q.options, correct: q.correct, hint: q.hint || "" }));
   const fresh = { employeeId: emp, week, day, questions, index: 0, total: questions.length, energy: BOSS_RULES.energy, streak: 0, damage: 0, over: false, power: powerBonus(force),
     shield: !!gear.escudo, gear, turns: [] };
-  if (phase !== null) {
-    const ref = db.doc(`academy_battles/${emp}_fase`);
+  if (phase !== null || training) {
+    const ref = db.doc(`academy_battles/${emp}_${training ? "treino" : "fase"}`);
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref), old = snap.exists ? snap.data() : null;
-      if (old && !old.over && old.day === day && old.foe.phase === phase) return { boss: publicFoe(old.foe), battle: publicBattle(old), resumed: true };
-      const battle = { ...fresh, foe: newPhaseFoe(phase, number) };
+      if (old && !old.over && old.day === day && (training || old.foe.phase === phase)) return { boss: publicFoe(old.foe), battle: publicBattle(old), resumed: true };
+      const battle = { ...fresh, foe: training ? newTrainingFoe(fresh.power, rng) : newPhaseFoe(phase, number) };
       tx.set(ref, { ...battle, updatedAt: FieldValue.serverTimestamp() });
       return { boss: publicFoe(battle.foe), battle: publicBattle(battle), resumed: false };
     });
@@ -152,8 +153,9 @@ function strike(cur, foe, index, answer, now) {
   return { battle, turn };
 }
 
-async function responderFase(db, FieldValue, { emp, now, index, answer }) {
-  const ref = db.doc(`academy_battles/${emp}_fase`), phasesRef = db.doc(`academy_phases/${emp}`);
+// Fase do mapa ou treino: inimigo só da pessoa.
+async function responderSolo(db, FieldValue, { emp, now, index, answer, training }) {
+  const ref = db.doc(`academy_battles/${emp}_${training ? "treino" : "fase"}`), phasesRef = db.doc(`academy_phases/${emp}`);
   return db.runTransaction(async (tx) => {
     const [snap, phasesSnap] = await Promise.all([tx.get(ref), tx.get(phasesRef)]);
     const cur = snap.exists ? snap.data() : null;
@@ -164,8 +166,9 @@ async function responderFase(db, FieldValue, { emp, now, index, answer }) {
     const { battle, turn } = strike(cur, foe, index, answer, now);
     battle.foe = foe;
     if (turn.final) {
+      if (training) tx.set(phasesRef, { employeeId: emp, boosts: addBoost(phasesSnap.exists ? phasesSnap.data().boosts : [], now), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       const cleared = phasesSnap.exists ? phasesSnap.data().cleared || {} : {};
-      if (!cleared[foe.phase]) tx.set(phasesRef, { employeeId: emp, cleared: { [foe.phase]: now }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      if (!training && !cleared[foe.phase]) tx.set(phasesRef, { employeeId: emp, cleared: { [foe.phase]: now }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     }
     tx.set(ref, { ...battle, updatedAt: FieldValue.serverTimestamp() });
     return { turn, boss: publicFoe(foe), battle: publicBattle(battle) };

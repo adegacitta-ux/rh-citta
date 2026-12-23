@@ -2079,7 +2079,7 @@ a.rv-whats{background:#1f8f4e;border-color:#1f8f4e;color:#fff;text-decoration:no
 .dash-push-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.dash-push-actions .btn{min-height:44px}
 
 /* Chefão da semana: cartão na Academia e batalha em pixel art (chefao.js) */
-.cf-card h3{margin:0 0 10px;font:700 16px "Playfair Display",Georgia,serif;color:#262b35}
+.cf-card h3,.cf-train h3{margin:0 0 10px;font:700 16px "Playfair Display",Georgia,serif;color:#262b35}
 .cf-card-row{display:flex;align-items:center;gap:14px;margin-bottom:12px}
 .cf-card-row>div{flex:1;min-width:0}
 .cf-card-row b{display:block;margin-bottom:6px;color:#713c36;font-size:16px}

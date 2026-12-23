@@ -19,7 +19,7 @@ import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } fr
 import { PIECES, gearFor, newPieces } from "./capivara-pecas.mjs?v=20261223-pecas1";
 import { pecaSVG } from "./capivara.mjs?v=20261223-pecas1";
 import { playPlim } from "./som.mjs?v=20261214-som1";
-import { forceOf, powerBonus, bossById, bossWeek, battleDay, daysLeft } from "./chefao-regras.mjs?v=20261223-chefao1";
+import { forceOf, powerBonus, bossById, bossWeek, battleDay, daysLeft, BOOST, boostHoursLeft } from "./chefao-regras.mjs?v=20261223-chefao1";
 
 const COURSES = "academy_courses";
 const LESSONS = "academy_lessons";
@@ -93,7 +93,7 @@ export async function markWelcomeDone(employeeId) {
   if (st.employeeId === employeeId && st.progress) { st.progress = { ...st.progress, welcomeDoneAt: saved.welcomeDoneAt }; st.rawProgress = { ...st.rawProgress, welcomeDoneAt: saved.welcomeDoneAt }; }
   return true;
 }
-const st = { employeeId: null, catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, force: 0, phaseId: null, mapAt: {}, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
+const st = { employeeId: null, catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, force: 0, phaseId: null, training: false, mapAt: {}, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
 const attemptKey = (lid) => `rhCittaAcademiaTentativa:${st.employeeId}:${lid}`;
 const watchKey = (lid) => `rhCittaAcademiaVideo:${st.employeeId}:${lid}`;
 const curCourse = () => st.courses.find((c) => c.id === st.courseId) || null;
@@ -101,7 +101,7 @@ const curLesson = () => findLesson(st.catalog, st.lessonId);
 
 export function mountAcademy({ employeeId, openWelcome, openAcademy }) {
   // Outra pessoa entrou neste celular: não reaproveita o progresso de quem estava antes.
-  if (st.employeeId !== employeeId) Object.assign(st, { catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, force: 0, phaseId: null, mapAt: {}, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null });
+  if (st.employeeId !== employeeId) Object.assign(st, { catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, force: 0, phaseId: null, training: false, mapAt: {}, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null });
   st.employeeId = employeeId;
   paintLessonCard();
   if (openAcademy) st.openAcademy = openAcademy;
@@ -267,6 +267,14 @@ function bossCard() {
       ${st.phases ? '<button type="button" class="btn btn-light emp-btn" data-ac-map>Abrir o mapa de fases</button>' : ""}
     </div>`;
 }
+// Treino: vencer liga o XP turbinado (o bônus é somado no servidor).
+function trainingCard() {
+  if (!st.phases || !Object.values(st.progress?.lessons || {}).some((l) => l?.passedAt)) return "";
+  const left = boostHoursLeft(st.phases.boosts);
+  return `<div class="emp-card cf-train${left ? " is-on" : ""}"><h3>${left ? `🔥 XP turbinado por mais ${left} h` : "Treino da capivara"}</h3>
+      <p class="emp-hint">${left ? `Suas tarefas e aulas valem ${BOOST.percent}% a mais. Vencer outro treino volta o prazo para ${BOOST.hours} horas.` : `Vença um monstrinho em 3 perguntas. Suas tarefas e aulas valem ${BOOST.percent}% a mais de XP por ${BOOST.hours} horas.`}</p>
+      <button type="button" class="btn btn-light emp-btn" data-ac-train>${left ? "Treinar de novo" : "Treinar"}</button></div>`;
+}
 async function paintBossCard() {
   const cv = document.querySelector("canvas[data-cf-boss]");
   if (!cv) return;
@@ -282,7 +290,8 @@ async function startBattle() {
     await mountBattle(host, {
       call: async (body) => (await lutarFn()(body)).data,
       lessonId: st.phaseId,
-      onOver: () => { if (!st.phaseId) store(bossDayKey(), battleDay()); },
+      training: st.training,
+      onOver: () => { if (!st.phaseId && !st.training) store(bossDayKey(), battleDay()); },
       onExit: () => { st.view = st.phaseId ? "map" : "home"; st.phaseId = null; return refreshAcademy(true); },
     });
   } catch (e) { console.error(e); if (host?.isConnected) host.innerHTML = '<p class="form-error">Não foi possível abrir a batalha agora. Confira a internet e tente de novo.</p>'; }
@@ -327,6 +336,7 @@ function academyHelp() {
     rewardAmount(st.settings) ? `Cada aula aprovada também vale ${brl(rewardAmount(st.settings))}, uma vez por aula. O valor entra nos seus Ganhos e é pago junto com as diárias.` : "Por enquanto a Academia vale XP e conquistas.",
     "A correção é feita pelo sistema do Città, não pelo celular.",
     st.boss ? "Chefão da semana: uma batalha por dia, fora do ponto, com perguntas das aulas em que você já passou. É só jogo: não dá nem tira XP." : "",
+    st.phases ? `Treino: vencendo, as tarefas e aulas que você fizer nas próximas ${BOOST.hours} horas valem ${BOOST.percent}% a mais de XP. Treinar de novo reinicia o prazo, mas não soma outro bônus.` : "",
     "XP é reconhecimento: não muda pagamento, diária, taxa de serviço, bônus nem presença.",
   ].filter(Boolean));
 }
@@ -337,7 +347,7 @@ function moneyBanner() {
 }
 function homeView() {
   if (!st.courses.length) return `<div class="emp-card academy-empty"><div class="ac-cover" aria-hidden="true">🎓</div><b>Em breve</b><p>Ainda não há cursos publicados. Quando o RH publicar, eles aparecem aqui.</p></div>`;
-  return `${moneyBanner()}${bossCard()}${st.courses.map((c) => courseCard(c, { link: true })).join("")}${armorCard()}${badgesCard()}${academyHelp()}`;
+  return `${moneyBanner()}${bossCard()}${trainingCard()}${st.courses.map((c) => courseCard(c, { link: true })).join("")}${armorCard()}${badgesCard()}${academyHelp()}`;
 }
 function courseView() {
   const c = curCourse();
@@ -353,7 +363,7 @@ function courseView() {
         <span class="ac-go" aria-hidden="true">›</span>
       </button></li>`).join("")}
     </ol>
-    ${st.courses.length === 1 ? bossCard() + armorCard() + badgesCard() + academyHelp() : ""}`;
+    ${st.courses.length === 1 ? bossCard() + trainingCard() + armorCard() + badgesCard() + academyHelp() : ""}`;
 }
 
 function lessonView() {
@@ -597,10 +607,11 @@ function onClick(event) {
   if (course) { st.courseId = course.dataset.acCourse; st.view = "course"; return render(); }
   const open = t.closest("[data-ac-open]");
   if (open) { st.lessonId = open.dataset.acOpen; st.view = "lesson"; render(); saveWatch(st.lessonId, 0); return; }
-  if (t.closest("[data-ac-boss]")) { st.phaseId = null; st.view = "boss"; return render(); }
-  if (t.closest("[data-ac-map]")) { st.phaseId = null; st.view = "map"; return render(); }
+  if (t.closest("[data-ac-boss]")) { st.phaseId = null; st.training = false; st.view = "boss"; return render(); }
+  if (t.closest("[data-ac-map]")) { st.phaseId = null; st.training = false; st.view = "map"; return render(); }
+  if (t.closest("[data-ac-train]")) { st.phaseId = null; st.training = true; st.view = "boss"; return render(); }
   const phase = t.closest("[data-ac-phase]");
-  if (phase) { st.phaseId = phase.dataset.acPhase; st.view = "boss"; return render(); }
+  if (phase) { st.phaseId = phase.dataset.acPhase; st.training = false; st.view = "boss"; return render(); }
   const from = t.closest("[data-ac-lesson-from]");
   if (from) { st.lessonId = from.dataset.acLessonFrom; st.courseId = curLesson()?.courseId || st.courseId; st.view = "lesson"; render(); saveWatch(st.lessonId, 0); return; }
   if (t.closest("[data-ac-home]")) { st.view = "home"; st.courseId = null; st.result = null; return render(); }

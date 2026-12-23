@@ -3,6 +3,7 @@
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { batalhaChefao } from "./chefao-servidor.mjs";
+import { aplicarXpTurbinado } from "./xp-turbinado.mjs";
 import { bossWeek } from "./chefao-regras.mjs";
 
 initializeApp({ projectId: "demo-rh-chefao-fn" });
@@ -118,5 +119,38 @@ check("fase não mexe na vida do chefão da equipe", JSON.stringify(await boss()
 
 const touched = (await db.listCollections()).map((c) => c.id);
 check("não cria XP nem dinheiro", !touched.some((c) => /gamificationEvents|pay_|daily/.test(c)), touched.join());
+// Treino e XP turbinado.
+const train = (uid, at = now) => batalhaChefao(db, FieldValue, { uid, now: at, data: { action: "iniciar", treino: true } });
+const thit = (uid, index, right, at = now) => batalhaChefao(db, FieldValue, { uid, now: at, data: { action: "responder", treino: true, index, answer: right ? 2 : 0 } });
+const boosts = async (id) => ((await db.doc(`academy_phases/${id}`).get()).data() || {}).boosts || [];
+const give = async (id, event, item) => {
+  if (item) await db.doc(`checklist_items/${event.sourceId}`).set({ employeeId: event.employeeId, status: "confirmed", xpPoints: event.points, xpAwarded: event.points, ...item });
+  return aplicarXpTurbinado(db, FieldValue, { eventId: id, event: { status: "active", reason: "Limpar mesas", createdAt: now + 1000, ...event } });
+};
+const xpOf = async (id) => (await db.doc(`gamificationProfiles/${id}`).get()).data().totalXp;
+await expectErr("treino sem aula aprovada", train("novo"), "failed-precondition", "aula");
+check("sem treino não há bônus", (await give("e0", { employeeId: "bia", eventType: "task_completed", sourceId: "i0", points: 10 }, { doneAt: now + 1 })).status === "sem-treino");
+const clearedBefore = JSON.stringify(await cleared("bia"));
+r = await train("uid-bia");
+check("treino: 3 perguntas, sem gabarito", r.boss.training && r.battle.total === 3 && !/correct|hint/.test(JSON.stringify(r)));
+await thit("uid-bia", 0, true); await thit("uid-bia", 1, false); r = await thit("uid-bia", 2, false);
+check("um acerto não vence nem liga o bônus", r.battle.over && !r.boss.defeated && !(await boosts("bia")).length);
+await train("uid-bia"); await thit("uid-bia", 0, true); r = await thit("uid-bia", 1, true);
+check("dois acertos vencem e ligam 48 h", r.boss.defeated && (await boosts("bia"))[0].until === now + 48 * 3600000);
+check("treino não mexe nas fases conquistadas", JSON.stringify(await cleared("bia")) === clearedBefore);
+const xp0 = await xpOf("bia"), task = { employeeId: "bia", eventType: "task_completed", sourceId: "i1", points: 10 };
+r = await give("e1", task, { doneAt: now + 3600000 });
+const [ev1, it1] = await Promise.all([db.doc("gamificationEvents/bia_training_bonus_e1").get(), db.doc("checklist_items/i1").get()]);
+check("tarefa feita no prazo: +20% em evento próprio, no saldo e na tarefa", r.points === 2 && ev1.data().points === 2 && await xpOf("bia") === xp0 + 2 && it1.data().xpAwarded === 12);
+await Promise.all([give("e1", task), give("e1", task)]);
+check("repetir o evento não soma de novo", await xpOf("bia") === xp0 + 2);
+check("tarefa feita antes do treino não ganha", (await give("e2", { ...task, sourceId: "i2" }, { doneAt: now - 1 })).status === "fora-do-prazo");
+check("feita no prazo e aprovada 3 dias depois ganha", (await give("e3", { ...task, sourceId: "i3", createdAt: now + 3 * DAY }, { doneAt: now + DAY })).points === 2);
+check("tarefa já corrigida pelo RH não ganha", (await give("e4", { ...task, sourceId: "i4" }, { doneAt: now + 1, status: "cancelled" })).status === "tarefa-mudou");
+check("aula no prazo ganha", (await give("e5", { employeeId: "bia", eventType: "academy_lesson", sourceId: "l9", points: 50 })).points === 10);
+check("aula fora do prazo não ganha", (await give("e6", { employeeId: "bia", eventType: "academy_lesson", sourceId: "l8", points: 50, createdAt: now + 3 * DAY })).status === "fora-do-prazo");
+check("desconto não é multiplicado", (await give("e7", { employeeId: "bia", eventType: "task_adjustment", sourceId: "x", points: -10 })).status === "ignorado");
+check("bônus não dá bônus", (await give("bia_training_bonus_e1", ev1.data())).status === "ignorado");
+
 console.log(`\n${ok} ok, ${fail} falhas`);
 process.exit(fail ? 1 : 0);
