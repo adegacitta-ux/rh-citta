@@ -153,9 +153,10 @@ export function buildShiftCalendar(shifts = [], monthKey, today) {
 
 // Escalas ainda sem resposta (de hoje em diante), para o botão "Vou em todos" (14/12/2026).
 // Cada dia vira "Qua 16/12". Canceladas e já respondidas ficam de fora.
-export function pendingShiftPrompt(shifts = [], today = "") {
+// closed: (date) => true quando o dia foi marcado como sem expediente (não cobra resposta).
+export function pendingShiftPrompt(shifts = [], today = "", closed = () => false) {
   const pending = shifts
-    .filter(s => s && s.id && s.status !== "cancelled" && String(s.date || "") >= today
+    .filter(s => s && s.id && s.status !== "cancelled" && String(s.date || "") >= today && !closed(s.date)
       && (!s.responseStatus || s.responseStatus === "pending"))
     .sort((a, b) => String(a.date).localeCompare(String(b.date)));
   return {

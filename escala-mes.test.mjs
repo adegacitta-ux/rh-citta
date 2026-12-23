@@ -222,3 +222,9 @@ test("planMonthShifts: dia sem expediente fica de fora para todos", () => {
   assert.deepEqual(plan.create.map(x => x.uid + x.date), ["a2026-12-17", "b2026-12-17"]);
   assert.deepEqual(plan.skipped.map(x => x.uid + " " + x.reason), ["a sem expediente", "b sem expediente"]);
 });
+
+test("escala sem resposta: dia sem expediente não cobra Vou nem Não vou", async () => {
+  const { pendingShiftPrompt } = await import("./escala-mes.mjs");
+  const p = pendingShiftPrompt([{ id: "a", date: "2026-12-23" }, { id: "b", date: "2026-12-24" }], "2026-12-22", (date) => date === "2026-12-24");
+  assert.deepEqual(p.ids, ["a"]);
+});

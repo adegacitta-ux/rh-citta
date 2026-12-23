@@ -2,6 +2,7 @@
 // (testado em escala-lembrete.test.mjs). Não muda a escala nem a resposta: só avisa.
 import { shiftDayLabel } from "./escala-aviso.mjs";
 import { DEAD_TOKEN_CODES } from "./xp-aviso.mjs";
+import { CLOSED_DOC, closedDatesOf } from "./escala-agenda.mjs";
 
 // Escalas sem resposta agrupadas por colaborador (dois turnos no mesmo dia = um aviso só).
 export function pendingShiftsByEmployee(shifts, date) {
@@ -29,7 +30,10 @@ export function lembreteNotice(shifts) {
 }
 
 // Procura as escalas do dia e envia. Falha com uma pessoa não impede o aviso das outras.
+// Dia marcado como sem expediente em Reservas: ninguém é lembrado. Se essa leitura falhar, envia como antes.
 export async function enviarLembretes({ db, messaging, date, arrayRemove, onError = () => {} }) {
+  const config = await db.doc(CLOSED_DOC).get().catch((error) => { onError("", error); return null; });
+  if (Object.hasOwn(closedDatesOf(config?.data()), date)) return { closed: true, pending: 0, withoutPush: 0, sent: 0, failed: 0, removed: 0 };
   const snap = await db.collection("shifts").where("date", "==", date).get();
   const pending = pendingShiftsByEmployee(snap.docs.map((d) => d.data()), date);
   const total = { pending: pending.size, withoutPush: 0, sent: 0, failed: 0, removed: 0 };

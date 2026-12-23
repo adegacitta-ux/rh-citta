@@ -21,6 +21,7 @@ O aviso abre o app, onde o cartão com o botão Vou já aparece no topo do Ponto
 - Um aviso por pessoa, uma vez só. Quem já respondeu, escala cancelada e escala fixa (já confirmada) não recebem.
 - Só chega a quem ligou os avisos. O registro da função mostra quantos ficaram sem aviso (`withoutPush`).
 - Escala para amanhã criada depois do meio-dia não tem lembrete; a pessoa recebe só o aviso de escala nova.
+- Dia marcado como sem expediente em Reservas (`closedDates`) não gera lembrete. Na Agenda do colaborador a escala desse dia aparece com o aviso e não pede resposta.
 - Não muda a escala nem a resposta. Texto e envio em `functions/escala-lembrete.mjs`; horário em `functions/index.js`.
 
 ## Lembrete semanal da Academia (lembreteAcademiaSemanal)
