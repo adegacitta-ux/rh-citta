@@ -179,7 +179,10 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
 - Acesso: regra geral do RH em `firestore.rules` (colaborador e público não leem; testes em `tests/reservas-publico-rules.emulator.mjs`).
 - Em **Reservas**, tocar no nome do cliente (site, manual do RH ou grupo da agenda) abre o cadastro dele. Sem cadastro, abre
   um novo já preenchido; o WhatsApp é obrigatório, porque é a chave. Sem WhatsApp na reserva, procura por nome igual e avisa.
-  Se o grupo da agenda estava sem telefone, o WhatsApp digitado no cadastro novo também fica na reserva dele.
+  Se o grupo da agenda estava sem telefone, o WhatsApp do cadastro também fica na reserva dele; o nome continua o da linha no Google.
+- **Salvar o cadastro a partir da reserva** (Ronan, 23/12/2026): em reserva manual ou do site, o WhatsApp que faltava ou mudou e o nome
+  mudado no formulário também vão para a reserva, e a função troca a mesma linha na agenda, sem criar outra. Se o WhatsApp já é de um
+  cliente, a reserva é ligada a ele e recebe o nome dele. Um aviso flutuante diz se o cadastro foi salvo (novo) ou atualizado, ou se falhou.
 - Pedido do site anterior ao aviso novo só entra no cadastro se a gestão salvar; a tela lembra de perguntar ao cliente antes.
   Depois de salvo, as reservas antigas dele contam no histórico, nas visitas e em **Depois da visita** (Ronan, 23/12/2026).
 - Em **Nova reserva**, digitar o nome de um cliente completa o WhatsApp quando só há uma pessoa com aquele nome.

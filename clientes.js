@@ -1,7 +1,7 @@
 // Aba Clientes da tela Reservas (só gestão). Regras puras em clientes.mjs; documentação em docs/RESERVAS-AGENDA.md.
 import { auth, db } from "./firebase.js";
 import { collection, doc, deleteField, documentId, getDocs, setDoc, updateDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { withAgendaGuests, attendanceOf, canMarkAttendance, buildCustomers, customerKey, findCustomer, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart, upcomingBirthdays, birthdayMessage, BIRTHDAY_DAYS, followUps, followUpMessage, followUpDates, followUpRestStart, FOLLOWUP_DAYS } from "./clientes.mjs?v=20261223-cadastrosalvo1";
+import { withAgendaGuests, attendanceOf, canMarkAttendance, buildCustomers, customerKey, findCustomer, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart, upcomingBirthdays, birthdayMessage, BIRTHDAY_DAYS, followUps, followUpMessage, followUpDates, followUpRestStart, FOLLOWUP_DAYS } from "./clientes.mjs?v=20261223-avisosalvo1";
 import { formatPhoneBR, whatsappLink, messageLink, formatDateBR, saoPauloToday } from "./reservas-publico.mjs?v=20261221-manualwhats1";
 
 const STATUS = { pending: "a confirmar", confirmed: "confirmada", arrived: "compareceu", cancelled: "cancelada", released: "liberada" };
@@ -9,7 +9,8 @@ const INTRO = "Montado sozinho com os pedidos do site e as reservas do RH que t�
 const ATTENDANCE = { came: "veio", no_show: "não veio" };
 let customers = [];
 let loading = null;
-// Cadastro aberto a partir de uma reserva: { name, phone, beforeNotice, onBack, onPhone }. null = lista completa.
+// Cadastro aberto a partir de uma reserva: { name, phone, beforeNotice, onBack, onSave }. null = lista completa.
+// onSave({ name, phone }) leva o que mudou para a reserva e devolve true se ela foi alterada.
 let focus = null;
 
 function escapeHtml(value) {
@@ -135,7 +136,7 @@ function render(host) {
   const { customer, byName } = focus.isNew ? { customer: null, byName: false } : findCustomer(customers, focus);
   box.innerHTML = '<button class="btn btn-outline btn-small" type="button" data-customer-back>‹ Voltar às reservas</button>' +
     (customer
-      ? (byName ? '<p class="rv-admin-warn">Encontrado pelo nome, porque a reserva não tem WhatsApp. <button class="text-button" type="button" data-customer-new>É outra pessoa</button></p>' : '') + customerRow(customer, true)
+      ? (byName ? '<p class="rv-admin-warn">Encontrado pelo nome, porque a reserva não tem WhatsApp. Ao salvar, o número do cadastro vai para a reserva. <button class="text-button" type="button" data-customer-new>É outra pessoa</button></p>' : '') + customerRow(customer, true)
       : newCustomerForm(focus));
 }
 function setMessage(host, text, isError = false) {
@@ -143,32 +144,47 @@ function setMessage(host, text, isError = false) {
   el.textContent = text;
   el.className = isError ? "form-error" : "muted";
 }
-async function saveCustomer(host, key, form) {
+// Aviso flutuante: no celular o texto do topo fica fora da tela na hora de salvar. O leitor de tela já lê o do topo.
+let toastTimer = 0;
+function notify(host, text, isError = false) {
+  setMessage(host, text, isError);
+  document.querySelector(".customer-toast")?.remove();
+  clearTimeout(toastTimer);
+  const el = document.createElement("div");
+  el.className = "customer-toast" + (isError ? " is-error" : "");
+  el.setAttribute("aria-hidden", "true");
+  el.textContent = (isError ? "⚠ " : "✓ ") + text;
+  document.body.appendChild(el);
+  toastTimer = setTimeout(() => el.remove(), isError ? 6000 : 4000);
+}
+// Nome só vai para a reserva se a gestão mudou no formulário (a reserva pode estar em nome de outra pessoa do grupo).
+async function saveCustomer(host, key, form, isNew = false) {
   const { error, data } = validateCustomer(Object.fromEntries(new FormData(form)));
-  if (error) { setMessage(host, error, true); return; }
+  if (error) { notify(host, error, true); return; }
+  const renamed = data.name !== form.elements.name.defaultValue.trim();
+  const linked = focus?.onSave ? await focus.onSave({ phone: key, name: renamed ? data.name : "" }) : false;
+  if (focus) focus = { ...focus, phone: key, isNew: false };
   await setDoc(doc(db, "customers", key), { ...data, phone: key, updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid }, { merge: true });
   await loadCustomers(true);
   render(host);
-  setMessage(host, "Cadastro de " + data.name + " salvo.");
+  notify(host, "Cadastro de " + data.name + (isNew ? " salvo." : " atualizado.") + (linked ? " A reserva também foi atualizada." : ""));
 }
 async function createCustomer(host, form) {
   const fields = Object.fromEntries(new FormData(form));
   const key = customerKey(fields.phone);
-  if (!key) { setMessage(host, "Informe um WhatsApp com DDD.", true); return; }
-  const linkPhone = focus.onPhone;
+  if (!key) { notify(host, "Informe um WhatsApp com DDD.", true); return; }
   await loadCustomers(true);
   const existing = customers.find(item => item.key === key);
   if (existing) {
-    if (linkPhone) await linkPhone(key);
-    // Não troca os dados de quem já está cadastrado: abre o cadastro para conferir.
+    // Não troca os dados de quem já está cadastrado: liga a reserva a ele e abre o cadastro para conferir.
+    const linked = focus.onSave ? await focus.onSave({ phone: key, name: existing.name }) : false;
+    if (linked) await loadCustomers(true);
     focus = { ...focus, phone: key, isNew: false };
     render(host);
-    setMessage(host, "Este WhatsApp já é de " + existing.name + ". Confira o cadastro abaixo.");
+    notify(host, "Este WhatsApp já é de " + existing.name + (linked ? ". A reserva foi ligada a esse cadastro." : ". Confira o cadastro."));
     return;
   }
-  focus = { ...focus, phone: key, isNew: false };
-  if (validateCustomer(fields).error === "" && linkPhone) await linkPhone(key);
-  await saveCustomer(host, key, form);
+  await saveCustomer(host, key, form, true);
 }
 async function removeCustomer(host, key) {
   const item = customers.find(entry => entry.key === key);
@@ -178,7 +194,7 @@ async function removeCustomer(host, key) {
   await loadCustomers(true);
   focus = null;
   render(host);
-  setMessage(host, item.name + " saiu do cadastro.");
+  notify(host, item.name + " saiu do cadastro.");
 }
 
 // Página própria, aberta pelo menu lateral (a aba Clientes de Reservas mostra a mesma lista).
@@ -200,13 +216,16 @@ export async function openCustomers(host, heading = true, contact = null) {
     host.addEventListener("submit", async event => {
       event.preventDefault();
       const button = event.target.querySelector("button[type=submit]");
+      if (navigator.onLine === false) { notify(host, "Sem internet. Nada foi salvo. Tente de novo quando a conexão voltar.", true); return; }
+      const label = button.textContent;
       button.disabled = true;
+      button.textContent = "Salvando…";
       try {
         if (event.target.matches("[data-new-customer]")) await createCustomer(host, event.target);
         else await saveCustomer(host, event.target.closest("[data-customer]").dataset.customer, event.target);
       }
-      catch (error) { console.error(error); setMessage(host, "Não foi possível salvar: " + error.message, true); }
-      finally { button.disabled = false; }
+      catch (error) { console.error(error); notify(host, "Não foi possível salvar: " + error.message, true); }
+      finally { button.disabled = false; button.textContent = label; }
     });
     host.addEventListener("click", async event => {
       if (event.target.closest("[data-customer-back]")) { focus?.onBack(); return; }
@@ -222,7 +241,7 @@ export async function openCustomers(host, heading = true, contact = null) {
       const button = event.target.closest("[data-remove-customer]");
       if (!button) return;
       try { await removeCustomer(host, button.closest("[data-customer]").dataset.customer); }
-      catch (error) { console.error(error); setMessage(host, "Não foi possível excluir: " + error.message, true); }
+      catch (error) { console.error(error); notify(host, "Não foi possível excluir: " + error.message, true); }
     });
   }
   host.querySelector("#customerFocus").hidden = true;

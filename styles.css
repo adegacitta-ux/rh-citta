@@ -2084,6 +2084,8 @@ a.rv-whats{background:#1f8f4e;border-color:#1f8f4e;color:#fff;text-decoration:no
 
 /* Nome do cliente nas reservas: abre o cadastro */
 .customer-link{justify-self:start;max-width:100%;min-height:36px;padding:6px 0;border:0;background:none;color:var(--wine,#713c36);font:inherit;font-size:15px;font-weight:700;text-align:left;text-decoration:underline;text-decoration-color:#713c3655;text-underline-offset:4px;overflow-wrap:anywhere;cursor:pointer}
+.customer-toast{position:fixed;z-index:60;left:12px;right:12px;bottom:calc(24px + var(--rh-bottom-ui,0px) + env(safe-area-inset-bottom,0px));width:fit-content;max-width:min(440px,calc(100vw - 24px));margin:0 auto;padding:14px 18px;border-radius:12px;background:#1f7a45;color:#fff;font:600 15px/1.4 "DM Sans",Arial,sans-serif;box-shadow:0 12px 28px -10px #0007;overflow-wrap:anywhere;pointer-events:none}
+.customer-toast.is-error{background:#9b2c22}
 .customer-focus{display:grid;gap:12px;margin-top:12px}
 .customer-focus[hidden]{display:none}
 .customer-focus>.btn{justify-self:start}
