@@ -17,6 +17,7 @@ on:
       - "reservations.js"
       - "firestore.rules"
       - "tests/reservas-publico-rules.emulator.mjs"
+      - "tests/admins-rules.emulator.mjs"
       - ".github/workflows/testes-reservas.yml"
   push:
     branches:
@@ -33,6 +34,7 @@ on:
       - "reservations.js"
       - "firestore.rules"
       - "tests/reservas-publico-rules.emulator.mjs"
+      - "tests/admins-rules.emulator.mjs"
 
 jobs:
   reservas:
@@ -52,5 +54,7 @@ jobs:
         run: node --test reservas-publico.test.mjs
       - name: Testes de regras no emulador Firestore
         run: npx firebase emulators:exec --only firestore --project demo-rh-reservas "node tests/reservas-publico-rules.emulator.mjs firestore.rules"
+      - name: Testes das regras de administradores e do backup no emulador
+        run: npx firebase emulators:exec --only firestore --project demo-rh-admins "node tests/admins-rules.emulator.mjs firestore.rules"
       - name: Testes existentes de agenda
         run: node --test functions/agenda.test.mjs functions/reservas-diarias.test.mjs

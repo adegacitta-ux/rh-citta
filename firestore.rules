@@ -40,9 +40,12 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    // Quem é administrador: só muda pelo Firebase Console. O RH lê a lista (backup), ninguém grava pelo app.
+    // Fica fora da regra geral do fim do arquivo, senão um administrador criaria ou derrubaria outros.
     match /admins/{uid} {
-      allow get: if signedIn() && request.auth.uid == uid;
-      allow list, create, update, delete: if false;
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
     }
 
     function employeeIdForAuth() {
@@ -1120,7 +1123,7 @@ service cloud.firestore {
 
     // Reservas do dia: projeção mínima (nome, quantidade e mesa), sem telefone ou observações.
     match /staff_reservations/{date} {
-      allow get: if isActiveEmployee();
+      allow get: if isAdmin() || isActiveEmployee();
       allow list: if false;
       allow write: if false;
     }
@@ -1276,7 +1279,12 @@ service cloud.firestore {
       // Keep the catch-all from overriding the immutable closure rule above.
       // `document` is a path, not a string, so the collection name is compared directly.
       // Checklist, XP e itens faltantes têm regra própria (sem apagar histórico nem editar XP).
+      // Basta UMA regra permitir para a ação passar: coleção com "if false" na regra própria
+      // precisa estar nesta lista (regras-geral.test.mjs confere).
       allow read, write: if isAdmin()
+        && collectionId != 'admins'
+        && collectionId != 'employee_auth_links'
+        && collectionId != 'staff_reservations'
         && collectionId != 'payroll_closures'
         && collectionId != 'goal_bonus_payments'
         && collectionId != 'daily_payments'
