@@ -105,7 +105,11 @@ XP, níveis, ranking e premiação **não existem** nesta fase. A base comporta:
 
 - **Recado dos chefes**: `team_message/current` {text ≤ 160, signature ≤ 40, updatedAt, updatedBy}.
   Admin edita em Metas coletivas (com sugestões prontas e "Tirar recado"); aparece no topo da aba
-  Meta para toda a equipe ativa (sem depender dos 6 meses). Regra: equipe ativa lê, só admin grava.
+  Meta (só quem tem essa aba: 6 meses de casa ou liberado) e, desde 23/12/2026, na **tela do Ponto de toda a
+  equipe ativa**. No Ponto há um ✕ que esconde só aquele recado, naquele celular
+  (`rhCittaRecadoFechado:{employeeId}`); salvar de novo faz voltar. Com `academyButton: true` (caixinha no
+  formulário) aparece "Começar agora", que abre as Boas-vindas de quem não concluiu ou a Academia, e os outros
+  convites do Ponto (boas-vindas, jogo, aula) esperam a pessoa fechar o recado. Regra: equipe ativa lê, só admin grava.
 - **Calendário da conquista**: `goal_public/{mês}.days` = quanto cada noite somou em **% da meta**
   (`dailyGoalContributions`; nunca R$). Gravado junto com o realizado automático
   (`syncGoalRealizedFromService`), ao salvar a meta e ao abrir Metas coletivas. Metas no modo

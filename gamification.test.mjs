@@ -123,11 +123,17 @@ test("frase do próximo marco usa o que falta de verdade", () => {
   assert.equal(nextMilestoneMessage(0), "Faltam 25% para o marco de 25%: Primeiro passo.");
   assert.equal(nextMilestoneMessage(104), "CONQUISTA DESBLOQUEADA! Parabéns, equipe Città!");
 });
-import { cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, newMedals } from "./gamification.mjs";
+import { cleanTeamMessage, teamMessageId, dailyGoalContributions, buildConquestCalendar, buildAlbum, newMedals } from "./gamification.mjs";
 test("recado dos chefes: limpa, limita e exige texto", () => {
   assert.deepEqual(cleanTeamMessage({ text: "  Vamos   juntos! ", signature: " Ronan " }).message, { text: "Vamos juntos!", signature: "Ronan" });
   assert.equal(cleanTeamMessage({ text: "x".repeat(300) }).message.text.length, 160);
   assert.equal(cleanTeamMessage({ text: "a" }).errors.length, 1);
+});
+test("recado dos chefes: salvar de novo faz voltar para quem fechou", () => {
+  const at = (ms) => ({ text: "Oi", updatedAt: { toMillis: () => ms } });
+  assert.equal(teamMessageId(at(1)), teamMessageId(at(1)));
+  assert.notEqual(teamMessageId(at(1)), teamMessageId(at(2)));
+  assert.equal(teamMessageId({ text: "Oi" }), "Oi");
 });
 test("contribuição diária em % da meta, sem R$", () => {
   const d = dailyGoalContributions([{ date: "2026-12-05", fee: 500 }, { date: "2026-12-06", fee: 250 }, { date: "2026-12-06", fee: 250 }, { date: "x", fee: 9 }], 100000);

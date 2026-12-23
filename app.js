@@ -19,7 +19,7 @@ import { SWAP_STATUS, canRequestSwap, buildSwapRequest, swapsICanCover, swapView
 import { buildDashboard } from "./dashboard.mjs?v=20261214-painelgorjeta1";
 import { weatherUrl, buildForecast, readWeatherCache, writeWeatherCache, saoPauloIso, rainLabel, weatherIcon, WEATHER_CACHE_KEY } from "./weather.mjs?v=20261214-tempo1";
 import { buildPayHistory, historyRange, paidAtMillis, saoPauloParts, adjustmentView } from "./pay-history.mjs?v=20261214-filtro1";
-import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261211-conq3";
+import { GAMIFICATION_ROLES, ALL_ROLES, TIP_CATEGORIES, STARTER_TIPS, roleLabel, categoryLabel, normalizeRoles, rolesFromCandidate, cleanTip, tipsForRoles, pickTip, goalMessage, bonusStage, BONUS_STEPS, previousMonthKey, celebrationKey, shouldCelebrate, counterValueAt, MILESTONES, milestoneState, newMilestones, milestonesKey, missionHeadline, coinsFor, giftScale, nextMilestoneMessage, TEAM_MESSAGE_SUGGESTIONS, cleanTeamMessage, teamMessageId, dailyGoalContributions, buildConquestCalendar, buildAlbum, albumKey, newMedals, buildParticipation } from "./gamification.mjs?v=20261223-recado1";
 import { mountEmployeeShopping, refreshEmployeeShopping, renderShoppingAdmin, countShoppingOpen } from "./compras.js?v=20261216-gestaoadd1";
 import { talkAlerts } from "./xp.mjs?v=20261222-naofez3";
 import { mountEmployeeChecklist, refreshEmployeeChecklist, refreshEmployeeDevelopment, renderChecklistAdmin, awardPunctualityXp, awardWorkedHoursXp } from "./checklist.js?v=20261223-ofensiva1";
@@ -419,6 +419,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
         <p class="clock-feedback" id="employeeClockError" role="alert" hidden></p>
         <p class="emp-hint">📍 Só registra no Città (até 100 m)</p>
         <div class="shift-prompt-slot" data-shift-prompt="ponto" hidden></div>
+        <div id="employeePontoMessage"></div>
         <div id="employeeWelcomeBanner"></div>
         <div id="employeeGameBanner"></div>
         <div id="employeeLessonCard"></div>
@@ -541,6 +542,7 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
     const b=event.target.closest("[data-emp-tab]");if(b)showEmployeeTab(b.dataset.empTab);});
   document.getElementById("employeeChecklist")?.addEventListener("click",event=>{if(event.target.closest("[data-go-dev]"))showEmployeeTab("desenvolvimento");});
   bindEmployeeWelcome(employeeId);
+  loadEmployeeTeamMessage(employeeId);
   document.querySelector(".emp-app").addEventListener("click",event=>{if(!event.target.closest("#employeeMoreSheet,[data-emp-more]"))closeEmployeeMore();});
   let savedTab="ponto";try{savedTab=sessionStorage.getItem(EMPLOYEE_TAB_KEY)||"ponto";}catch(e){}
   showEmployeeTab(savedTab);
@@ -553,7 +555,6 @@ function renderEmployeeHome(user,profile,employeeId=user.uid){
   if(goalsOpen){
     loadEmployeeGoalSummary(user,profile,employeeId);
     loadEmployeeTip(profile,employeeId);
-    loadEmployeeTeamMessage();
     loadEmployeeParticipation(employeeId);
     bindMetaSwitch();
   }
@@ -2081,15 +2082,35 @@ async function loadEmployeeGoalSummary(user,profile,employeeId=user.uid){
   }
 }
 // --- Nossa Conquista, fase 2: Recado dos chefes, calendário da conquista e álbum ---
-async function loadEmployeeTeamMessage(){
- const box=document.getElementById("employeeTeamMessage");if(!box)return;
+// Aparece na aba Meta (6 meses de casa) e, desde 23/12, no Ponto para toda a equipe ativa.
+function teamMessageBody(m){
+ return `<span class="gm-recado-icon" aria-hidden="true">💬</span><div><span class="gm-recado-label">Recado dos chefes</span><p class="gm-recado-text">${escapeHtml(m.text)}</p>${m.signature?`<small class="gm-recado-sign">— ${escapeHtml(m.signature)}</small>`:""}</div>`;
+}
+async function loadEmployeeTeamMessage(employeeId){
+ const box=document.getElementById("employeeTeamMessage"),ponto=document.getElementById("employeePontoMessage");
+ if(!box&&!ponto)return;
  try{
   const snap=await getDoc(doc(db,"team_message","current"));
   const m=snap.exists()?snap.data():null;
-  if(!m||!String(m.text||"").trim()){box.hidden=true;return;}
-  box.hidden=false;
-  box.innerHTML=`<span class="gm-recado-icon" aria-hidden="true">💬</span><div><span class="gm-recado-label">Recado dos chefes</span><p class="gm-recado-text">${escapeHtml(m.text)}</p>${m.signature?`<small class="gm-recado-sign">— ${escapeHtml(m.signature)}</small>`:""}</div>`;
- }catch(error){console.warn("RH Città - recado indisponível:",error);box.hidden=true;}
+  if(!m||!String(m.text||"").trim()){if(box)box.hidden=true;return;}
+  if(box){box.hidden=false;box.innerHTML=teamMessageBody(m);}
+  if(ponto)paintPontoMessage(ponto,m,employeeId);
+ }catch(error){console.warn("RH Città - recado indisponível:",error);if(box)box.hidden=true;}
+}
+// O ✕ esconde só este recado, neste celular; recado novo (ou salvo de novo) volta a aparecer.
+function paintPontoMessage(ponto,m,employeeId){
+ const key=`rhCittaRecadoFechado:${employeeId}`,id=teamMessageId(m);
+ try{if(localStorage.getItem(key)===id)return;}catch(e){}
+ const academy=m.academyButton===true;
+ ponto.innerHTML=`<div class="emp-card gm-recado emp-ponto-recado${academy?" is-academy":""}">${teamMessageBody(m)}<button type="button" class="emp-welcome-close" data-recado-close aria-label="Fechar recado">✕</button>${academy?'<button type="button" class="btn btn-light emp-btn" data-recado-academy>Começar agora</button>':""}</div>`;
+ ponto.onclick=async e=>{
+  if(e.target.closest("[data-recado-close]")){try{localStorage.setItem(key,id);}catch(err){}ponto.innerHTML="";return;}
+  const go=e.target.closest("[data-recado-academy]");if(!go)return;
+  go.disabled=true;
+  // Sem as boas-vindas a Academia fica fechada: leva direto ao passo que falta.
+  let done=true;try{done=await loadWelcomeDone(employeeId);}catch(err){console.warn("RH Città - boas-vindas:",err?.code||err);}
+  go.disabled=false;showEmployeeTab(done?"academia":"boasvindas");
+ };
 }
 function renderEmployeeCalendar(goal,percent,month){
  const box=document.getElementById("employeeCalendar");if(!box)return;
@@ -2123,25 +2144,26 @@ async function loadEmployeeAlbum(employeeId,month){
 }
 function teamMessageAdminTemplate(){
  return `<div class="panel recado-admin-panel" id="teamMessageAdmin"><div class="panel-heading"><div><div class="eyebrow">ENGAJAMENTO DA EQUIPE</div><h2>Recado dos chefes</h2></div></div>
-  <p class="muted">Aparece no topo da aba Meta de toda a equipe. Troque quando quiser; não precisa publicar nada.</p>
+  <p class="muted">Aparece na tela do Ponto de toda a equipe até a pessoa fechar no ✕, e no topo da aba Meta. Troque quando quiser; não precisa publicar nada.</p>
   <form id="teamMessageForm" class="tip-form recado-form">
    <label class="tip-desc-label">Recado<textarea id="teamMessageText" rows="2" maxlength="160" placeholder="O resultado não acontece sozinho. É a soma do cuidado de cada um. Vamos juntos! ❤"></textarea></label>
    <div class="recado-suggestions">${TEAM_MESSAGE_SUGGESTIONS.map(t=>`<button type="button" class="recado-chip" data-recado="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join("")}</div>
    <div class="goal-fields recado-fields"><label>Assinatura (opcional)<input id="teamMessageSignature" maxlength="40" placeholder="Ronan e equipe Città"></label></div>
+   <label class="recado-academy"><input type="checkbox" id="teamMessageAcademy"> Mostrar o botão “Começar agora”, que leva às boas-vindas ou à Academia</label>
    <p class="form-error" id="teamMessageError" role="alert"></p>
    <button class="btn btn-dark" type="submit" id="saveTeamMessage">Salvar recado</button> <button class="btn btn-outline" type="button" id="clearTeamMessage">Tirar recado</button>
   </form></div>`;
 }
 async function bindTeamMessageAdmin(){
  const form=document.getElementById("teamMessageForm");if(!form)return;
- const text=document.getElementById("teamMessageText"),sign=document.getElementById("teamMessageSignature"),error=document.getElementById("teamMessageError");
+ const text=document.getElementById("teamMessageText"),sign=document.getElementById("teamMessageSignature"),academy=document.getElementById("teamMessageAcademy"),error=document.getElementById("teamMessageError");
  form.querySelectorAll("[data-recado]").forEach(b=>b.addEventListener("click",()=>{text.value=b.dataset.recado;text.focus();}));
  const save=async(value)=>{const {message,errors}=cleanTeamMessage(value);if(value.text!==""&&errors.length){error.textContent=errors.join(" ");return;}error.textContent="";
-  try{await setDoc(doc(db,"team_message","current"),{text:value.text===""?"":message.text,signature:message.signature,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});error.textContent=value.text===""?"Recado retirado.":"Recado salvo. A equipe já vê na aba Meta.";if(value.text==="")text.value="";}
+  try{await setDoc(doc(db,"team_message","current"),{text:value.text===""?"":message.text,signature:message.signature,academyButton:value.text!==""&&academy.checked,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});error.textContent=value.text===""?"Recado retirado.":"Recado salvo. A equipe já vê na tela do Ponto.";if(value.text===""){text.value="";academy.checked=false;}}
   catch(e){console.error(e);error.textContent="Não foi possível salvar o recado. Verifique se as regras do Firestore foram publicadas.";}};
  form.addEventListener("submit",e=>{e.preventDefault();save({text:text.value,signature:sign.value});});
  document.getElementById("clearTeamMessage").addEventListener("click",()=>save({text:"",signature:sign.value}));
- try{const snap=await getDoc(doc(db,"team_message","current"));if(snap.exists()){text.value=snap.data().text||"";sign.value=snap.data().signature||"";}}catch(e){console.warn(e);}
+ try{const snap=await getDoc(doc(db,"team_message","current"));if(snap.exists()){text.value=snap.data().text||"";sign.value=snap.data().signature||"";academy.checked=snap.data().academyButton===true;}}catch(e){console.warn(e);}
 }
 // Aba Meta separada em "Meta coletiva" (equipe) e "Meta individual" (a própria pessoa). Lembra a escolha na sessão.
 const META_PANE_KEY="rhCittaMetaPane";
