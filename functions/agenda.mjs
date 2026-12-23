@@ -114,6 +114,14 @@ export function reservationChanged(before, after) {
   return ["date","time","name","phone","people","note","status","accessibilityNeeded","accessibilityNotes","tableNumber"].some(key => before[key] !== after[key]);
 }
 
+// A gestão tocou em "Tentar sincronizar"? Compara o horário, não o objeto: cada leitura do Firestore cria um Timestamp
+// novo, e comparar com !== fazia a função se chamar sem parar depois da primeira tentativa (23/12/2026).
+export function syncRetryRequested(before, after) {
+  const millis = value => value == null ? null : typeof value.toMillis === "function" ? value.toMillis() : Number(value);
+  const next = millis(after?.calendarRetryAt);
+  return next !== null && next !== millis(before?.calendarRetryAt);
+}
+
 // A reserva do site acabou de ser cancelada no RH?
 export function becameCancelled(before, after) {
   return Boolean(before && after) && isCalendarManagedReservation(after) && before.status !== "cancelled" && after.status === "cancelled";

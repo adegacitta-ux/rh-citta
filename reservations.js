@@ -11,9 +11,9 @@ import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { buildOperationMonth, staffNeeded, dayTeamSummary, dayUnavailable, staffingPickerRows, scaleNeedNote } from "./operacao-mes.mjs?v=20261223-cadastrosalvo1";
-import { agendaGuests, reservationUnits, customerKey, phoneForName, attendanceOf, canMarkAttendance, askedBeforeNotice, contactFromText } from "./clientes.mjs?v=20261223-cadastrosalvo1";
-import { openCustomers, bindCustomerAutofill, forgetCustomers, loadCustomers } from "./clientes.js?v=20261223-cadastrosalvo1";
+import { buildOperationMonth, staffNeeded, dayTeamSummary, dayUnavailable, staffingPickerRows, scaleNeedNote } from "./operacao-mes.mjs?v=20261223-avisosalvo1";
+import { agendaGuests, reservationUnits, customerKey, phoneForName, attendanceOf, canMarkAttendance, askedBeforeNotice, contactFromText } from "./clientes.mjs?v=20261223-avisosalvo1";
+import { openCustomers, bindCustomerAutofill, forgetCustomers, loadCustomers } from "./clientes.js?v=20261223-avisosalvo1";
 import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261222-convite1";
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";
@@ -846,21 +846,41 @@ function customerButton(item, name, guestIndex = null) {
   return '<button class="customer-link" type="button" data-open-customer="' + escapeHtml(item.id) + '"' + (guestIndex === null ? '' : ' data-guest-index="' + guestIndex + '"') +
     ' aria-label="Abrir cadastro de ' + escapeHtml(name) + '" title="Abrir cadastro do cliente">' + escapeHtml(name) + '</button>';
 }
+// Cadastro salvo a partir da reserva: leva para ela o WhatsApp e o nome que mudaram. A função troca a linha dela na agenda.
+async function saveReservationContact(item, { phone, name }) {
+  const change = {
+    ...(phone && customerKey(item.phone) !== phone ? { phone } : {}),
+    ...(name && name !== item.name ? { name } : {})
+  };
+  if (!Object.keys(change).length) return false;
+  await updateDoc(doc(db, "reservations", item.id), { ...change, updatedAt: serverTimestamp(), ...(item.source === "rh_manual" ? { calendarSyncStatus: "pending" } : {}) });
+  [item, ...currentReservations.filter(entry => entry.id === item.id), ...pendingSite.filter(entry => entry.id === item.id)].forEach(entry => Object.assign(entry, change));
+  forgetCustomers();
+  renderReservationData();
+  renderPendingSite();
+  return true;
+}
 async function openReservationCustomer(id, guestIndex) {
   const item = findSiteReservation(id);
   if (!item) throw new Error("Reserva não encontrada. Atualize a lista.");
-  let contact, onPhone;
+  let contact, onSave;
   if (guestIndex === undefined) {
     contact = { name: item.name || "", phone: onlyDigitsPhone(item.phone) || phoneInText(item.note || item.description) };
+    if (item.source === "rh_manual" || item.source === "site") onSave = change => saveReservationContact(item, change);
   } else {
     const guest = agendaGuests(item)[Number(guestIndex)];
     if (!guest) throw new Error("Não foi possível identificar este grupo.");
     contact = { name: guest.name, phone: guest.phone };
-    // Cadastro novo de quem estava sem telefone: o número digitado também fica na reserva.
-    if (!guest.phone) onPhone = phone => saveGuestInfo(guest, { phone }, { phone });
+    // Quem estava sem telefone: o número do cadastro também fica na reserva. O nome é o da linha no Google e não muda.
+    if (!guest.phone) onSave = async ({ phone }) => {
+      if (guest.phone === phone) return false;
+      await saveGuestInfo(guest, { phone }, { phone });
+      guest.phone = phone;
+      return true;
+    };
   }
   await setReservationView("customers", {
-    ...contact, onPhone, beforeNotice: askedBeforeNotice(item),
+    ...contact, onSave, beforeNotice: askedBeforeNotice(item),
     onBack: () => {
       setReservationView("daily");
       const selector = '[data-open-customer="' + CSS.escape(id) + '"]' + (guestIndex === undefined ? '' : '[data-guest-index="' + guestIndex + '"]');

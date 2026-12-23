@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eventIdFor, buildEvent, buildManualEvent, addHours, isSiteReservation, isRhManualReservation, isSiteEvent, reservationChanged, isValidCalendarDate, becameCancelled, becameConfirmed, eventSummary, calendarCountsByDate, addRhManualReservations } from "./agenda.mjs";
+import { eventIdFor, buildEvent, buildManualEvent, addHours, isSiteReservation, isRhManualReservation, isSiteEvent, reservationChanged, syncRetryRequested, isValidCalendarDate, becameCancelled, becameConfirmed, eventSummary, calendarCountsByDate, addRhManualReservations } from "./agenda.mjs";
 import { parseReservationGuests } from "./reservas-parse.mjs";
 
 const data = { source: "site", date: "2026-12-19", time: "20:00", name: "Maria (Silva)", phone: "19988887777", people: 4, note: "Aniversário (Ana)", status: "pending" };
@@ -268,4 +268,13 @@ test("importar automático: evento igual, mas lido em dobro antes, é corrigido 
   assert.equal(fixed.people, 10);
   assert.equal(importedReservationFields(event, fixed), null);
   assert.equal(importedReservationFields(event, { ...wrong, status: "cancelled" }), null);
+});
+
+test("Tentar sincronizar vale uma vez: o mesmo horário lido de novo não é outro pedido", () => {
+  const at = ms => ({ toMillis: () => ms });
+  assert.equal(syncRetryRequested({}, { calendarRetryAt: at(1) }), true);
+  assert.equal(syncRetryRequested({ calendarRetryAt: at(1) }, { calendarRetryAt: at(2) }), true);
+  assert.equal(syncRetryRequested({ calendarRetryAt: at(1) }, { calendarRetryAt: at(1) }), false);
+  assert.equal(syncRetryRequested({ calendarRetryAt: at(1) }, {}), false);
+  assert.equal(syncRetryRequested({}, {}), false);
 });
