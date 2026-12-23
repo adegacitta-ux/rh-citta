@@ -363,5 +363,8 @@ await check("avisos: inativo NÃO grava", assertFails(setDoc(doc(inactive, "push
 await check("avisos: colaborador apaga os próprios tokens", assertSucceeds(deleteDoc(doc(emp4, "push_tokens/emp4"))));
 
 for (const [s, n] of results) console.log(s, n);
-console.log(results.filter((r) => r[0] === "OK ").length + "/" + results.length);
+const ok = results.filter((r) => r[0] === "OK ").length;
+console.log(ok + "/" + results.length);
 await env.cleanup();
+// Sem isto o processo terminava "com sucesso" mesmo com verificação falhando, e a CI não acusava.
+process.exit(ok === results.length ? 0 : 1);

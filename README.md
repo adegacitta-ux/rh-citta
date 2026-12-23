@@ -67,6 +67,11 @@ Sistema interno de gestão de pessoas do Città Boteco de Vinhos.
 ## Testes isolados da folha
 - Execute `node --test payroll.test.mjs` para validar vigência de tarifas, rateio diário em centavos e fechamento mensal.
 
+## Testes das regras do Firestore
+- Todos os testes de `tests/*.emulator.mjs` rodam no emulador pelo workflow "Testes das regras do Firestore" sempre que `firestore.rules` ou `tests/` mudam (nada toca produção).
+- Para rodar um deles à mão: `npx firebase emulators:exec --only firestore --project demo-rh "node tests/<arquivo>.emulator.mjs firestore.rules"` (precisa de Java 25 e de `firebase`, `@firebase/rules-unit-testing` e `firebase-tools` instalados).
+- Teste novo de regra deve terminar com `process.exit(falhas ? 1 : 0)`, senão a CI não percebe a falha.
+
 ## Publicação
 1. Atualize os arquivos na branch principal do GitHub.
 2. Publique manualmente o conteúdo de `firestore.rules` no Firebase Console > Firestore Database > Rules.

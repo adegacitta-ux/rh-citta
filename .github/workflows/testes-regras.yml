@@ -1,0 +1,54 @@
+name: Testes das regras do Firestore
+
+# Roda TODOS os testes de regras (tests/*.emulator.mjs) no emulador do Firestore,
+# sempre que as regras ou os testes mudam. Nada toca o banco de produção:
+# cada teste usa um projeto "demo-..." que só existe no emulador.
+
+on:
+  pull_request:
+    paths:
+      - "firestore.rules"
+      - "tests/**"
+      - ".github/workflows/testes-regras.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "firestore.rules"
+      - "tests/**"
+      - ".github/workflows/testes-regras.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  regras:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configurar Java (emulador do Firestore)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Instalar dependências dos testes
+        run: |
+          npm init -y
+          npm install --no-save firebase @firebase/rules-unit-testing firebase-tools
+      - name: Testes de regras no emulador Firestore
+        run: |
+          npx firebase emulators:exec --only firestore --project demo-rh-regras '
+            falhas=0
+            for teste in tests/*.emulator.mjs; do
+              echo "::group::$teste"
+              if node "$teste" firestore.rules; then echo "OK: $teste"; else echo "::error::Falhou: $teste"; falhas=$((falhas+1)); fi
+              echo "::endgroup::"
+            done
+            echo "Testes de regras com falha: $falhas"
+            exit $falhas
+          '
