@@ -1,7 +1,7 @@
 // Aba Clientes da tela Reservas (só gestão). Regras puras em clientes.mjs; documentação em docs/RESERVAS-AGENDA.md.
 import { auth, db } from "./firebase.js";
 import { collection, doc, deleteField, documentId, getDocs, setDoc, updateDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { attendanceOf, canMarkAttendance, buildCustomers, customerKey, findCustomer, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart, upcomingBirthdays, birthdayMessage, BIRTHDAY_DAYS, followUps, followUpMessage, followUpDates, followUpRestStart, FOLLOWUP_DAYS } from "./clientes.mjs?v=20261222-opiniao1";
+import { withAgendaGuests, attendanceOf, canMarkAttendance, buildCustomers, customerKey, findCustomer, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart, upcomingBirthdays, birthdayMessage, BIRTHDAY_DAYS, followUps, followUpMessage, followUpDates, followUpRestStart, FOLLOWUP_DAYS } from "./clientes.mjs?v=20261223-presencaagenda1";
 import { formatPhoneBR, whatsappLink, messageLink, formatDateBR, saoPauloToday } from "./reservas-publico.mjs?v=20261221-manualwhats1";
 
 const STATUS = { pending: "a confirmar", confirmed: "confirmada", arrived: "compareceu", cancelled: "cancelada", released: "liberada" };
@@ -9,7 +9,7 @@ const INTRO = "Montado sozinho com os pedidos do site e as reservas do RH que t�
 const ATTENDANCE = { came: "veio", no_show: "não veio" };
 let customers = [];
 let loading = null;
-// Cadastro aberto a partir de uma reserva: { name, phone, beforeNotice, onBack }. null = lista completa.
+// Cadastro aberto a partir de uma reserva: { name, phone, beforeNotice, onBack, onPhone }. null = lista completa.
 let focus = null;
 
 function escapeHtml(value) {
@@ -87,17 +87,20 @@ async function setFeedbackAsked(host, id, asked) {
   item.feedbackAskedAt = asked ? new Date() : null;
   renderFollowUps(host);
   try {
-    await updateDoc(doc(db, "reservations", id), asked
+    const change = asked
       ? { feedbackAskedAt: serverTimestamp(), feedbackAskedBy: auth.currentUser.uid }
-      : { feedbackAskedAt: deleteField(), feedbackAskedBy: deleteField() });
+      : { feedbackAskedAt: deleteField(), feedbackAskedBy: deleteField() };
+    // Grupo da agenda: guarda no próprio grupo. A data também vai na reserva, só para a busca da tela Hoje achá-la.
+    if (item.guestKey) await setDoc(doc(db, "reservations", item.reservationId), { guestInfo: { [item.guestKey]: change }, ...(asked ? { feedbackAskedAt: serverTimestamp() } : {}) }, { merge: true });
+    else await updateDoc(doc(db, "reservations", id), change);
     setMessage(host, "");
   } catch (error) { item.feedbackAskedAt = before; renderFollowUps(host); throw error; }
 }
 // Tela Hoje: lê só as visitas dos últimos dias, os pedidos já feitos e o cadastro de quem veio.
 export async function loadFollowUps() {
   const today = saoPauloToday(), read = snap => snap.docs.map(item => ({ ...item.data(), id: item.id }));
-  const visits = read(await getDocs(query(collection(db, "reservations"), where("attendance", "==", "came"), where("date", "in", followUpDates(today)))));
-  const keys = [...new Set(visits.map(item => customerKey(item.phone)).filter(Boolean))];
+  const visits = read(await getDocs(query(collection(db, "reservations"), where("date", "in", followUpDates(today)))));
+  const keys = [...new Set(withAgendaGuests(visits).filter(item => attendanceOf(item) === "came").map(item => customerKey(item.phone)).filter(Boolean))];
   if (!keys.length) return [];
   const groups = [];
   for (let i = 0; i < keys.length; i += 30) groups.push(keys.slice(i, i + 30));
@@ -152,9 +155,11 @@ async function createCustomer(host, form) {
   const fields = Object.fromEntries(new FormData(form));
   const key = customerKey(fields.phone);
   if (!key) { setMessage(host, "Informe um WhatsApp com DDD.", true); return; }
+  const linkPhone = focus.onPhone;
   await loadCustomers(true);
   const existing = customers.find(item => item.key === key);
   if (existing) {
+    if (linkPhone) await linkPhone(key);
     // Não troca os dados de quem já está cadastrado: abre o cadastro para conferir.
     focus = { ...focus, phone: key, isNew: false };
     render(host);
@@ -162,6 +167,7 @@ async function createCustomer(host, form) {
     return;
   }
   focus = { ...focus, phone: key, isNew: false };
+  if (validateCustomer(fields).error === "" && linkPhone) await linkPhone(key);
   await saveCustomer(host, key, form);
 }
 async function removeCustomer(host, key) {

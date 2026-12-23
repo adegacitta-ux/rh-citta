@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { contactFromText, findCustomer, askedBeforeNotice, attendanceOf, canMarkAttendance, customerKey, buildCustomers, searchCustomers, phoneForName, parseBirthday, formatBirthday, validateCustomer, SITE_CUSTOMERS_SINCE, daysToBirthday, upcomingBirthdays, birthdayKeys, birthdayNotice, birthdayMessage, followUps, followUpDates, followUpNotice, followUpMessage, REVIEW_URL } from "./clientes.mjs";
+import { agendaGuests, contactFromText, findCustomer, askedBeforeNotice, attendanceOf, canMarkAttendance, customerKey, buildCustomers, searchCustomers, phoneForName, parseBirthday, formatBirthday, validateCustomer, SITE_CUSTOMERS_SINCE, daysToBirthday, upcomingBirthdays, birthdayKeys, birthdayNotice, birthdayMessage, followUps, followUpDates, followUpNotice, followUpMessage, REVIEW_URL } from "./clientes.mjs";
 
 const TODAY = "2026-12-28";
 const NEW = new Date("2026-12-24T12:00:00-03:00"), OLD = new Date("2026-12-20T12:00:00-03:00");
@@ -187,4 +187,33 @@ test("depois da visita: aviso e mensagem igual para todos, sem brinde nem nota",
   assert.match(text, /visita no sábado!/);
   assert.ok(text.endsWith(REVIEW_URL));
   assert.doesNotMatch(text, /brinde|desconto|grátis|cortesia|estrela|se gostou/i);
+});
+
+test("grupo da agenda: marcação e telefone por nome; entra no cadastro com telefone, se marcado ou se o telefone foi posto à mão", () => {
+  const event = (description, guestInfo = {}, extra = {}) => ({ id: "g1", name: "RESERVAS", date: TODAY, status: "pending", description, guestInfo, ...extra });
+  const text = "Total RH: 30 pessoas\nBombom - 10 pessoas\nPaula Lima +55 19 99999-1234 - 20 pessoas";
+  assert.deepEqual(agendaGuests(event(text)).map(g => [g.guestKey, g.phone, g.people]), [["bombom#0", "", 10], ["paula lima#0", "19999991234", 20]]);
+  assert.ok(agendaGuests(event(text)).every(g => canMarkAttendance(g, TODAY)));
+  assert.ok(!canMarkAttendance(agendaGuests(event(text, {}, { date: "2026-12-29" }))[0], TODAY));
+  assert.ok(!canMarkAttendance(agendaGuests(event(text, {}, { status: "cancelled" }))[0], TODAY));
+  assert.deepEqual(agendaGuests({ source: "rh_manual", description: text }), []);
+  const customers = info => buildCustomers([event(text, info)], [], TODAY).map(c => [c.name, c.key, c.visits, c.missed]);
+  assert.deepEqual(customers({}), []);
+  assert.deepEqual(customers({ "bombom#0": { attendance: "came" }, "paula lima#0": { attendance: "no_show" } }), [["Paula Lima", "19999991234", 0, 1]]);
+  assert.deepEqual(customers({ "bombom#0": { attendance: "came", phone: "19988887777" } }), [["Bombom", "19988887777", 1, 0]]);
+  assert.deepEqual(customers({ "bombom#0": { phone: "19988887777" } }), [["Bombom", "19988887777", 0, 0]]);
+  // Linha mudou de lugar, de quantidade e ganhou telefone: continua a mesma pessoa. Nomes repetidos não se misturam.
+  const moved = event("Paula Lima - 18 pessoas\nBOMBOM 19 98888-7777 - 12 pessoas\nBombom - 2 pessoas", { "bombom#0": { attendance: "came" } });
+  assert.deepEqual(agendaGuests(moved).map(g => attendanceOf(g)), ["", "came", ""]);
+});
+
+test("grupo da agenda: excluído do cadastro só volta com reserva de outro dia; pede opinião uma vez", () => {
+  const visit = (date, extra = {}) => ({ id: "g" + date, date, status: "pending", description: "Bombom - 10 pessoas", guestInfo: { "bombom#0": { attendance: "came", phone: "19988887777", ...extra } } });
+  const removed = [{ id: "19988887777", removedAt: new Date("2026-12-27T15:00:00-03:00") }];
+  assert.equal(buildCustomers([visit("2026-12-27")], removed, TODAY).length, 0);
+  assert.equal(buildCustomers([visit(TODAY)], removed, TODAY).length, 1);
+  const now = Date.parse(TODAY + "T12:00:00-03:00");
+  const list = extra => followUps(buildCustomers([visit("2026-12-27", extra)], [], TODAY), TODAY, now).map(i => [i.reservationId, i.asked]);
+  assert.deepEqual(list(), [["g2026-12-27|bombom#0", false]]);
+  assert.deepEqual(list({ feedbackAskedAt: new Date(now) }), [["g2026-12-27|bombom#0", true]]);
 });
