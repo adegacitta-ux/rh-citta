@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createAgendaSync, buildDailyAgenda, shiftDates, availabilityDates, handmadeEntry, buildBirthday, birthdayEventId, dailyAgendaEventId, closedDatesChanged, SYNC_DOC } from "./functions/escala-agenda.mjs";
+import { createAgendaSync, buildDailyAgenda, shiftDates, availabilityDates, handmadeEntry, buildBirthday, birthdayEventId, dailyAgendaEventId, closedDatesChanged, upcomingClosedDates, SYNC_DOC } from "./functions/escala-agenda.mjs";
 
 const TODAY = "2026-12-22", D = "2026-12-23";
 const FieldValue = { serverTimestamp: () => "agora", delete: () => undefined };
@@ -203,4 +203,10 @@ test("closedDatesChanged: motivo trocado conta; outras mudanças da página não
   assert.deepEqual(closedDatesChanged({ closedDates: { [D]: "" } }, { closedDates: { [D]: "Natal" } }), [D]);
   assert.deepEqual(closedDatesChanged({ open: true, closedDates: { [D]: "x" } }, { open: false, closedDates: { [D]: "x" } }), []);
   assert.deepEqual(closedDatesChanged(undefined, { open: true }), []);
+});
+
+test("site recebe só as datas fechadas de hoje em diante, e nada mais da configuração", () => {
+  const config = { open: true, maxPeoplePerNight: 80, closedDates: { "2026-12-27": "", "2026-12-21": "Passou", "2026-12-22": " Natal ", lixo: "x" } };
+  assert.deepEqual(upcomingClosedDates(config, TODAY), { "2026-12-22": "Natal", "2026-12-27": "" });
+  assert.deepEqual(upcomingClosedDates(undefined, TODAY), {});
 });
