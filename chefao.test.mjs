@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { BOSS_RULES, BOSSES, battleDay, bossWeek, previousWeek, daysLeft, newBoss, newPhaseFoe, foeInfo, forceNeeded, forceOf, newTrainingFoe, BOOST, addBoost, boostedAt, boostHoursLeft, boostPoints, powerBonus, FORCE_LEVELS, applyAnswer } from "./chefao-regras.mjs";
 import { BOSS_ART, HENCH_COLORS } from "./chefao-arte.mjs";
 import { LEVELS } from "./xp.mjs";
+import { LESSONS_ATENDIMENTO_VENDAS } from "./academia-curso-atendimento-vendas.mjs";
 import { HARD_QUESTIONS, hardCount } from "./functions/chefao-perguntas.mjs";
 import { LESSONS_BOAS_PRATICAS } from "./academia-curso-boas-praticas.mjs";
 import { LESSONS_VINHOS } from "./academia-curso.mjs";
@@ -137,14 +138,14 @@ test("força soma no golpe conforme o nível da capivara", () => {
 });
 
 test("perguntas difíceis: bem formadas, de aulas que existem, com dica que aponta para a aula", () => {
-  const lessons = Object.fromEntries([...LESSONS_BOAS_PRATICAS, ...LESSONS_VINHOS].map((l) => [l.id, l]));
+  const lessons = Object.fromEntries([...LESSONS_BOAS_PRATICAS, ...LESSONS_VINHOS, ...LESSONS_ATENDIMENTO_VENDAS].map((l) => [l.id, l]));
   const all = Object.entries(HARD_QUESTIONS).flatMap(([id, list]) => list.map((x) => ({ ...x, lesson: lessons[id] })));
   assert.equal(new Set(all.map((x) => x.id)).size, all.length);
   for (const x of all) {
     assert.ok(x.lesson, x.id); assert.equal(new Set(x.options).size, 4, x.id); assert.equal(x.correct, 0);
     assert.ok(x.text.length <= 300 && x.options.every((o) => o.length <= 80), x.id);
     const title = x.hint.match(/"(.+?)"/)?.[1];
-    if (title) assert.ok(x.lesson.content.includes("## " + title), `${x.id}: ${title}`);
+    if (title) assert.ok(x.lesson.content.replaceAll('"', "").includes("## " + title), `${x.id}: ${title}`);
   }
   // não dá para acertar só escolhendo a mais comprida
   const longest = all.filter((x) => x.options.slice(1).every((o) => o.length < x.options[0].length)).length;

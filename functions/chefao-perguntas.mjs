@@ -2,9 +2,11 @@
 // parecidas, fases finais com situações de bar, restaurante e wine bar. Tudo sai do conteúdo das aulas.
 // Ficam só no servidor (a pasta functions/ não vai para o site). A PRIMEIRA alternativa é a certa; o app embaralha.
 // Aula sem perguntas aqui (curso novo do RH) usa as perguntas da própria aula.
+import { HARD_VENDAS } from "./chefao-perguntas-vendas.mjs";
 const q = (id, text, options, hint) => ({ id, text, options, correct: 0, hint });
 
 export const HARD_QUESTIONS = {
+  ...HARD_VENDAS,
   // Boas práticas, fase 2
   "bp-alimento-seguro": [
     q("cf-a1", "Qual destas temperaturas de geladeira está certa?", ["4 °C", "7 °C", "9 °C", "12 °C"], 'Reveja "Temperatura certa".'),

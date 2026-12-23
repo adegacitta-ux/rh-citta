@@ -225,22 +225,44 @@ test("andamento do vídeo: grava ao abrir e a cada 10%, nunca desce", async () =
   assert.equal(m.progressAfterWatch(p2, "e", "a1", 10, 3000).lessons.a1.watchPct, 35);
 });
 
-test("curso Boas práticas: entra como rascunho e cada aula passa na validação do RH", async () => {
+test("cursos prontos: entram como rascunho e cada aula passa na validação do RH", async () => {
   const { extraSeedCourses, cleanLesson, cleanCourse } = await import("./academia.mjs");
-  const [{ course, lessons }] = extraSeedCourses();
-  assert.equal(course.status, "draft");
-  assert.equal(cleanCourse(course).errors.length, 0);
-  assert.equal(lessons.length, 4);
-  const ids = new Set();
-  for (const l of lessons) {
-    const r = cleanLesson(l);
-    assert.deepEqual(r.errors, [], l.id);
-    assert.equal(l.questions.length, 10, l.id);
-    for (const q of l.questions) { assert.ok(!ids.has(q.id), q.id); ids.add(q.id); assert.equal(q.options.length, 4); assert.ok(q.correct >= 0 && q.correct < 4, q.id); }
+  const extras = extraSeedCourses();
+  assert.deepEqual(extras.map((x) => x.course.id), ["curso-boas-praticas", "curso-atendimento-vendas"]);
+  // nenhum id repete, nem os do curso inicial
+  const ids = new Set(seedCatalog().lessons.flatMap((l) => [l.id, ...l.questions.map((q) => q.id)]));
+  const unique = (id) => { assert.ok(!ids.has(id), id); ids.add(id); };
+  for (const { course, lessons } of extras) {
+    assert.equal(course.status, "draft");
+    assert.equal(cleanCourse(course).errors.length, 0);
+    assert.equal(lessons.length, 4);
+    for (const l of lessons) {
+      unique(l.id);
+      const r = cleanLesson(l);
+      assert.deepEqual(r.errors, [], l.id);
+      assert.deepEqual(r.lesson.questions, l.questions, l.id + ": nada pode ser cortado pelos limites");
+      assert.equal(l.questions.length, 10, l.id);
+      for (const q of l.questions) { unique(q.id); assert.equal(new Set(q.options).size, 4, q.id); assert.ok(q.correct >= 0 && q.correct < 4, q.id); }
+    }
   }
-  // não colide com os ids do curso inicial
-  const seed = seedCatalog();
-  for (const l of seed.lessons) assert.ok(!lessons.some((x) => x.id === l.id));
+});
+
+test("Atendimento e vendas: as dicas apontam para partes que existem e as perguntas do mapa seguem o formato", async () => {
+  const { extraSeedCourses, cleanLesson } = await import("./academia.mjs");
+  const { HARD_VENDAS } = await import("./functions/chefao-perguntas-vendas.mjs");
+  const lessons = extraSeedCourses().find((x) => x.course.id === "curso-atendimento-vendas").lessons;
+  const plain = (s) => s.replaceAll('"', "");
+  const hintOk = (l, q) => { for (const [, part] of q.hint.matchAll(/"([^"]+)"/g)) assert.ok(plain(l.content).includes("## " + part), `${q.id}: ${part}`); };
+  for (const l of lessons) l.questions.forEach((q) => hintOk(l, q));
+  assert.deepEqual(Object.keys(HARD_VENDAS), lessons.slice(1).map((l) => l.id));
+  const ids = new Set();
+  for (const [id, questions] of Object.entries(HARD_VENDAS)) {
+    const l = lessons.find((x) => x.id === id);
+    assert.equal(questions.length, 8, id);
+    assert.deepEqual(cleanLesson({ ...l, questions }).errors, [], id);
+    assert.deepEqual(cleanLesson({ ...l, questions }).lesson.questions, questions, id);
+    for (const q of questions) { assert.ok(!ids.has(q.id), q.id); ids.add(q.id); assert.equal(q.correct, 0); assert.equal(new Set(q.options).size, 4, q.id); hintOk(l, q); }
+  }
 });
 
 test("cartão do Ponto: escolhe a próxima aula liberada", async () => {

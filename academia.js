@@ -14,7 +14,7 @@ import {
   ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, extraSeedCourses, lessonStates, courseSummary, badgeList,
   earnedBadges, newAttempt, attemptStillValid, progressAfterVideo, mergeProgress, moneyEarned, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX,
   nextLesson, welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, teamProgress, progressAfterWatch, shouldSaveWatch, cleanCourse, cleanLesson, newId, selectQuestions
-} from "./academia.mjs?v=20261222-continuar1";
+} from "./academia.mjs?v=20261223-vendas1";
 import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { PIECES, gearFor, newPieces } from "./capivara-pecas.mjs?v=20261223-pecas1";
 import { pecaSVG } from "./capivara.mjs?v=20261223-pecas1";
