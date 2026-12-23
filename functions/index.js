@@ -455,10 +455,22 @@ export const academiaCorrigir = onCall(async (request) => {
   }
 });
 
+// Aviso da dupla no celular do colega (convite, aceite, sua vez, golpe). Falhou? O jogo segue: tudo aparece na Academia.
+async function avisarDupla(employeeId, { title, body }) {
+  try {
+    const snap = await getFirestore().doc("push_tokens/" + employeeId).get();
+    const tokens = snap.exists ? (snap.data().tokens || []).filter(t => typeof t === "string" && t) : [];
+    if (!tokens.length) return;
+    const res = await getMessaging().sendEachForMulticast({ tokens, data: { title, body, tag: "rh-citta-dupla", url: "./" }, webpush: { headers: { Urgency: "high", TTL: "86400" } } });
+    const dead = tokens.filter((t, i) => !res.responses[i].success && DEAD_TOKEN_CODES.includes(res.responses[i].error?.code));
+    if (dead.length) await snap.ref.update({ tokens: FieldValue.arrayRemove(...dead) });
+  } catch (e) { logger.warn("Aviso da dupla não saiu", { message: e?.message }); }
+}
+
 // Academia: chefão da semana. Sorteia as perguntas, confere cada resposta e desce a vida do chefão da equipe.
 export const chefaoBatalha = onCall(async (request) => {
   try {
-    return await batalhaChefao(getFirestore(), FieldValue, { uid: request.auth?.uid, data: request.data });
+    return await batalhaChefao(getFirestore(), FieldValue, { uid: request.auth?.uid, data: request.data, notify: avisarDupla });
   } catch (e) {
     if (e instanceof AcademyError) throw new HttpsError(e.code, e.message, e.details || null);
     logger.error("chefaoBatalha falhou", { message: e?.message });

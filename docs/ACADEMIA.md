@@ -62,4 +62,12 @@ Jogo da Academia pedido pelo Ronan: a capivara luta em turnos, e a resposta cert
 - **Crescer sem parar**: curso publicado vira mundo novo sozinho; perguntas difíceis do curso entram em `chefao-perguntas.mjs`. Níveis da capivara: `LEVELS` (`xp.mjs`), `FORCE_LEVELS` e as regras do Firestore, juntos.
 - **Chefão novo**: entrada em `BOSSES` (regras, nas duas cópias) e desenho em `BOSS_ART`. Hoje só existe a Barata Gigante.
 - **Publicação, nesta ordem**: 1) funções (`bash scripts/publicar-funcoes.sh`); 2) regras do Firestore; 3) merge (publica o site). Sem as regras, o cartão e o mapa simplesmente não aparecem. Voltar atrás: reverter o merge; as coleções novas não afetam mais nada.
-- **Próxima etapa**: convite ao colega, golpe em dupla, soma das forças e prazo de 48 h.
+
+### Dupla contra o chefão (23/12/2026)
+- **Convite**: na Academia, "Convidar um colega". Vale 24 h; recusar não tem consequência; o mesmo colega pode ser chamado uma vez por dia. Um convite ou dupla por pessoa. A lista mostra só nome curto ("Ana S.") de quem já usa a Academia, e quem está ocupado.
+- **Prazo**: 48 h depois do aceite, sem passar de segunda às 6h, quando o chefão vai embora. Cada um faz a sua batalha normal (uma por dia, com pelo menos um acerto).
+- **Golpe em dupla**: quando o segundo termina, o dano das duas batalhas bate de novo no chefão. Passou do prazo, só o golpe em dupla se perde. Uma dupla completa por semana.
+- **Somar forças**: com a dupla no prazo, uma fase em que faltam até 100 XP abre com a força dos dois. O XP do colega nunca aparece. Fase aberta não tranca de novo.
+- **Avisos no celular**: convite, aceite, "agora é você" e golpe em dupla, só para quem ativou avisos. Nada de lembrete automático; o prazo aparece na tela.
+- **Dados**: campo `duo` em `academy_phases/{pessoa}` dos dois, gravado só pela função na mesma transação (`functions/chefao-dupla.mjs`). Sem coleção nem regra nova. Não mexe em XP, dinheiro ou ponto. Valores em `DUO` (regras).
+- **Publicação**: só a função `chefaoBatalha`, antes do merge. Voltar atrás: reverter o merge.

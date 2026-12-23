@@ -4,16 +4,18 @@
 // Com lessonId, "iniciar" abre a fase daquela aula no mapa: perguntas só dela, contra um capanga com vida
 // própria, quantas vezes a pessoa quiser. "responder" com fase: true responde essa batalha.
 // Com treino: true, "iniciar" abre um treino de 3 perguntas contra um monstrinho; vencer liga o XP turbinado por 48 h.
+// Convite, prazo e golpe em dupla: chefao-dupla.mjs.
 // Por que só aulas já aprovadas: aqui a pessoa fica sabendo na hora se acertou, e isso não pode virar
 // um jeito de descobrir o gabarito da avaliação que ainda vale XP e R$.
 // Grava só academy_boss/{semana} (a equipe lê), academy_phases/{pessoa} (fases conquistadas e períodos de XP turbinado; a pessoa lê) e
 // academy_battles/{pessoa}, {pessoa}_fase e {pessoa}_treino (ninguém lê: têm as respostas).
 // O XP total é lido como força (soma no golpe e abre as fases). Não grava XP nem encosta em dinheiro, ponto nem no progresso das aulas.
+import { DUO_ACTIONS, duplaChefao, forcaDoColega, parteDaDupla } from "./chefao-dupla.mjs";
 import { AcademyError } from "./academia-servidor.mjs";
 import { joinAnswerKey } from "./academia-prova.mjs";
 import { HARD_QUESTIONS, hardCount } from "./chefao-perguntas.mjs";
 import { gearFor } from "./capivara-pecas.mjs";
-import { BOSS_RULES, addBoost, applyAnswer, battleDay, bossWeek, forceNeeded, forceOf, newBoss, newPhaseFoe, newTrainingFoe, powerBonus, previousWeek } from "./chefao-regras.mjs";
+import { BOSS_RULES, addBoost, applyAnswer, battleDay, bossWeek, duoHelps, forceNeeded, forceOf, newBoss, newPhaseFoe, newTrainingFoe, powerBonus, previousWeek } from "./chefao-regras.mjs";
 
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 function pickSome(list, n, rng) {
@@ -59,10 +61,11 @@ async function clockedIn(db, emp) {
   return entry.exists && entry.data().exitAt == null;
 }
 
-export async function batalhaChefao(db, FieldValue, { uid, data, now = Date.now(), rng = Math.random }) {
+export async function batalhaChefao(db, FieldValue, { uid, data, now = Date.now(), rng = Math.random, notify }) {
   const emp = await whoIs(db, uid);
   if (data?.action === "iniciar") return iniciar(db, FieldValue, { emp, now, rng, lessonId: data.lessonId, training: data.treino === true });
-  if (data?.action === "responder") return (data.fase === true || data.treino === true ? responderSolo : responder)(db, FieldValue, { emp, now, training: data.treino === true, ...checkAnswer(data) });
+  if (data?.action === "responder") return (data.fase === true || data.treino === true ? responderSolo : responder)(db, FieldValue, { emp, now, notify, training: data.treino === true, ...checkAnswer(data) });
+  if (DUO_ACTIONS.includes(data?.action)) return duplaChefao(db, FieldValue, { emp, data, now, notify });
   throw new AcademyError("invalid-argument", "Ação inválida.");
 }
 
@@ -100,7 +103,9 @@ async function iniciar(db, FieldValue, { emp, now, rng, lessonId, training }) {
     number = 1 + courses.find((c) => c.id === mine[0].courseId).lessons.slice().sort((a, b) => (a.order || 0) - (b.order || 0)).findIndex((l) => l.id === phase);
     const need = forceNeeded(number), phases = await phasesRef.get(), mineNow = phases.exists ? phases.data() : {};
     if (!mineNow.opened?.[phase] && !mineNow.cleared?.[phase]) {
-      if (force < need) throw new AcademyError("failed-precondition", `Sua capivara ainda não tem força para este capanga. Faltam ${need - force} XP.`, { reason: "forca", force, need });
+      const together = duoHelps(mineNow.duo, need, force, now) ? force + await forcaDoColega(db, mineNow.duo) : force;
+      if (together < need && together > force) throw new AcademyError("failed-precondition", "Mesmo juntando as forças, ainda não dá para este capanga. Junte mais XP e volte.", { reason: "forca", force, need });
+      if (together < need) throw new AcademyError("failed-precondition", `Sua capivara ainda não tem força para este capanga. Faltam ${need - force} XP.`, { reason: "forca", force, need });
       await phasesRef.set({ employeeId: emp, opened: { [phase]: now }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     }
   }
@@ -175,9 +180,11 @@ async function responderSolo(db, FieldValue, { emp, now, index, answer, training
   });
 }
 
-async function responder(db, FieldValue, { emp, now, index, answer }) {
+async function responder(db, FieldValue, { emp, now, index, answer, notify = async () => {} }) {
   const week = bossWeek(now);
-  return db.runTransaction(async (tx) => {
+  let tell = null;
+  const out = await db.runTransaction(async (tx) => {
+    tell = null;
     const battleRef = db.doc(`academy_battles/${emp}`), bossRef = db.doc(`academy_boss/${week}`);
     const [battleSnap, bossSnap] = await Promise.all([tx.get(battleRef), tx.get(bossRef)]);
     const cur = battleSnap.exists ? battleSnap.data() : null;
@@ -191,11 +198,23 @@ async function responder(db, FieldValue, { emp, now, index, answer }) {
       return { turn: null, boss: publicBoss(boss), battle: publicBattle({ ...cur, over: true }) };
     }
     const { battle, turn } = strike(cur, boss, index, answer, now);
-    if (turn.damage) {
+    const duo = battle.over ? await parteDaDupla(db, tx, { emp, damage: battle.damage, now }) : null;
+    if (duo) {
+      const extra = duo.complete ? Math.min(duo.total, boss.hp) : 0;
+      boss.hp -= extra;
+      if (boss.hp <= 0 && !boss.defeatedAt) boss.defeatedAt = now;
+      turn.duo = { name: duo.name, complete: duo.complete, damage: extra, gear: duo.gear };
+      duo.write(FieldValue, extra);
+      tell = duo;
+    }
+    if (turn.damage || turn.duo) {
       if (!battle.counted) { battle.counted = true; boss.fighters = (boss.fighters || 0) + 1; }
       tx.update(bossRef, { hp: boss.hp, fighters: boss.fighters, defeatedAt: boss.defeatedAt || null, updatedAt: FieldValue.serverTimestamp() });
     }
     tx.set(battleRef, { ...battle, updatedAt: FieldValue.serverTimestamp() });
     return { turn, boss: publicBoss(boss), battle: publicBattle(battle) };
   });
+  if (tell) await notify(tell.tell, tell.complete ? { title: "💥 Golpe em dupla!", body: `${tell.me} fechou a dupla com você. Veja a vida do chefão na Academia.` }
+    : { title: `⚔️ ${tell.me} já lutou. Agora é você!`, body: "Faça a sua batalha antes do prazo acabar para soltar o golpe em dupla." });
+  return out;
 }

@@ -2117,6 +2117,9 @@ a.rv-whats{background:#1f8f4e;border-color:#1f8f4e;color:#fff;text-decoration:no
 .cf-node.is-open,.cf-node.is-weak{color:#fff}
 .cf-node.is-locked{color:#5f554b}
 .cf-node:focus-visible{outline:3px solid #2b1512;outline-offset:-4px}
+.cf-duo-card p{margin:0 0 10px;line-height:1.45}.cf-duo{list-style:none;margin:0;padding:0}.cf-duo li{padding:4px 0;color:#5f6673}.cf-duo li.is-done{color:#2f6b3c;font-weight:700}
+.cf-duo-card .emp-btn+.emp-btn{margin-top:8px}
+.cf-pals{display:grid;gap:8px}.cf-pals .btn{min-height:48px;text-align:left}.cf-phase .emp-btn+.emp-btn{margin-top:8px}.cf-pals .btn:disabled{opacity:.55}.cf-box[hidden]{display:none}.cf-pals small{display:block;font-weight:400}
 .cf-force b{display:block;color:#713c36;font-size:17px}
 .cf-force small{color:#6f7580;font-size:13px}
 .cf-phase{max-width:480px;min-height:128px;padding:12px 14px;border:4px solid #2b1512;background:#fff8e7;color:#2b1512}

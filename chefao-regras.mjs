@@ -65,6 +65,31 @@ export function boostPoints(event) {
   const p = Number(event?.points) || 0;
   return event?.status === "active" && BOOST.types.includes(event.eventType) && p > 0 ? Math.max(1, Math.round((p * BOOST.percent) / 100)) : 0;
 }
+// Dupla: um chama o outro, cada um faz a sua batalha no prazo e os dois golpes batem de novo, juntos.
+// Passou do prazo, só se perde o golpe em dupla. Uma dupla completa por semana.
+export const DUO = Object.freeze({ inviteHours: 24, hours: 48, help: 100 }); // help: XP que pode faltar para somar forças numa fase
+/** Hora em que o chefão da semana vai embora (segunda, 6h em Brasília). */
+export const weekEnd = (week) => Date.parse(week + "T09:00:00Z") + 7 * DAY;
+/** Prazo da dupla: 48 h, mas nunca depois que o chefão for embora. */
+export const duoUntil = (week, now, hours = DUO.hours) => Math.min(now + hours * HOUR, weekEnd(week));
+/** Situação de quem lê: livre, enviado, recebido, recusado, ativa, feita ou vencida (acabou o prazo sem os dois). */
+export function duoState(duo, now = Date.now()) {
+  if (!duo?.id || duo.week !== bossWeek(now)) return "livre";
+  if (duo.status === "feita" || duo.status === "recusado") return duo.status;
+  if (duo.status === "ativa") return now < duo.until ? "ativa" : "vencida";
+  return now < duo.until ? (duo.role === "de" ? "enviado" : "recebido") : "livre";
+}
+export const duoBusy = (duo, now) => ["enviado", "recebido", "ativa", "feita"].includes(duoState(duo, now));
+export const hoursLeft = (until, now = Date.now()) => Math.max(0, Math.ceil((until - now) / HOUR));
+/** A dupla soma forças numa fase quando falta pouco e o prazo ainda vale. */
+export function duoHelps(duo, need, force, now = Date.now()) {
+  return ["ativa", "feita"].includes(duoState(duo, now)) && now < duo.until && need > force && need - force <= DUO.help;
+}
+/** Nome curto para os colegas: "Ana S." */
+export function shortName(name) {
+  const p = String(name || "").trim().split(/\s+/).filter(Boolean);
+  return p.length ? p[0].slice(0, 20) + (p.length > 1 ? " " + p[p.length - 1][0].toUpperCase() + "." : "") : "Colega";
+}
 /** Nome e golpes de quem está na tela: o chefão da semana ou o capanga da fase. */
 export function foeInfo(foe) {
   return foe?.phase || foe?.training ? { id: "capanga", name: foe.name, article: foe.training ? "A" : "O", attacks: ["Rasteira", "Antenada", "Chuva de Migalhas"] } : bossById(foe?.bossId);
