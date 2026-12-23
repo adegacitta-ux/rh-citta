@@ -208,7 +208,11 @@ async function responder(db, FieldValue, { emp, now, index, answer, notify = asy
       tell = duo;
     }
     if (turn.damage || turn.duo) {
-      if (!battle.counted) { battle.counted = true; boss.fighters = (boss.fighters || 0) + 1; }
+      if (!battle.counted) {
+        battle.counted = true; boss.fighters = (boss.fighters || 0) + 1;
+        // Pragário: quem acertou o chefão nesta semana ajudou a equipe.
+        tx.set(db.doc(`academy_phases/${emp}`), { employeeId: emp, helped: { [week]: boss.bossId }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      }
       tx.update(bossRef, { hp: boss.hp, fighters: boss.fighters, defeatedAt: boss.defeatedAt || null, updatedAt: FieldValue.serverTimestamp() });
     }
     tx.set(battleRef, { ...battle, updatedAt: FieldValue.serverTimestamp() });

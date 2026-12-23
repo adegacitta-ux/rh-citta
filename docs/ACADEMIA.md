@@ -63,7 +63,7 @@ Jogo da Academia pedido pelo Ronan: a capivara luta em turnos, e a resposta cert
 - **Dificuldade**: fase 1 usa a prova da aula; a 2, duas da aula e três de `functions/chefao-perguntas.mjs`; da 3 em diante, só as difíceis. Curso novo sem perguntas ali usa as da própria aula.
 - **Treino e XP turbinado** (Ronan, 23/12): 3 perguntas contra um monstrinho, 2 acertos vencem. Por 48 h, tarefas do checklist e aulas valem **+20%** de XP. Treinar de novo reinicia o prazo, sem somar outro bônus. Vale a hora em que a tarefa foi feita, não a da aprovação. Descontos, ajustes, reconhecimento, horas e pontualidade ficam de fora. A função `xpTurbinado` (`functions/xp-turbinado.mjs`) grava um evento `training_bonus` por evento de XP e soma o bônus em `xpAwarded` da tarefa, então a correção do RH devolve tudo. Valores em `BOOST` (regras). XP não influencia pagamento, meta nem bônus.
 - **Crescer sem parar**: curso publicado vira mundo novo sozinho; perguntas difíceis do curso entram em `chefao-perguntas.mjs`. Níveis da capivara: `LEVELS` (`xp.mjs`), `FORCE_LEVELS` e as regras do Firestore, juntos.
-- **Chefão novo**: entrada em `BOSSES` (regras, nas duas cópias) e desenho em `BOSS_ART`. Hoje só existe a Barata Gigante.
+- **Chefão novo**: entrada em `BOSSES` (regras, nas duas cópias) e desenho em `BOSS_ART`. Hoje: Barata Gigante, Rato do Estoque e Rolha Maldita, nessa ordem; derrotado, a semana seguinte traz o próximo. Chefão novo também precisa de dica em `pragario.mjs`.
 - **Publicação, nesta ordem**: 1) funções (`bash scripts/publicar-funcoes.sh`); 2) regras do Firestore; 3) merge (publica o site). Sem as regras, o cartão e o mapa simplesmente não aparecem. Voltar atrás: reverter o merge; as coleções novas não afetam mais nada.
 
 ### Dupla contra o chefão (23/12/2026)
@@ -79,3 +79,10 @@ Jogo da Academia pedido pelo Ronan: a capivara luta em turnos, e a resposta cert
 - Anuncia o jogo uma vez para cada pessoa, abaixo do ponto, com botão que abre a Academia. Enquanto está aberto, o cartão "Continuar aula" espera.
 - Conta como visto depois de 1 segundo na tela, ou ao tocar em ✕ ou no botão. Quem já mexeu no jogo não vê. Sem boas-vindas concluídas, espera.
 - "Visto" fica no celular (localStorage). Quem trocar de aparelho sem nunca ter jogado pode ver mais uma vez. Sem coleção nem regra nova.
+
+### Pragário, o álbum das pragas (23/12/2026)
+- Álbum na Academia com 9 pragas: 3 chefões, 5 capangas e a Baratinha do treino. A que falta aparece como sombra, com o que fazer para derrotar; a derrotada mostra o desenho e uma dica curta tirada das aulas.
+- Capanga entra ao vencer a fase daquela cor, em qualquer curso; Baratinha, ao vencer um treino; chefão, quando a pessoa acertou ao menos um golpe na semana e a equipe derrotou ele.
+- Lista e dicas em `pragario.mjs`. O único dado novo é `helped` ({semana: chefão}) em `academy_phases/{pessoa}`, gravado pela função no primeiro acerto de cada batalha. O resto sai do que já existia. Sem regra nova, sem XP nem dinheiro.
+- Quem lutou antes desta versão entra na conta a partir da próxima batalha.
+- **Publicação**: função `chefaoBatalha` antes do merge.
