@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DUO, duoBusy, duoHelps, duoState, duoUntil, hoursLeft, shortName, weekEnd, BOSS_RULES, BOSSES, battleDay, bossWeek, previousWeek, daysLeft, newBoss, newPhaseFoe, foeInfo, forceNeeded, forceOf, newTrainingFoe, BOOST, addBoost, boostedAt, boostHoursLeft, boostPoints, powerBonus, FORCE_LEVELS, applyAnswer } from "./chefao-regras.mjs";
+import { PESTS, caught, helpedWeeks } from "./pragario.mjs";
 import { BOSS_ART, HENCH_COLORS } from "./chefao-arte.mjs";
 import { LEVELS } from "./xp.mjs";
 import { LESSONS_ATENDIMENTO_VENDAS } from "./academia-curso-atendimento-vendas.mjs";
@@ -185,4 +186,19 @@ test("dupla: colega aparece só com nome curto", () => {
   assert.equal(shortName("Ana Maria Souza"), "Ana S.");
   assert.equal(shortName(" Bia "), "Bia");
   assert.equal(shortName(undefined), "Colega");
+});
+
+test("Pragário: todo chefão e todo capanga têm entrada, desenho e dica", () => {
+  assert.equal(PESTS.length, BOSSES.length + HENCH_COLORS + 1);
+  assert.equal(new Set(PESTS.map((p) => p.id)).size, PESTS.length);
+  for (const p of PESTS) assert.ok(p.name && p.tip?.length > 20 && p.how, p.id);
+  for (const b of BOSSES) assert.ok(BOSS_ART[b.id] && PESTS.some((p) => p.id === b.id));
+});
+
+test("Pragário: fase conquistada, treino vencido e chefão derrotado abrem a praga", () => {
+  const courses = [{ lessons: [{ id: "a" }, { id: "b" }] }, { lessons: [{ id: "c" }] }];
+  assert.deepEqual([...caught(null, courses)], []);
+  assert.deepEqual([...caught({ cleared: { b: 1, c: 1, apagada: 1 } }, courses)].sort(), ["capanga1", "capanga2"]);
+  assert.deepEqual([...caught({ boosts: [{ from: 1, until: 2 }] }, courses, ["rato"])].sort(), ["baratinha", "rato"]);
+  assert.deepEqual(helpedWeeks({ helped: { "2026-12-21": "barata", "2027-01-04": "rato" } }).map(([w]) => w), ["2027-01-04", "2026-12-21"]);
 });

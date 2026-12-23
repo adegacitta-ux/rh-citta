@@ -147,7 +147,54 @@ function drawBack() { // cozinha do boteco ao fundo
   return g;
 }
 
-export const BOSS_ART = { barata: () => drawBarata() };
+function drawRato() { // Rato do Estoque: de quepe, com molho de chaves e uma caixa roída
+  const g = grid(100, 84), X = 52;
+  const F = "#8b8791", FD = "#625e69", FL = "#aba7b1", B = "#d9d2cb", BD = "#b5aca6", P = "#e0958f", PD = "#b96a66", EYE = "#fff6dc", CAP = "#8a3b36", CD = "#5e2622", G = "#e6b64c";
+  layer(g, (l) => { l.line([[X + 14, 74], [X + 30, 76], [X + 41, 69], [X + 42, 58], [X + 36, 52], [X + 40, 44]], 3, P); l.line([[X + 16, 76], [X + 30, 78], [X + 42, 71]], 1, PD, [P]); }); // rabo
+  layer(g, (l) => { for (const s of [-1, 1]) { l.ell(X + s * 12, 78, 9, 4, P); l.rect(X + s * 12 - 5, 79, 1, 3, PD); l.rect(X + s * 12, 79, 1, 3, PD); } }); // pés
+  layer(g, (l) => { l.ell(X, 58, 21, 21, F); l.ell(X + 8, 61, 14, 18, FD, [F]); l.ell(X - 15, 53, 3, 9, FL, [F]); l.ell(X - 3, 61, 13, 16, B); l.ell(X + 4, 64, 8, 13, BD, [B]); });
+  for (const [x, y] of [[-8, 56], [-2, 60], [-7, 66], [1, 69]]) g.line([[X + x, y], [X + x + 2, y + 2]], 1, BD, [B]);
+  layer(g, (l) => { for (const [x, r] of [[-17, 9], [17, 10]]) { l.ell(X + x, 17, r, r, F); l.ell(X + x + 1, 18, r - 3.5, r - 3, P); l.ell(X + x + 3, 20, r - 6, r - 5, PD, [P]); } }); // orelhas
+  layer(g, (l) => { l.ell(X, 29, 19, 14, F); l.ell(X + 9, 33, 12, 10, FD, [F]); l.ell(X - 12, 24, 4, 5, FL, [F]); });
+  layer(g, (l) => { l.ell(X - 5, 37, 13, 7, FL); l.ell(X + 1, 40, 8, 4, F, [FL]); }); // focinho
+  layer(g, (l) => l.ell(X - 13, 33, 3.6, 3, P)); g.px(X - 14, 32, "#fff");
+  for (const s of [-1, 1]) { const x = X - 3 + s * 8; g.ell(x, 26, 4.8, 5, LINE); g.ell(x, 26, 3.8, 4, EYE); g.rect(x - 2, 26, 3, 3, "#c22a22"); g.px(x - 1, 27, LINE); g.poly([[x - s * 6, 24], [x + s * 6, 19], [x + s * 6, 22], [x - s * 6, 27]].map(([a, b]) => [a, b - 2]), FD); g.line([[x - s * 5, 24], [x + s * 5, 20]], 1, LINE); }
+  g.poly([[X - 13, 40], [X + 5, 40], [X + 2, 45], [X - 10, 45]], LINE); g.rect(X - 9, 40, 4, 6, EYE); g.rect(X - 4, 40, 4, 6, EYE); g.rect(X - 5, 40, 1, 6, "#c9b98f"); // dentões
+  for (const [a, b, c, d] of [[-17, 36, -30, 33], [-17, 39, -30, 41], [7, 37, 24, 34], [7, 40, 23, 43]]) g.line([[X + a, b], [X + c, d]], 1, LINE);
+  layer(g, (l) => { l.ell(X + 1, 13, 14, 8, CAP); l.rect(X - 14, 14, 31, 8, null); l.ell(X + 8, 12, 7, 6, CD, [CAP]); l.rect(X - 15, 13, 31, 4, CD); l.poly([[X - 15, 14], [X - 24, 18], [X - 13, 19], [X - 4, 17]], CAP); l.rect(X - 3, 7, 5, 4, G); l.rect(X - 1, 8, 1, 2, "#8f5320"); }); // quepe
+  layer(g, (l) => l.line([[X + 17, 50], [X + 29, 47], [X + 34, 36]], 5, F));
+  layer(g, (l) => { l.ell(X + 35, 26, 6, 6, G); l.ell(X + 35, 26, 4, 4, null); for (const [a, b, c] of [[31, 14, "#cfd6da"], [36, 11, G], [41, 15, "#98a3a9"]]) { l.rect(X + a, b, 2, 9, c); l.ell(X + a + 0.5, b, 2.4, 2.4, c); l.rect(X + a + 2, b + 6, 2, 1, c); } }); // chaves
+  layer(g, (l) => l.ell(X + 34, 34, 4, 3.6, P));
+  layer(g, (l) => { l.rect(5, 49, 28, 23, "#c99a5e"); l.rect(25, 49, 8, 23, "#a87b44"); l.rect(5, 49, 28, 3, "#e0b679"); l.rect(16, 49, 5, 23, "#ecd9a8"); l.ell(5, 71, 8, 7, null); l.ell(12, 74, 4, 4, null); l.ell(3, 63, 4, 3, null); }); // caixa roída
+  for (const [x, y] of [[4, 76], [9, 79], [14, 77]]) g.rect(x, y, 2, 2, "#c99a5e");
+  g.line([[23, 60], [30, 60]], 1, "#7a5528"); g.line([[23, 63], [28, 63]], 1, "#7a5528");
+  layer(g, (l) => l.line([[X - 17, 51], [X - 23, 57]], 5, F)); layer(g, (l) => l.ell(X - 23, 58, 4, 3.6, P));
+  return g;
+}
+
+function drawRolha() { // Rolha Maldita: rolha mofada, manchada de vinho, espetada num saca-rolhas
+  const g = grid(100, 84), X = 50;
+  const C = "#d2a06a", CD = "#a87543", CL = "#eac48f", DOT = "#8f5f33", W1 = "#7a1f3d", W2 = "#4f1029", WL = "#a8385c", M = "#7fa35a", MD = "#55783c", EYE = "#fff6dc", ST = "#cfd6da", SD = "#8b979e", LEG = "#5e2622";
+  for (const [x, y, r] of [[13, 22, 3], [20, 12, 2], [84, 14, 3], [90, 25, 2], [8, 37, 2]]) layer(g, (l) => { l.ell(x, y, r, r, M); l.px(x - 1, y - 1, "#b3cf8c"); }); // esporos de mofo
+  layer(g, (l) => { l.ell(X, 78, 36, 5, W1); l.ell(X + 10, 79, 22, 3, W2, [W1]); l.line([[X - 26, 76], [X - 12, 75]], 1, WL, [W1]); }); // poça de vinho
+  layer(g, (l) => { for (const s of [-1, 1]) { l.line([[X + s * 9, 66], [X + s * 11, 76]], 5, LEG); l.ell(X + s * 13, 77, 6, 3, LEG); } });
+  layer(g, (l) => { l.line([[X - 19, 48], [X - 32, 52], [X - 36, 41]], 4, LEG); l.line([[X + 19, 48], [X + 31, 50], [X + 36, 40]], 4, LEG); });
+  layer(g, (l) => { // corpo de cortiça
+    l.rect(X - 20, 20, 41, 44, C); l.ell(X, 64, 20, 6, C); l.rect(X + 8, 20, 13, 46, CD, [C]); l.ell(X + 13, 64, 9, 6, CD, [C]); l.rect(X - 17, 24, 4, 36, CL, [C]);
+    l.ell(X, 20, 20, 6, CL); l.ell(X + 5, 21, 13, 4, C, [CL]);
+  });
+  for (const [x, y, a] of [[-10, 27, 3], [4, 28, 2], [14, 33, 3], [-15, 46, 2], [15, 47, 2], [-4, 52, 1], [11, 55, 3], [-13, 40, 1], [-11, 18, 2], [6, 17, 2]]) { g.rect(X + x, y, a, 1, DOT); g.px(X + x + 1, y + 1, DOT); }
+  g.rect(X - 20, 57, 41, 12, W1, [C, CL, CD, DOT]); g.rect(X + 9, 57, 12, 12, W2, [W1]); for (const [x, h] of [[-17, 5], [-10, 9], [-3, 4], [5, 7], [12, 10], [18, 4]]) { g.rect(X + x, 57 - h, 3, h, x > 8 ? W2 : W1, [C, CL, CD, DOT]); } g.rect(X - 16, 60, 2, 5, WL, [W1]); // mancha subindo
+  for (const [x, y, r] of [[-15, 23, 5], [-19, 28, 3], [16, 25, 4]]) { g.ell(X + x, y, r, r - 1, M, [C, CL, CD, DOT]); g.ell(X + x + 1, y + 1, r / 2, r / 2, MD, [M]); } // mofo
+  for (const s of [-1, 1]) { const x = X + s * 8; g.ell(x, 36, 5, 5.4, LINE); g.ell(x, 36, 4, 4.4, EYE); g.rect(x - s * 2 - 1, 36, 3, 3, "#c22a22"); g.px(x - s * 2, 37, LINE); g.poly([[x - s * 6, 33], [x + s * 6, 27], [x + s * 6, 31], [x - s * 6, 36]].map(([a, b]) => [a, b]), DOT); g.line([[x - s * 6, 34], [x + s * 6, 29]], 1, LINE); }
+  g.poly([[X - 11, 45], [X + 11, 45], [X + 8, 53], [X - 8, 53]], LINE); for (const x of [-9, -4, 1, 6]) g.poly([[X + x, 45], [X + x + 3, 45], [X + x + 1, 49]], EYE); for (const x of [-5, 1]) g.rect(X + x, 51, 3, 2, EYE);
+  layer(g, (l) => { l.rect(X - 1, 8, 3, 13, ST); l.rect(X + 1, 8, 1, 13, SD); l.rect(X - 12, 3, 25, 6, "#8a3b36"); l.rect(X - 12, 7, 25, 2, "#5e2622"); l.rect(X - 10, 4, 8, 1, "#b0605a"); }); // cabo do saca-rolhas
+  layer(g, (l) => { l.poly([[X - 42, 17], [X - 31, 17], [X - 32, 30], [X - 41, 30]], "#e8e6e4"); l.rect(X - 41, 21, 9, 8, W1); l.rect(X - 37, 30, 2, 8, "#e8e6e4"); l.rect(X - 40, 38, 8, 2, "#c9c5c2"); l.rect(X - 40, 19, 1, 7, "#fff"); }); // taça de vinho estragado
+  layer(g, (l) => l.ell(X - 36, 40, 3.6, 3.2, LEG)); layer(g, (l) => { l.ell(X + 37, 38, 4, 4, LEG); });
+  return g;
+}
+
+export const BOSS_ART = { barata: () => drawBarata(), rato: drawRato, rolha: drawRolha };
 const drawFoe = (id, tint) => (tint ? drawBarata(tint) : (BOSS_ART[id] || BOSS_ART.barata)());
 
 export function bake(g, flat) {
@@ -164,4 +211,4 @@ export function buildArt(bossId, gear = {}, tint = 0) {
   return art;
 }
 /** Desenho parado do chefão, para o cartão da Academia. */
-export function bossCanvas(bossId, tint = 0) { return bake(drawFoe(bossId, tint)); }
+export function bossCanvas(bossId, tint = 0, flat) { return bake(drawFoe(bossId, tint), flat); }

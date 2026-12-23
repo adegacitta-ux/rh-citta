@@ -85,7 +85,7 @@ await db.doc("academy_results/bia").set({ employeeId: "bia", lessons: { l1: { pa
 await expectErr("fase de aula não concluída", phase("ana", "l2"), "failed-precondition", "aula");
 await expectErr("fase inventada", phase("ana", "../x"), "invalid-argument");
 await expectErr("sem força para a fase 2", phase("uid-bia", "l2"), "failed-precondition", "forca");
-check("tentativa sem força não libera nada", !(await db.doc("academy_phases/bia").get()).exists);
+check("tentativa sem força não libera nada", !(await db.doc("academy_phases/bia").get()).data()?.opened);
 await db.doc("gamificationProfiles/bia").set({ employeeId: "bia", totalXp: 120 });
 const bossBefore = JSON.stringify(await boss());
 r = await phase("uid-bia", "l2");
@@ -194,6 +194,7 @@ r = await fightAll("ana", [false, false, false], t1);
 check("batalha sem nenhum acerto não conta", !r.turn.duo && (await duoOf("ana")).mine === null);
 r = await fightAll("ana", [true, true, false, false, true], t1 + 24 * H);
 const hpA = (await boss(w2)).hp;
+check("quem acertou o chefão fica marcado para o Pragário", (await db.doc("academy_phases/ana").get()).data().helped[w2] === (await boss(w2)).bossId && !(await db.doc("academy_phases/bia").get()).data()?.helped);
 check("primeiro termina: parte guardada, sem golpe ainda", r.turn.duo?.complete === false && (await duoOf("bia")).theirs === 30 && hpA === 150 && /Agora é você/.test(sent.at(-1)[1]), JSON.stringify([r.turn, hpA]));
 r = await fightAll("uid-bia", [true, false, true, false, true], t1 + 25 * H);
 check("segundo termina: golpe em dupla repete os dois danos", r.turn.duo.complete && r.turn.duo.damage === 60 && (await boss(w2)).hp === 60 && r.boss.hp === 60 && r.turn.duo.name === "Ana S.", JSON.stringify(r));

@@ -1,7 +1,7 @@
 // Chefão da semana — tela da batalha (Academia › Enfrentar o chefão). Só mostra: quem sorteia as perguntas,
 // confere a resposta e desce a vida do chefão é a função chefaoBatalha. Desenhos em chefao-arte.mjs.
-import { BOOST, BOSS_RULES, foeInfo } from "./chefao-regras.mjs?v=20261223-dupla1";
-import { W, H, LINE, OX, OY, buildArt } from "./chefao-arte.mjs?v=20261223-dupla1";
+import { BOOST, BOSS_RULES, foeInfo } from "./chefao-regras.mjs?v=20261223-pragas1";
+import { W, H, LINE, OX, OY, buildArt } from "./chefao-arte.mjs?v=20261223-pragas1";
 import { soundOn } from "./som.mjs?v=20261214-som1";
 
 const FONT = "https://fonts.googleapis.com/css2?family=VT323&display=swap";
