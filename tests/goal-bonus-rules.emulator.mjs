@@ -18,6 +18,7 @@ const previous = ym(prevDate.getUTCFullYear(), prevDate.getUTCMonth() + 1);
 const nextDate = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 15));
 const next = ym(nextDate.getUTCFullYear(), nextDate.getUTCMonth() + 1);
 
+await env.clearFirestore(); // pode rodar de novo no mesmo emulador
 await env.withSecurityRulesDisabled(async (ctx) => {
   const db = ctx.firestore();
   await setDoc(doc(db, "admins/admin"), { active: true });

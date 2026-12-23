@@ -9,6 +9,7 @@ const env = await initializeTestEnvironment({
   projectId: "demo-rh-ajustes",
   firestore: { rules: readFileSync(process.argv[2], "utf8"), host: "127.0.0.1", port: 8080 },
 });
+await env.clearFirestore(); // pode rodar de novo no mesmo emulador
 await env.withSecurityRulesDisabled(async (ctx) => {
   const db = ctx.firestore();
   await setDoc(doc(db, "admins/admin"), { active: true });
