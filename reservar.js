@@ -20,9 +20,16 @@ $("addressLink").href = ADDRESS_URL;
 function escapeHtml(value) {
   return String(value == null ? "" : value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
-function showError(text) {
+function showError(text, offerWhatsApp = false) {
   message.className = "rv-msg error";
   message.textContent = text;
+  if (!offerWhatsApp) return;
+  const link = document.createElement("a");
+  link.href = $("unavailableLink").href;
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.textContent = "peça pelo WhatsApp";
+  message.append(link, ".");
 }
 function clearError() { message.className = ""; message.textContent = ""; }
 
@@ -75,7 +82,12 @@ async function start() {
     const snap = await getDoc(doc(db, "reservation_public", "config"));
     config = normalizeConfig(snap.exists() ? snap.data() : null);
   } catch (error) {
+    // Sem a configuração não dá para saber se as reservas estão abertas: em vez de dizer que estão
+    // fechadas, oferece o WhatsApp (ex.: navegador que bloqueia a verificação de robôs).
     console.error("config", error);
+    $("loadingNote").hidden = true;
+    $("unavailableNote").hidden = false;
+    return;
   }
   today = saoPauloToday();
   renderFaq();
@@ -146,7 +158,7 @@ form.addEventListener("submit", async event => {
     console.error("reserva", error);
     delete bookedByDate[data.date];
     delete calendarByDate[data.date];
-    showError("Não foi possível enviar o pedido agora. Confira os dados e tente de novo em instantes.");
+    showError("Não foi possível enviar o pedido agora. Tente de novo em instantes ou ", true);
     button.disabled = false;
     button.textContent = "Pedir reserva";
   }

@@ -7,13 +7,14 @@
 // 2c) todo dia ao meio-dia -> lembrete a quem está escalado para amanhã e não respondeu (lembreteEscalaVespera);
 // 2d) escala ou indisponibilidade mudou -> agenda "RH Città — Freelancers" (e conferência de hora em hora);
 // 2e) terça às 15h -> lembrete a quem começou um curso da Academia e parou há 7 dias (lembreteAcademiaSemanal);
+// 2f) site cittaboteco.com.br pergunta os dias sem expediente (diasFechados, público, só leitura);
 // 3) Academia: corrige a avaliação no servidor e credita XP e R$ por aula (academiaCorrigir).
 // A agenda precisa estar compartilhada com a conta de serviço da função ("Fazer alterações nos eventos").
 // Passo a passo: docs/RESERVAS-AGENDA.md
 import { setGlobalOptions } from "firebase-functions/v2";
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret, defineString } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { initializeApp } from "firebase-admin/app";
@@ -28,7 +29,7 @@ import { enviarReservaEmail } from "./reserva-email.mjs";
 import { escalaNotice, recentNewShifts } from "./escala-aviso.mjs";
 import { enviarLembretes } from "./escala-lembrete.mjs";
 import { enviarLembretesAcademia } from "./academia-lembrete.mjs";
-import { createAgendaSync, shiftDates, availabilityDates, closedDatesChanged } from "./escala-agenda.mjs";
+import { createAgendaSync, shiftDates, availabilityDates, closedDatesChanged, upcomingClosedDates, CLOSED_DOC } from "./escala-agenda.mjs";
 import { corrigirAvaliacao, AcademyError } from "./academia-servidor.mjs";
 import { updateReservationDescription } from "./reservas-diarias.mjs";
 // Cópia local: o deploy envia só a pasta functions/ (um import de "../" quebraria todas as funções).
@@ -418,6 +419,20 @@ export const sincronizarAgendaFreelancers = onDocumentWritten({ document: "app_s
 
 export const conferirAgendaFreelancers = onSchedule({ schedule: "every 60 minutes", timeZone: TIME_ZONE, timeoutSeconds: 300 }, () =>
   copiarEscala("conferência", sync => sync.syncAll(todaySP())));
+
+// O site cittaboteco.com.br mostra os dias sem expediente. Ele não tem App Check, e o Firestore passa a
+// exigir o token; por isso lê daqui, e não direto do banco. Devolve só data e motivo, que já são públicos.
+// invoker "public": endereço aberto, sem login. O cache de 5 min poupa leituras.
+export const diasFechados = onRequest({ cors: true, invoker: "public" }, async (req, res) => {
+  if (req.method !== "GET") { res.set("Allow", "GET").status(405).json({ error: "method" }); return; }
+  try {
+    const config = await getFirestore().doc(CLOSED_DOC).get();
+    res.set("Cache-Control", "public, max-age=300").json({ closedDates: upcomingClosedDates(config.data(), todaySP()) });
+  } catch (e) {
+    logger.error("diasFechados falhou", { message: e?.message });
+    res.set("Cache-Control", "no-store").status(500).json({ error: "internal" });
+  }
+});
 
 // Academia: o celular manda as respostas; a nota, o XP e o R$ por aula saem daqui (gabarito só no servidor).
 export const academiaCorrigir = onCall(async (request) => {
