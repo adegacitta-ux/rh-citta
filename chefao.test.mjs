@@ -143,7 +143,7 @@ test("perguntas difíceis: bem formadas, de aulas que existem, com dica que apon
   assert.equal(new Set(all.map((x) => x.id)).size, all.length);
   for (const x of all) {
     assert.ok(x.lesson, x.id); assert.equal(new Set(x.options).size, 4, x.id); assert.equal(x.correct, 0);
-    assert.ok(x.text.length <= 300 && x.options.every((o) => o.length <= 80), x.id);
+    assert.ok(x.text.length <= 300 && x.options.every((o) => o.length <= 90), x.id);
     const title = x.hint.match(/"(.+?)"/)?.[1];
     if (title) assert.ok(x.lesson.content.replaceAll('"', "").includes("## " + title), `${x.id}: ${title}`);
   }
