@@ -57,3 +57,12 @@ test("pedido do site a confirmar aparece na agenda como aguardando confirmação
   const second = updateReservationDescription(first.description, first.lines, "t1", { ...base, status: "confirmed" });
   assert.equal(second.description, "Teste - 2 pessoas (WhatsApp 19988887777)");
 });
+
+test("linha mudada à mão no Google é trocada ou removida, sem deixar cópia", () => {
+  const lines = { r1: "Ana - 3 pessoas (WhatsApp 19900000001)", r2: "Bia - 3 pessoas (WhatsApp 19900000002)" };
+  const text = "Carlos - 4 pessoas\nAna - 3 pessoas · WhatsApp 19900000001\nBia - 3 pessoas (WhatsApp 19900000002)";
+  const edited = updateReservationDescription(text, lines, "r1", { name: "Ana", people: 3, phone: "19900000001", tableNumber: "5" });
+  assert.equal(edited.description, "Carlos - 4 pessoas\nBia - 3 pessoas (WhatsApp 19900000002)\nAna - 3 pessoas (WhatsApp 19900000001 · Mesa 5)");
+  const removed = updateReservationDescription(text, lines, "r1", {}, true);
+  assert.equal(removed.description, "Carlos - 4 pessoas\nBia - 3 pessoas (WhatsApp 19900000002)");
+});

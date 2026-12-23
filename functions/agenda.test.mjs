@@ -258,3 +258,14 @@ test("RESERVAS duplicado no dia: usa sempre o da equipe, nunca o criado pela fun
   assert.equal(pickDailyReservationsEvent([funcao, singular], "2026-12-21"), singular);
   assert.equal(pickDailyReservationsEvent([{ id: "z", summary: "Reserva Maria", status: "confirmed" }], "2026-12-21"), null);
 });
+
+test("importar automático: evento igual, mas lido em dobro antes, é corrigido uma vez", () => {
+  const event = daily({ description: "Marcos - 10 pessoas\nAna - 3 pessoas · WhatsApp 19900000001",
+    extendedProperties: { private: { rhCittaReservationLines: JSON.stringify({ s1: "Ana - 3 pessoas (WhatsApp 19900000001)" }) } } });
+  const wrong = { ...importedReservationFields(event, null), description: event.description, people: 13, peopleParsed: 13 };
+  const fixed = importedReservationFields(event, wrong);
+  assert.equal(fixed.description, "Marcos - 10 pessoas");
+  assert.equal(fixed.people, 10);
+  assert.equal(importedReservationFields(event, fixed), null);
+  assert.equal(importedReservationFields(event, { ...wrong, status: "cancelled" }), null);
+});

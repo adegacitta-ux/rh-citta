@@ -1,3 +1,5 @@
+import { findRhLines } from "./reservas-parse.mjs";
+
 export function reservationDescriptionLine(data) {
   const name = String(data.name || "Cliente").trim();
   const people = Number(data.people) || 0;
@@ -14,7 +16,12 @@ export function reservationDescriptionLine(data) {
 export function updateReservationDescription(description, storedLines, id, data, remove = false) {
   const lines = storedLines && typeof storedLines === "object" ? { ...storedLines } : {};
   const previousLine = lines[id];
-  const next = String(description || "").split(/\r?\n/).filter(line => !previousLine || line !== previousLine);
+  const current = String(description || "").split(/\r?\n/);
+  // A linha desta reserva pode ter sido mudada à mão no Google: troca ou remove a mesma, sem deixar uma cópia.
+  // As linhas das outras reservas do RH ficam fora da procura.
+  const others = findRhLines(current, Object.entries(lines).filter(([key, line]) => key !== id && typeof line === "string").map(([, line]) => line));
+  const mine = previousLine ? findRhLines(current.map((line, index) => others.has(index) && line !== previousLine ? "" : line), [previousLine]) : new Set();
+  const next = current.filter((line, index) => !mine.has(index));
   if (remove) {
     delete lines[id];
   } else {

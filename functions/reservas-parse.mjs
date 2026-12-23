@@ -1,10 +1,22 @@
 // Separa o texto de uma reserva do Google Calendar em uma linha por grupo.
 // Ex.: "CAROL - 16 PESSOAS (PARTE SUPERIOR) Carlos e Catarina - 16 pessoas (área descoberta) Sueli - 2 pessoas"
 // → [{ name: "CAROL", people: 16, note: "PARTE SUPERIOR" }, { name: "Carlos e Catarina", people: 16, note: "área descoberta" }, ...]
-const ENTRY = /([^\n]*?)[\s\-–—:,;|]*(\d{1,3})\s*(?:pessoas?|pax|adultos?|clientes?)\b[\s.,;]*(?:\(([^)]*)\))?/giu;
+const ENTRY = /([^\n]*?)[\s\-–—:,;|]*(\d{1,3})\s*(?:pessoas?|pax|adultos?|clientes?)\b[\s.,;]*(?:\((?!\d{2}\)[ \t]*\d)([^)]*)\))?/giu;
 
 function clean(text) {
   return String(text || "").replace(/\s+/g, " ").replace(/^[\s\-–—:,;|•*]+|[\s\-–—:,;|•*]+$/g, "").trim();
+}
+
+// Contato escrito depois da quantidade, fora de parênteses ("Ana - 3 pessoas · WhatsApp 19 99999-0000").
+// É observação daquele grupo, nunca o nome de outro. Na mesma linha, ou sozinho na linha de baixo; 10 a 13 dígitos.
+const PHONE = "\\+?\\(?\\d(?:[ \\t().-]*\\d){9,12}(?!\\d)";
+const CONTACT = "(?:(?:whats\\s?app|whats|zap|telefone|tel|fone|celular|cel)\\b[ \\t.:]*)?" + PHONE;
+const TRAILING_CONTACT = new RegExp("[ \\t.·•\\-–—|,;:]*(?:(" + CONTACT + ")|\\n\\s*(" + CONTACT + ")[ \\t]*(?=\\n|$))", "iuy");
+const ANY_CONTACT = new RegExp(CONTACT, "giu");
+
+/** Tira telefone (e a palavra "WhatsApp" antes dele) de um texto que a equipe vai ver. */
+export function withoutPhone(text) {
+  return clean(String(text || "").replace(ANY_CONTACT, " ").replace(/\(\s*\)/g, " "));
 }
 
 export function parseReservationGuests(text) {
@@ -21,7 +33,14 @@ export function parseReservationGuests(text) {
   while ((match = ENTRY.exec(source))) {
     const people = Number(match[2]);
     if (!people) continue;
-    entries.push({ name: clean(match[1]), people, note: clean(match[3]) });
+    const entry = { name: clean(match[1]), people, note: clean(match[3]) };
+    entries.push(entry);
+    TRAILING_CONTACT.lastIndex = match.index + match[0].trimEnd().length;
+    const contact = TRAILING_CONTACT.exec(source);
+    if (contact) {
+      entry.note = [entry.note, clean(contact[1] || contact[2])].filter(Boolean).join(" · ");
+      ENTRY.lastIndex = TRAILING_CONTACT.lastIndex;
+    }
     last = ENTRY.lastIndex;
   }
   if (!entries.length) return [];
@@ -35,17 +54,18 @@ export function parseReservationGuests(text) {
 export function reservationStaffItems(reservation) {
   const guests = parseReservationGuests(withoutTotalLine(reservation.description || ""));
   if (guests.length) {
-    return guests.filter(guest => guest.name || guest.people).map((guest, index) => ({
+    return guests.map((guest, index) => ({ guest: { ...guest, name: withoutPhone(guest.name) }, index }))
+      .filter(({ guest }) => guest.name || guest.people).map(({ guest, index }) => ({
       id: String(reservation.id) + ":grupo:" + index,
       reservationId: String(reservation.id),
-      name: String(guest.name || reservation.name || "Reserva").slice(0, 80),
+      name: String(guest.name || withoutPhone(reservation.name) || "Reserva").slice(0, 80),
       people: Number.isInteger(guest.people) && guest.people > 0 ? guest.people : null,
       tableNumber: String(reservation.guestTables?.[index]?.tableNumber || (guests.length === 1 ? reservation.tableNumber : "") || "").trim().slice(0, 20)
     }));
   }
   return [{
     id: String(reservation.id), reservationId: String(reservation.id),
-    name: String(reservation.name || "Reserva").slice(0, 80),
+    name: String(withoutPhone(reservation.name) || "Reserva").slice(0, 80),
     people: Number.isInteger(Number(reservation.people)) && Number(reservation.people) > 0 ? Number(reservation.people) : null,
     tableNumber: String(reservation.tableNumber || "").trim().slice(0, 20)
   }];
@@ -83,11 +103,45 @@ function descriptionLines(description) {
     .split("\n");
 }
 
-/** Só o que a equipe digitou no evento: tira as linhas escritas pelo RH. */
+function lineGuest(line) {
+  const groups = parseReservationGuests(line);
+  if (groups.length !== 1 || !groups[0].people) return null; // linha com vários grupos: não dá para decidir
+  const name = groups[0].name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const digits = ((String(line).match(ANY_CONTACT) || [])[0] || "").replace(/\D/g, "");
+  return { name, people: groups[0].people, phone: digits.length > 11 ? digits.replace(/^55/, "") : digits };
+}
+
+/** As duas linhas são a mesma reserva? Mesma quantidade e mesmo telefone; sem os dois telefones, mesmo nome. */
+export function sameReservationLine(a, b) {
+  const one = lineGuest(a), two = lineGuest(b);
+  if (!one || !two || one.people !== two.people) return false;
+  if (one.phone && two.phone) return one.phone === two.phone;
+  return Boolean(one.name) && one.name === two.name;
+}
+
+/**
+ * Posição, em `lines`, de cada linha escrita pelo RH. Primeiro o texto exato; se a linha foi mudada à mão
+ * no Google (parênteses, observação), a que tiver a mesma reserva. Sem isso ela contava duas vezes (23/12/2026).
+ */
+export function findRhLines(lines, synced) {
+  const wanted = (synced || []).map(line => line.trim());
+  const exact = new Set(wanted);
+  const found = new Set();
+  lines.forEach((line, index) => { if (exact.has(line.trim())) found.add(index); });
+  const present = new Set([...found].map(index => lines[index].trim()));
+  for (const line of wanted) {
+    if (present.has(line)) continue;
+    const index = lines.findIndex((candidate, i) => !found.has(i) && sameReservationLine(candidate, line));
+    if (index >= 0) found.add(index);
+  }
+  return found;
+}
+
+/** Só o que a equipe digitou no evento: tira as linhas escritas pelo RH, mesmo se mudadas à mão. */
 export function manualDescription(event) {
-  const synced = new Set(rhSyncedLines(event).map(line => line.trim()));
   const lines = descriptionLines(event && event.description);
-  return lines.filter(line => !synced.has(line.trim())).join("\n").replace(/^\n+|\n+$/g, "");
+  const fromRh = findRhLines(lines, rhSyncedLines(event));
+  return lines.filter((line, index) => !fromRh.has(index)).join("\n").replace(/^\n+|\n+$/g, "");
 }
 
 /** O evento só tem linhas do RH (nada digitado pela equipe)? */
@@ -121,8 +175,8 @@ export function manualPeople(event) {
 
 /** Nova descrição do evento: parte digitada (editada no RH) + as linhas do RH que estão no evento agora. */
 export function mergeManualDescription(manualText, event) {
-  const current = new Set(descriptionLines(event && event.description).map(line => line.trim()));
-  const keep = rhSyncedLines(event).filter(line => current.has(line.trim()));
+  const lines = descriptionLines(event && event.description);
+  const keep = [...findRhLines(lines, rhSyncedLines(event))].sort((a, b) => a - b).map(index => lines[index].trim());
   return [String(manualText || "").replace(/^\n+|\n+$/g, ""), ...keep].filter(Boolean).join("\n");
 }
 
