@@ -228,14 +228,14 @@ test("andamento do vídeo: grava ao abrir e a cada 10%, nunca desce", async () =
 test("cursos prontos: entram como rascunho e cada aula passa na validação do RH", async () => {
   const { extraSeedCourses, cleanLesson, cleanCourse } = await import("./academia.mjs");
   const extras = extraSeedCourses();
-  assert.deepEqual(extras.map((x) => x.course.id), ["curso-boas-praticas", "curso-atendimento-vendas"]);
+  assert.deepEqual(extras.map((x) => x.course.id), ["curso-boas-praticas", "curso-atendimento-vendas", "curso-etiquetas"]);
   // nenhum id repete, nem os do curso inicial
   const ids = new Set(seedCatalog().lessons.flatMap((l) => [l.id, ...l.questions.map((q) => q.id)]));
   const unique = (id) => { assert.ok(!ids.has(id), id); ids.add(id); };
   for (const { course, lessons } of extras) {
     assert.equal(course.status, "draft");
     assert.equal(cleanCourse(course).errors.length, 0);
-    assert.equal(lessons.length, 4);
+    assert.equal(lessons.length, course.id === "curso-etiquetas" ? 2 : 4);
     for (const l of lessons) {
       unique(l.id);
       const r = cleanLesson(l);
@@ -276,6 +276,31 @@ test("texto corrigido só entra em rascunho que o RH não editou", async () => {
   assert.deepEqual(ids(cat("published", at)), [], "publicado");
   assert.deepEqual(ids(cat("draft", at, lessons[0].content)), [], "já igual");
   assert.deepEqual(ids({ courses: [], lessons: [] }), []);
+});
+
+test("Etiquetas: dicas apontam para partes que existem e a etiqueta vira quadro seguro", async () => {
+  const { extraSeedCourses, renderLessonContent } = await import("./academia.mjs");
+  const plain = (s) => s.replaceAll('"', "");
+  for (const l of extraSeedCourses().find((x) => x.course.id === "curso-etiquetas").lessons) {
+    for (const q of l.questions) for (const [, part] of q.hint.matchAll(/"([^"]+)"/g)) assert.ok(plain(l.content).includes("## " + part), `${q.id}: ${part}`);
+    assert.doesNotMatch(renderLessonContent(l.content), /<p>\|/, l.id);
+  }
+  const html = renderLessonContent("- a\n| Produto: <b>x</b>\n| Usar até: 12/01\nfim\n| A: 1");
+  assert.equal(html, '<ul><li>a</li></ul>\n<dl class="ac-label"><div><dt>Produto</dt><dd>&lt;b&gt;x&lt;/b&gt;</dd></div><div><dt>Usar até</dt><dd>12/01</dd></div></dl>\n<p>fim</p>\n<dl class="ac-label"><div><dt>A</dt><dd>1</dd></div></dl>');
+});
+
+test("aula 2 de Boas práticas: corrige só os números antigos e respeita o que o RH editou", async () => {
+  const { extraSeedCourses, fixedBoasPraticas } = await import("./academia.mjs");
+  const id = "bp-alimento-seguro";
+  const now = extraSeedCourses()[0].lessons.find((l) => l.id === id);
+  assert.equal(fixedBoasPraticas(now), null, "o texto novo já sai certo");
+  assert.match(now.content, /75 °C/); assert.match(now.content, /3 dias/);
+  const old = "Do RH.\n- **Cozinhar**: o centro do alimento precisa chegar a **70 °C**.\n> dura no máximo **5 dias**, se a casa não definir prazo menor. Fim";
+  const fixed = fixedBoasPraticas({ id, content: old });
+  assert.match(fixed, /^Do RH\.\n.*75 °C/); assert.match(fixed, /\*\*3 dias\*\*.*Fim$/);
+  assert.equal(fixedBoasPraticas({ id, content: fixed }), null, "não repete");
+  assert.equal(fixedBoasPraticas({ id, content: "Na casa, 4 dias." }), null);
+  assert.equal(fixedBoasPraticas({ id: "outra", content: old }), null);
 });
 
 test("cartão do Ponto: escolhe a próxima aula liberada", async () => {

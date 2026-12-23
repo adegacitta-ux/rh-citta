@@ -1,6 +1,7 @@
 // Academia Città — conteúdo do curso "Boas práticas na cozinha e no salão".
 // Mesmo formato de academia-curso.mjs: "## " título, "> " dica, ">> " exemplo prático, "- " / "1. " listas, **negrito**.
-// Base da parte de cozinha: RDC 216/2004 da Anvisa (boas práticas para serviços de alimentação).
+// Base da parte de cozinha: RDC 216/2004 da Anvisa e as portarias CVS 5/2013 e CVS 3/2026 de São Paulo (a mais rígida).
+// Mudou número na aula 2? Ver também BOAS_PRATICAS_FIXES em academia.mjs, que corrige a aula já gravada.
 // Conteúdo INICIAL: entra no Firestore como RASCUNHO quando o RH abre a Academia; o RH revisa e publica.
 export const COURSE_BOAS_PRATICAS = {
   id: 'curso-boas-praticas',
@@ -68,9 +69,9 @@ Alimento cru (carne, frango, ovo, verdura sem higienizar) pode ter bactérias qu
 
 ## Temperatura certa
 Bactéria cresce rápido entre **5 °C e 60 °C**. Por isso:
-- **Frio**: geladeira abaixo de **5 °C**; congelado a **-18 °C** ou menos.
+- **Frio**: geladeira a **4 °C** ou menos; congelado a **-18 °C** ou menos.
 - **Quente**: prato pronto mantido acima de **60 °C**, por no máximo **6 horas**.
-- **Cozinhar**: o centro do alimento precisa chegar a **70 °C**.
+- **Cozinhar**: o centro do alimento precisa chegar a **75 °C**.
 - **Esfriar**: de 60 °C até 10 °C em **até 2 horas**, depois para a geladeira. Não deixe panela esfriando na bancada a tarde toda.
 
 > Descongele na geladeira (ou no micro-ondas, se for cozinhar logo em seguida). Nunca em cima da pia. Descongelou, não volta para o freezer.
@@ -83,7 +84,7 @@ Todo alimento aberto, porcionado ou preparado na casa ganha **etiqueta** com:
 
 Sem etiqueta, não dá para saber se ainda está bom: **na dúvida, não use** e avise o responsável.
 
-> Prato preparado e guardado na geladeira (4 °C ou menos) dura no máximo **5 dias**, se a casa não definir prazo menor. Produto industrializado aberto segue o que o fabricante diz no rótulo ("após aberto, consumir em…").
+> Prato preparado e guardado na geladeira (4 °C ou menos) dura no máximo **3 dias**; peixe e camarão, **1 dia**. Se a casa definir prazo menor, vale o da casa. Produto industrializado aberto segue o que o fabricante diz no rótulo ("após aberto, consumir em…").
 
 ## Primeiro que vence, primeiro que sai
 Ao guardar mercadoria nova, coloque **atrás** (ou embaixo) do que já estava. Assim o que vence antes é usado antes. Isso evita desperdício e produto vencido escondido no fundo.
