@@ -16,10 +16,10 @@ test("soma horas do ponto e a parte da taxa por dia", () => {
   });
   const day = rows[0].days[0];
   assert.equal(day.hours, 4.22);
-  assert.equal(day.hourAmount, 63.3);
+  assert.equal(day.hourAmount, 63.25); // 253 min × R$ 15, pelos minutos exatos
   assert.equal(day.serviceAmount, 12);
-  assert.equal(day.totalAmount, 75.3);
-  assert.equal(rows[0].payableTotal, 75.3);
+  assert.equal(day.totalAmount, 75.25);
+  assert.equal(rows[0].payableTotal, 75.25);
   assert.equal(day.serviceMissing, false);
 });
 
