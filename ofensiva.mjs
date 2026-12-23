@@ -1,7 +1,7 @@
 // Ofensiva da Academia (Ronan, 23/12/2026): semanas seguidas com uma aula aprovada ou um treino vencido.
 // Regras puras, testadas em ofensiva.test.mjs. Não vale XP nem dinheiro; a contagem sai do que o servidor já gravou.
 // A semana é a do chefão (segunda, 6h, até a noite de domingo). Semana com a casa fechada não conta nem quebra.
-import { BOOST, bossWeek, previousWeek } from "./chefao-regras.mjs?v=20261223-ofensiva1";
+import { BOOST, bossWeek, previousWeek } from "./chefao-regras.mjs?v=20261223-cozinha1";
 
 export const STREAK = Object.freeze({ helmet: 4, closedDays: 3 }); // semanas para o elmo; dias sem expediente que pausam a semana
 const HOUR = 3600 * 1000, DAY = 24 * HOUR;

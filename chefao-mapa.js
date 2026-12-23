@@ -2,8 +2,8 @@
 // Pixel art própria do Città. mapPhases (pura, testada em chefao.test.mjs) diz o estado de cada parada:
 //   weak = aula aprovada, mas falta força (XP) para o capanga
 //   won = fase conquistada · open = aula aprovada, batalha liberada · next = aula a fazer · locked = aula ainda fechada
-import { forceNeeded } from "./chefao-regras.mjs?v=20261223-ofensiva1";
-import { grid, layer, bake, LINE } from "./chefao-arte.mjs?v=20261223-ofensiva1";
+import { forceNeeded } from "./chefao-regras.mjs?v=20261223-cozinha1";
+import { grid, layer, bake, LINE } from "./chefao-arte.mjs?v=20261223-cozinha1";
 
 export function mapPhases(rows = [], { cleared = {}, opened = {}, force = 0 } = {}) {
   return rows.map((r, i) => {
