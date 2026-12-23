@@ -157,3 +157,54 @@ test("removeManualGuestLine remove a linha escolhida quando há nomes repetidos"
   assert.equal(removeManualGuestLine(text, { name: "Ana", people: 4, note: "varanda" }), "Ana - 4 pessoas (salão)\nAna - 4 pessoas (salão)\nBia - 2 pessoas");
   assert.throws(() => removeManualGuestLine(text, { name: "Ana", people: 4, note: "salão" }, 2), /Importar/);
 });
+
+// ---- Linha do RH mudada à mão no Google (23/12/2026: três reservas do site apareceram em dobro) ----
+import { sameReservationLine, withoutPhone } from "./reservas-parse.mjs";
+
+const editedLines = {
+  s1: "Érico Silva - 2 pessoas (WhatsApp 19900000001)",
+  s2: "Tânia - 10 pessoas (WhatsApp 19900000002 · Confra)",
+  s3: "Regina de Souza - 3 pessoas (WhatsApp 19900000003)"
+};
+const editedText = "Marcos - 10 pessoas\nBruna - 4 pessoas\nÉrico Silva - 2 pessoas  · WhatsApp 19900000001\nTânia - 10 pessoas · WhatsApp 19900000002\nRegina de Souza - 3 pessoas WhatsApp 19900000003";
+
+test("linha do RH mudada à mão no Google não conta em dobro", () => {
+  const event = dailyEvent(editedText, editedLines);
+  assert.equal(manualDescription(event), "Marcos - 10 pessoas\nBruna - 4 pessoas");
+  assert.equal(manualPeople(event), 14);
+  const site = [["Érico Silva", 2], ["Tânia", 10], ["Regina de Souza", 3]].map(([name, people], i) => ({ id: "s" + (i + 1), source: "site", name, people }));
+  const items = [{ id: "evt", name: "RESERVAS", description: manualDescription(event) }, ...site].flatMap(reservationStaffItems);
+  assert.deepEqual(items.map(item => item.name), ["Marcos", "Bruna", "Érico Silva", "Tânia", "Regina de Souza"]);
+  assert.equal(items.reduce((sum, item) => sum + item.people, 0), 29);
+});
+
+test("editar a parte digitada mantém no evento a linha do RH mudada à mão", () => {
+  const event = dailyEvent("Marcos - 10 pessoas\nTânia - 10 pessoas · WhatsApp 19900000002", { s2: editedLines.s2 });
+  assert.equal(mergeManualDescription("Marcos - 12 pessoas", event), "Marcos - 12 pessoas\nTânia - 10 pessoas · WhatsApp 19900000002");
+});
+
+test("reserva diferente da equipe continua contando", () => {
+  // A linha do RH está lá, intacta: outra "João - 6 pessoas" com observação é da equipe.
+  assert.equal(manualDescription(dailyEvent("João - 6 pessoas (varanda)\n" + rhLines.manB, { manB: rhLines.manB })), "João - 6 pessoas (varanda)");
+  assert.equal(sameReservationLine("Ana - 4 pessoas (WhatsApp 19900000001)", "Ana - 4 pessoas (WhatsApp 19900000002)"), false);
+  assert.equal(sameReservationLine("Ana - 4 pessoas", "Ana - 5 pessoas"), false);
+  assert.equal(sameReservationLine("Ana - 4 pessoas Bia - 2 pessoas", "Ana - 4 pessoas"), false);
+  assert.equal(sameReservationLine("Aninha - 4 pessoas 55 19 90000-0001", "Ana - 4 pessoas (WhatsApp 19900000001)"), true);
+});
+
+test("telefone solto depois da quantidade é observação do grupo, não outro nome", () => {
+  assert.deepEqual(parseReservationGuests(editedText).slice(2), [
+    { name: "Érico Silva", people: 2, note: "WhatsApp 19900000001" },
+    { name: "Tânia", people: 10, note: "WhatsApp 19900000002" },
+    { name: "Regina de Souza", people: 3, note: "WhatsApp 19900000003" }
+  ]);
+  assert.deepEqual(parseReservationGuests("Ana - 2 pessoas (19) 90000-0001 Bia - 3 pessoas").map(g => [g.name, g.people]), [["Ana", 2], ["Bia", 3]]);
+  // Telefone que começa a linha de baixo é do grupo de baixo.
+  assert.deepEqual(parseReservationGuests("Ana - 2 pessoas\n19 90000-0606 Paula - 3 pessoas").map(g => [g.name, g.note]), [["Ana", ""], ["19 90000-0606 Paula", ""]]);
+});
+
+test("a lista da equipe nunca mostra telefone", () => {
+  const items = reservationStaffItems({ id: "e", name: "RESERVAS", description: "Paula +55 19 90000-0606 - 20 pessoas\nRegina - 3 pessoas\nWhatsApp 19900000003", guestTables: [{ tableNumber: "3" }, { tableNumber: "4" }] });
+  assert.deepEqual(items.map(item => [item.name, item.people, item.tableNumber]), [["Paula", 20, "3"], ["Regina", 3, "4"]]);
+  assert.equal(withoutPhone("Mesa 14 Ana 21h"), "Mesa 14 Ana 21h");
+});

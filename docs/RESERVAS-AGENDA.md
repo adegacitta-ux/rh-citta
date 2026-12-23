@@ -99,6 +99,12 @@ A página pública e o cadastro manual do RH permitem informar se a equipe preci
   `mergeManualDescription`). **`functions/reservas-parse.mjs` é uma cópia idêntica**: o deploy envia só a pasta
   `functions/`, então a função não pode importar arquivos de fora dela. Um teste falha se as cópias diferirem.
 
+- **Linha do RH mudada à mão no Google** (23/12/2026: três reservas do site apareceram em dobro): se o texto exato não está mais no
+  evento, a linha com a mesma quantidade e o mesmo telefone (ou o mesmo nome, quando falta um dos telefones) ainda é da reserva do RH.
+  Não conta de novo e, ao editar ou cancelar no RH, é ela que é trocada ou removida. Quantidade diferente continua aparecendo como outra
+  reserva, para a gestão perceber a divergência. Telefone depois de "N pessoas" é observação do grupo, e a lista da equipe nunca mostra telefone.
+- O importar automático também regrava quando o evento é o mesmo, mas a leitura do RH mudou (corrige cópias antigas em até 15 min).
+
 Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) e, na tela Reservas, use
 **Importar mês** nos meses com reservas para limpar as cópias antigas já importadas.
 

@@ -224,8 +224,10 @@ export function isImportableEvent(event) {
 /** Campos do documento reservations/{event.id}; null quando nada mudou desde a última importação. */
 export function importedReservationFields(event, previous) {
   const old = previous || null;
-  if (old && old.sourceUpdatedAt && old.sourceUpdatedAt === event.updated && old.source == null) return null;
   const parsed = manualPeople(event);
+  // Mesmo evento e mesma leitura: nada a gravar. Se só a leitura mudou (correção no RH), grava de novo.
+  if (old && old.sourceUpdatedAt && old.sourceUpdatedAt === event.updated && old.source == null
+    && (old.status === "cancelled" || (old.description === manualDescription(event) && Boolean(old.onlyRhLines) === onlyRhLines(event)))) return null;
   const people = old && old.peopleOverride === true ? old.people : parsed;
   // Ocultada no RH volta só se o evento mudou no Google depois disso.
   const status = old && old.status === "cancelled" && event.updated && event.updated !== old.sourceUpdatedAt
