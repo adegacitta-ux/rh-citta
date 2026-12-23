@@ -152,5 +152,80 @@ check("aula fora do prazo não ganha", (await give("e6", { employeeId: "bia", ev
 check("desconto não é multiplicado", (await give("e7", { employeeId: "bia", eventType: "task_adjustment", sourceId: "x", points: -10 })).status === "ignorado");
 check("bônus não dá bônus", (await give("bia_training_bonus_e1", ev1.data())).status === "ignorado");
 
+// Dupla: convite, prazo, golpe em dupla e soma das forças (semana seguinte, começando do zero)
+const t0 = Date.parse("2026-12-29T12:00:00-03:00"), H = 3600000, w2 = bossWeek(t0), sent = [];
+for (const id of ["ana", "bia", "caio"]) { await db.doc(`gamificationProfiles/${id}`).set({ employeeId: id, totalXp: 0 }); await db.doc(`academy_phases/${id}`).delete(); }
+await db.doc("employees/ana").set({ status: "active", fullName: "Ana Maria Souza" }); await db.doc("employees/bia").set({ status: "active", fullName: "Bia Lima" });
+await db.doc("employees/semapp").set({ status: "active", fullName: "Sem App" });
+const duo = (uid, action, at = t0, more = {}) => batalhaChefao(db, FieldValue, { uid, now: at, data: { action, ...more }, notify: async (to, m) => { sent.push([to, m.title]); } });
+const ask = (uid, colega, at) => duo(uid, "convidar", at, { colega });
+const duoOf = async (id) => (await db.doc(`academy_phases/${id}`).get()).data()?.duo;
+const fightAll = async (uid, answers, at) => { await go(uid, at); let r; for (const [i, a] of answers.entries()) r = await batalhaChefao(db, FieldValue, { uid, now: at, data: { action: "responder", index: i, answer: a ? 2 : 0 }, notify: async (to, m) => { sent.push([to, m.title]); } }); return r; };
+await expectErr("dupla sem login", duo(null, "colegas"), "unauthenticated");
+await expectErr("dupla com cadastro inativo", duo("saiu", "colegas"), "permission-denied");
+let list = (await duo("ana", "colegas")).colegas;
+check("lista: nome curto, sem a própria pessoa, sem inativo e sem quem não usa o app", list.some((c) => c.name === "Bia L.") && !list.some((c) => ["ana", "saiu", "semapp"].includes(c.id)), JSON.stringify(list));
+check("lista só tem id, nome e ocupado", list.every((c) => Object.keys(c).sort().join() === "busy,id,name"));
+await expectErr("chamar a si mesmo", ask("ana", "ana"), "invalid-argument");
+await expectErr("chamar inativo", ask("ana", "saiu"), "invalid-argument");
+await expectErr("chamar com id estranho", ask("ana", "../admins/x"), "invalid-argument");
+r = await ask("ana", "bia");
+check("convite fica nos dois lados e avisa o colega", r.duo.role === "de" && (await duoOf("bia")).role === "para" && (await duoOf("bia")).withName === "Ana S." && sent.at(-1)[0] === "bia");
+check("na lista do outro, quem tem convite aparece ocupado", (await duo("caio", "colegas")).colegas.filter((c) => c.busy).length === 2);
+await expectErr("segundo convite", ask("ana", "caio"), "failed-precondition", "ocupado");
+await expectErr("chamar quem já tem convite", ask("caio", "uid-bia"), "invalid-argument");
+await expectErr("chamar quem já tem convite (id certo)", ask("caio", "bia"), "failed-precondition", "ocupado");
+await expectErr("quem convidou não aceita por conta própria", duo("ana", "aceitar"), "failed-precondition", "convite");
+await expectErr("terceiro não aceita", duo("caio", "aceitar"), "failed-precondition", "convite");
+await expectErr("convite vence em 24 h", duo("uid-bia", "aceitar", t0 + 24 * H), "failed-precondition", "convite");
+await duo("uid-bia", "recusar");
+check("recusar libera quem recusou e avisa na tela de quem chamou", !(await duoOf("bia")) && (await duoOf("ana")).status === "recusado");
+await expectErr("mesmo colega no mesmo dia", ask("ana", "bia"), "failed-precondition", "repetido");
+await ask("ana", "caio"); await duo("ana", "cancelar");
+check("cancelar limpa os dois lados", !(await duoOf("ana")) && !(await duoOf("caio")));
+const t1 = t0 + 24 * H;
+const [c1, c2] = await Promise.allSettled([ask("ana", "bia", t1), ask("caio", "bia", t1)]);
+check("dois convites ao mesmo tempo: só um entra", [c1, c2].filter((c) => c.status === "fulfilled").length === 1);
+if (c1.status !== "fulfilled") { await duo("caio", "cancelar", t1); await ask("ana", "bia", t1); }
+r = await duo("uid-bia", "aceitar", t1);
+check("aceite começa o prazo de 48 h nos dois", r.duo.until === t1 + 48 * H && (await duoOf("ana")).until === t1 + 48 * H && (await duoOf("ana")).status === "ativa");
+await expectErr("ativa não se cancela", duo("ana", "cancelar", t1), "failed-precondition", "convite");
+r = await fightAll("ana", [false, false, false], t1);
+check("batalha sem nenhum acerto não conta", !r.turn.duo && (await duoOf("ana")).mine === null);
+r = await fightAll("ana", [true, true, false, false, true], t1 + 24 * H);
+const hpA = (await boss(w2)).hp;
+check("primeiro termina: parte guardada, sem golpe ainda", r.turn.duo?.complete === false && (await duoOf("bia")).theirs === 30 && hpA === 150 && /Agora é você/.test(sent.at(-1)[1]), JSON.stringify([r.turn, hpA]));
+r = await fightAll("uid-bia", [true, false, true, false, true], t1 + 25 * H);
+check("segundo termina: golpe em dupla repete os dois danos", r.turn.duo.complete && r.turn.duo.damage === 60 && (await boss(w2)).hp === 60 && r.boss.hp === 60 && r.turn.duo.name === "Ana S.", JSON.stringify(r));
+check("os dois ficam com a dupla feita", (await duoOf("ana")).status === "feita" && (await duoOf("bia")).total === 60);
+await expectErr("uma dupla completa por semana", ask("ana", "caio", t1 + 25 * H), "failed-precondition", "ocupado");
+// prazo vencido e vida menor que o golpe
+const t2 = Date.parse("2027-01-04T12:00:00-03:00"), w3 = bossWeek(t2);
+await ask("ana", "bia", t2); await duo("uid-bia", "aceitar", t2);
+await fightAll("ana", [true, true, false, false, true], t2 + H);
+r = await fightAll("uid-bia", [true, false, false, false], t2 + 48 * H).catch(() => null);
+check("passou do prazo: dano normal fica, sem golpe em dupla", (await duoOf("bia")).mine === null && (await duoOf("ana")).status === "ativa" && (await boss(w3)).hp === (await boss(w3)).maxHp - 40, JSON.stringify(await boss(w3)));
+await ask("ana", "caio", t2 + 49 * H); await duo("caio", "aceitar", t2 + 49 * H);
+check("depois de vencida dá para formar outra", (await duoOf("ana")).with === "caio");
+await fightAll("ana", [true, false, true, false, true], t2 + 49 * H);
+await db.doc(`academy_boss/${w3}`).update({ hp: 50 });
+r = await fightAll("caio", [true, false, true, false, true], t2 + 50 * H);
+check("golpe em dupla não passa da vida e pode derrotar", r.turn.duo.damage === 20 && r.boss.hp === 0 && r.boss.defeated && (await duoOf("ana")).total === 20, JSON.stringify(r));
+await expectErr("chefão derrotado não abre dupla", ask("bia", "novo", t2 + 51 * H), "failed-precondition", "derrotado");
+// prazo não passa do fim da semana; soma das forças
+const dom = Date.parse("2027-01-17T20:00:00-03:00");
+await ask("ana", "bia", dom); r = await duo("uid-bia", "aceitar", dom);
+check("no domingo o prazo acaba quando o chefão vai embora", r.duo.until === Date.parse("2027-01-18T06:00:00-03:00"));
+await db.doc("academy_results/ana").set({ employeeId: "ana", lessons: { l1: { passedAt: 1 }, l2: { passedAt: 1 } } });
+const setXp = (id, xp) => db.doc(`gamificationProfiles/${id}`).set({ employeeId: id, totalXp: xp });
+const l2 = (at) => batalhaChefao(db, FieldValue, { uid: "ana", now: at, data: { action: "iniciar", lessonId: "l2" } });
+await setXp("ana", 40); await setXp("bia", 30);
+await expectErr("forças somadas ainda não bastam", l2(dom), "failed-precondition", "forca");
+await setXp("bia", 60);
+await expectErr("sem prazo valendo não soma", l2(dom + 11 * H), "failed-precondition", "forca");
+r = await l2(dom);
+check("somando as forças a fase abre, sem mostrar o XP do colega", r.boss.phase === "l2" && !JSON.stringify(r).includes("60,"), JSON.stringify(r.boss));
+check("nada disso criou XP", !(await db.collection("gamificationEvents").get()).docs.some((d) => /duo|dupla/.test(d.id)));
+
 console.log(`\n${ok} ok, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

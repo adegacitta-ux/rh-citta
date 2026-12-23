@@ -1,7 +1,7 @@
 // Chefão da semana — tela da batalha (Academia › Enfrentar o chefão). Só mostra: quem sorteia as perguntas,
 // confere a resposta e desce a vida do chefão é a função chefaoBatalha. Desenhos em chefao-arte.mjs.
-import { BOOST, BOSS_RULES, foeInfo } from "./chefao-regras.mjs?v=20261223-chefao1";
-import { W, H, LINE, OX, OY, buildArt } from "./chefao-arte.mjs?v=20261223-chefao1";
+import { BOOST, BOSS_RULES, foeInfo } from "./chefao-regras.mjs?v=20261223-dupla1";
+import { W, H, LINE, OX, OY, buildArt } from "./chefao-arte.mjs?v=20261223-dupla1";
 import { soundOn } from "./som.mjs?v=20261214-som1";
 
 const FONT = "https://fonts.googleapis.com/css2?family=VT323&display=swap";
@@ -65,7 +65,8 @@ class Battle {
     this.still = !!globalThis.matchMedia?.("(prefers-reduced-motion:reduce)").matches;
     this.art = buildArt(this.info.id, this.gear, boss.tint);
     // Posições e efeitos da cena, em pixels do jogo.
-    this.s = { bx: 0, by: 0, px: 0, py: 0, bossVis: 1, capyVis: 1, bossW: 0, capyW: 0, shake: 0, wipe: 0, drop: 0, fall: 0, pose: "parada", fx: [] };
+    this.late = 0; // vida que ainda vai cair, no golpe em dupla
+    this.s = { bx: 0, by: 0, px: 0, py: 0, bossVis: 1, capyVis: 1, bossW: 0, capyW: 0, shake: 0, wipe: 0, drop: 0, fall: 0, pose: "parada", fx: [], ally: null, ax: 190 };
     host.innerHTML = `<div class="cf-scene"><canvas width="${W * SCALE}" height="${H * SCALE}" role="img"></canvas>
       <div class="cf-box cf-foe"><b></b><div class="cf-bar"><i></i></div><div class="cf-row"><span>Vida</span><span></span></div></div>
       <div class="cf-box cf-me"><b>Capivara</b><div class="cf-bar"><i></i></div><div class="cf-row"><span>Energia</span><span></span></div></div></div>
@@ -105,6 +106,7 @@ class Battle {
       ctx.drawImage(s.capyW ? art.capyW : art.capy, x, y);
       if (w) ctx.drawImage(w[s.capyW], x - OX, y - OY);
     }
+    if (s.ally) ctx.drawImage(s.ally, Math.round(2 + s.ax), Math.round(58 + beat(560)));
     s.fx = s.fx.filter((f) => { const p = (now - f.t0) / f.d; if (p >= 1) return false; if (p >= 0) f.draw(p); return true; });
     if (s.wipe > 0) for (let i = 0; i < 12; i++) this.block(i % 2 ? W - W * s.wipe : 0, i * 11, Math.ceil(W * s.wipe), 11, LINE);
   }
@@ -133,7 +135,7 @@ class Battle {
       i.style.width = p * 100 + "%"; i.className = p <= 0.2 ? "low" : p <= 0.5 ? "mid" : "";
       box.querySelector(".cf-row span:last-child").textContent = `${now} de ${max}`;
     };
-    set(this.el.foe, this.boss.hp, this.boss.maxHp); set(this.el.me, this.battle.energy, BOSS_RULES.energy);
+    set(this.el.foe, this.boss.hp + this.late, this.boss.maxHp); set(this.el.me, this.battle.energy, BOSS_RULES.energy);
   }
   async say(text, hold = 1100) { // letra por letra; um toque adianta
     const { msg, opts, panel } = this.el;
@@ -176,6 +178,19 @@ class Battle {
     this.bars(); await wait(700);
     if (turn.crit) await this.say("Golpe crítico! Três acertos seguidos.");
   }
+  // Golpe em dupla: a capivara do colega entra, e as duas batem juntas.
+  async duoAttack(duo) {
+    if (!duo.complete) return this.say(`Sua parte da dupla está feita!\nAgora falta ${duo.name}.`, 1800);
+    if (!duo.damage) return this.say(`Você e ${duo.name} fecharam a dupla!`, 1500);
+    const s = this.s; s.fall = 0;
+    s.ally = buildArt(this.info.id, duo.gear || {}).capy; sfx.start();
+    this.el.me.hidden = true; this.move("px", -16, 300); await this.move("ax", 62, 450); await this.say(`${duo.name} chegou! Golpe em dupla!`, 500);
+    s.pose = "sobe"; this.move("ax", 78, 160); await this.move("px", 12, 180);
+    s.pose = "corta"; s.shake = 3; sfx.hit(); this.slash(1, "#ffd75e"); this.slash(-1, "#ffffff");
+    this.burst(127, 48, "#ffd75e", 18, 44); this.burst(118, 40, "#ffffff", 12, 30, 140); await wait(160); s.pose = "fim"; sfx.hit();
+    await this.hurt("boss"); s.shake = 0; s.pose = "parada"; this.move("px", -16, 240); await this.move("ax", 62, 240);
+    this.late = 0; this.bars(); await wait(500); await this.say(`Juntos vocês tiraram mais ${duo.damage} de vida!`, 1300);
+  }
   async bossAttack(turn) {
     const s = this.s, a = this.info.attacks;
     sfx.no(); await this.say(`Essa não! ${this.info.article} ${this.info.name} usou ${a[Math.floor(Math.random() * a.length)]}!`, 250);
@@ -209,11 +224,14 @@ class Battle {
       const res = await this.answer(i, order[pick]);
       if (!res || !this.alive) return;
       this.boss = res.boss; this.battle = res.battle;
+      this.lastTurn = res.turn; this.late = res.turn?.duo?.damage || 0;
       if (!res.turn) break; // um colega derrotou o chefão no meio da batalha
       if (res.turn.right) { sfx.ok(); await this.capyAttack(res.turn); }
       else { await this.bossAttack(res.turn); if (res.turn.hint && this.alive) await this.choose("Dica da Academia: " + res.turn.hint, ["Continuar"], true); }
     }
     if (!this.alive) return;
+    const duo = this.battle.over && this.lastTurn?.duo;
+    if (duo) await this.duoAttack(duo);
     this.bars(); this.onOver?.();
     await this.ending(who);
     this.onExit?.();

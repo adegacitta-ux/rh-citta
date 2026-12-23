@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BOSS_RULES, BOSSES, battleDay, bossWeek, previousWeek, daysLeft, newBoss, newPhaseFoe, foeInfo, forceNeeded, forceOf, newTrainingFoe, BOOST, addBoost, boostedAt, boostHoursLeft, boostPoints, powerBonus, FORCE_LEVELS, applyAnswer } from "./chefao-regras.mjs";
+import { DUO, duoBusy, duoHelps, duoState, duoUntil, hoursLeft, shortName, weekEnd, BOSS_RULES, BOSSES, battleDay, bossWeek, previousWeek, daysLeft, newBoss, newPhaseFoe, foeInfo, forceNeeded, forceOf, newTrainingFoe, BOOST, addBoost, boostedAt, boostHoursLeft, boostPoints, powerBonus, FORCE_LEVELS, applyAnswer } from "./chefao-regras.mjs";
 import { BOSS_ART, HENCH_COLORS } from "./chefao-arte.mjs";
 import { LEVELS } from "./xp.mjs";
 import { LESSONS_ATENDIMENTO_VENDAS } from "./academia-curso-atendimento-vendas.mjs";
@@ -152,4 +152,37 @@ test("perguntas difíceis: bem formadas, de aulas que existem, com dica que apon
   assert.ok(longest / all.length < 0.45, `${longest} de ${all.length}`);
   for (const list of Object.values(HARD_QUESTIONS)) assert.ok(list.length >= hardCount(9));
   assert.deepEqual([1, 2, 3, 7].map(hardCount), [0, 3, 5, 5]);
+});
+
+test("dupla: prazo de 48 h que nunca passa do fim da semana", () => {
+  assert.equal(weekEnd("2026-12-21"), sp("2026-12-28T06:00:00"));
+  assert.equal(duoUntil("2026-12-21", sp("2026-12-22T12:00:00")), sp("2026-12-24T12:00:00"));
+  assert.equal(duoUntil("2026-12-21", sp("2026-12-27T12:00:00")), sp("2026-12-28T06:00:00"));
+  assert.equal(hoursLeft(1000 + 3600000 * 1.5, 1000), 2);
+});
+
+test("dupla: situação muda com o prazo e zera na semana nova", () => {
+  const now = sp("2026-12-22T12:00:00"), duo = { id: "x", week: "2026-12-21", status: "convite", role: "de", until: now + 1000 };
+  assert.equal(duoState(null, now), "livre");
+  assert.equal(duoState(duo, now), "enviado");
+  assert.equal(duoState({ ...duo, role: "para" }, now), "recebido");
+  assert.equal(duoState(duo, now + 1000), "livre");
+  assert.equal(duoState({ ...duo, status: "ativa" }, now + 1000), "vencida");
+  assert.equal(duoBusy({ ...duo, status: "ativa" }, now + 1000), false);
+  assert.equal(duoBusy({ ...duo, status: "feita" }, now + 1000), true);
+  assert.equal(duoState({ ...duo, status: "feita" }, sp("2026-12-28T06:00:00")), "livre");
+});
+
+test("dupla: soma forças só quando falta pouco e o prazo vale", () => {
+  const now = sp("2026-12-22T12:00:00"), duo = { id: "x", week: "2026-12-21", status: "ativa", until: now + 1000 };
+  assert.equal(duoHelps(duo, 200, 200 - DUO.help, now), true);
+  assert.equal(duoHelps(duo, 200, 199 - DUO.help, now), false);
+  assert.equal(duoHelps(duo, 200, 150, now + 1000), false);
+  assert.equal(duoHelps({ ...duo, status: "convite" }, 200, 150, now), false);
+});
+
+test("dupla: colega aparece só com nome curto", () => {
+  assert.equal(shortName("Ana Maria Souza"), "Ana S.");
+  assert.equal(shortName(" Bia "), "Bia");
+  assert.equal(shortName(undefined), "Colega");
 });

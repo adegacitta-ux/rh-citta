@@ -19,7 +19,7 @@ import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } fr
 import { PIECES, gearFor, newPieces } from "./capivara-pecas.mjs?v=20261223-pecas1";
 import { pecaSVG } from "./capivara.mjs?v=20261223-pecas1";
 import { playPlim } from "./som.mjs?v=20261214-som1";
-import { forceOf, powerBonus, bossById, bossWeek, battleDay, daysLeft, BOOST, boostHoursLeft } from "./chefao-regras.mjs?v=20261223-chefao1";
+import { forceOf, powerBonus, bossById, bossWeek, battleDay, daysLeft, BOOST, boostHoursLeft, DUO, duoState, duoHelps, hoursLeft } from "./chefao-regras.mjs?v=20261223-dupla1";
 
 const COURSES = "academy_courses";
 const LESSONS = "academy_lessons";
@@ -93,7 +93,7 @@ export async function markWelcomeDone(employeeId) {
   if (st.employeeId === employeeId && st.progress) { st.progress = { ...st.progress, welcomeDoneAt: saved.welcomeDoneAt }; st.rawProgress = { ...st.rawProgress, welcomeDoneAt: saved.welcomeDoneAt }; }
   return true;
 }
-const st = { employeeId: null, catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, force: 0, phaseId: null, training: false, mapAt: {}, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
+const st = { employeeId: null, catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, force: 0, phaseId: null, training: false, colegas: null, duoBusy: false, duoError: "", mapAt: {}, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
 const attemptKey = (lid) => `rhCittaAcademiaTentativa:${st.employeeId}:${lid}`;
 const watchKey = (lid) => `rhCittaAcademiaVideo:${st.employeeId}:${lid}`;
 const curCourse = () => st.courses.find((c) => c.id === st.courseId) || null;
@@ -181,7 +181,7 @@ function loadAcademy() {
     st.settings = sSnap?.exists() ? sSnap.data() : null;
     st.progress = mergeProgress(st.rawProgress, st.results);
     st.loadedAt = Date.now();
-    if (st.view !== "home" && st.view !== "boss" && st.view !== "map" && !curCourse()) st.view = "home";
+    if (st.view !== "home" && st.view !== "boss" && st.view !== "map" && st.view !== "duo" && !curCourse()) st.view = "home";
   })().finally(() => { if (st.loading === job) st.loading = null; });
   st.loading = job;
   return job;
@@ -217,7 +217,7 @@ function render() {
     return;
   }
   if (st.view === "home" && st.courses.length === 1) st.courseId = st.courses[0].id;
-  const html = st.view === "lesson" ? lessonView() : st.view === "quiz" ? quizView() : st.view === "result" ? resultView() : st.view === "boss" ? bossView() : st.view === "map" ? mapView()
+  const html = st.view === "lesson" ? lessonView() : st.view === "quiz" ? quizView() : st.view === "result" ? resultView() : st.view === "boss" ? bossView() : st.view === "map" ? mapView() : st.view === "duo" ? duoPickView()
     : (st.view === "course" || st.courses.length === 1) && curCourse() ? courseView() : homeView();
   root.innerHTML = html;
   if (st.view === "lesson") startVideo();
@@ -275,17 +275,53 @@ function trainingCard() {
       <p class="emp-hint">${left ? `Suas tarefas e aulas valem ${BOOST.percent}% a mais. Vencer outro treino volta o prazo para ${BOOST.hours} horas.` : `Vença um monstrinho em 3 perguntas. Suas tarefas e aulas valem ${BOOST.percent}% a mais de XP por ${BOOST.hours} horas.`}</p>
       <button type="button" class="btn btn-light emp-btn" data-ac-train>${left ? "Treinar de novo" : "Treinar"}</button></div>`;
 }
+// --- Dupla: convite, prazo e golpe em dupla (quem decide é o servidor, functions/chefao-dupla.mjs) ---
+function duoCard() {
+  if (!st.boss || !st.phases || st.boss.data?.defeatedAt) return "";
+  const d = st.phases.duo, state = duoState(d), name = esc(d?.withName || ""), busy = st.duoBusy ? " disabled" : "";
+  const passed = Object.values(st.progress?.lessons || {}).some((l) => l?.passedAt);
+  const btn = (act, label, main) => `<button type="button" class="btn ${main ? "btn-dark" : "btn-light"} emp-btn" data-ac-duo="${act}"${busy}>${label}</button>`;
+  const part = (done, who) => `<li class="${done ? "is-done" : ""}"><span aria-hidden="true">${done ? "✓" : "○"}</span> ${who} ${done ? "já lutou" : "ainda não lutou"}</li>`;
+  const invite = btn("escolher", "Convidar um colega");
+  const body = state === "enviado" ? `<p>Convite enviado para <b>${name}</b>. Vale por mais ${hoursLeft(d.until)} h.</p>${btn("cancelar", "Cancelar convite")}`
+    : state === "recebido" ? `<p><b>${name}</b> chamou você para enfrentar o chefão. Aceitando, vocês têm até ${DUO.hours} horas para cada um fazer a sua batalha.</p>${btn("aceitar", "Aceitar", true)}${btn("recusar", "Agora não")}`
+    : state === "ativa" ? `<p>Você e <b>${name}</b>: vocês têm mais <b>${hoursLeft(d.until)} h</b> para os dois lutarem e soltar o golpe em dupla.</p><ul class="cf-duo">${part(d.mine != null, "Você")}${part(d.theirs != null, name)}</ul>${passed ? "" : '<p>Passe na sua primeira aula para poder lutar.</p>'}`
+    : state === "feita" ? `<p>💥 Golpe em dupla! Você e <b>${name}</b> tiraram mais ${d.total} de vida do chefão. Semana que vem tem outra.</p>`
+    : state === "vencida" ? `<p>O prazo da dupla com <b>${name}</b> acabou. O que cada um já tirou do chefão continua valendo.</p>${invite}`
+    : state === "recusado" ? `<p><b>${name}</b> não pode agora. Que tal chamar outra pessoa?</p>${invite}`
+    : `<p>Chame um colega. Quando os dois lutarem dentro de ${DUO.hours} horas, os golpes batem de novo, juntos.</p>${invite}`;
+  return `<div class="emp-card cf-train cf-duo-card" id="acDuo"><h3>Dupla contra o chefão</h3>${body}${st.duoError ? `<p class="form-error" role="alert">${esc(st.duoError)}</p>` : ""}</div>`;
+}
+function duoPickView() {
+  const list = st.colegas;
+  return `<button type="button" class="ac-back" data-ac-home>‹ Voltar</button><div class="emp-card cf-train"><h3>Quem você quer chamar?</h3>
+    ${st.duoError ? `<p class="form-error" role="alert">${esc(st.duoError)}</p>` : ""}
+    ${!list ? (st.duoError ? "" : '<p class="muted">Carregando…</p>') : !list.length ? '<p>Nenhum colega usa a Academia ainda.</p>'
+      : `<div class="cf-pals">${list.map((c) => `<button type="button" class="btn btn-light" data-ac-pal="${esc(c.id)}"${c.busy || st.duoBusy ? " disabled" : ""}>${esc(c.name)}${c.busy ? "<small>já tem dupla ou convite</small>" : ""}</button>`).join("")}</div>`}</div>`;
+}
+async function duoAction(body) {
+  if (st.duoBusy) return;
+  st.duoBusy = true; st.duoError = "";
+  const y = window.scrollY, paint = () => { render(); if (st.view === "home" || st.view === "course") window.scrollTo?.(0, y); };
+  paint();
+  try {
+    const { data } = await lutarFn()(body);
+    if (body.action === "colegas") st.colegas = data.colegas || [];
+    else { st.phases = { ...st.phases, duo: data.duo }; if (st.view === "duo") st.view = "home"; }
+  } catch (e) { console.warn("RH Città - dupla:", e); st.duoError = e?.details?.reason || e?.code === "functions/invalid-argument" ? e.message : "Não deu certo agora. Confira a internet e tente de novo."; }
+  st.duoBusy = false; paint();
+}
 async function paintBossCard() {
   const cv = document.querySelector("canvas[data-cf-boss]");
   if (!cv) return;
-  try { const art = await import("./chefao-arte.mjs?v=20261223-chefao1"); cv.getContext("2d").drawImage(art.bossCanvas(cv.dataset.cfBoss), 0, 0); }
+  try { const art = await import("./chefao-arte.mjs?v=20261223-dupla1"); cv.getContext("2d").drawImage(art.bossCanvas(cv.dataset.cfBoss), 0, 0); }
   catch (e) { console.warn("RH Città - desenho do chefão:", e); }
 }
 function bossView() { return '<button type="button" class="ac-back" ' + (st.phaseId ? "data-ac-map" : "data-ac-home") + '>‹ Sair da batalha</button><div id="acBattle" class="cf-game"><p class="muted">Preparando a batalha…</p></div>'; }
 async function startBattle() {
   const host = document.getElementById("acBattle");
   try {
-    const { mountBattle } = await import("./chefao.js?v=20261223-chefao1");
+    const { mountBattle } = await import("./chefao.js?v=20261223-dupla1");
     if (!host.isConnected) return;
     await mountBattle(host, {
       call: async (body) => (await lutarFn()(body)).data,
@@ -304,7 +340,7 @@ function mapView() {
 }
 async function startMap() {
   try {
-    const { mountWorld, mapPhases, startPhase } = await import("./chefao-mapa.js?v=20261223-chefao1");
+    const { mountWorld, mapPhases, startPhase } = await import("./chefao-mapa.js?v=20261223-dupla1");
     st.courses.forEach((course, index) => {
       const host = document.querySelector(`[data-cf-world="${CSS.escape(course.id)}"]`);
       if (!host) return;
@@ -316,15 +352,21 @@ async function startMap() {
     });
   } catch (e) { console.error(e); const box = document.querySelector(".cf-phase"); if (box) box.innerHTML = '<p class="form-error">Não foi possível abrir o mapa agora. Confira a internet e tente de novo.</p>'; }
 }
-function nextLessonButton() {
+function nextLessonButton(kind = "btn-dark") {
   const n = nextLesson(st.courses, st.progress);
-  return n ? `<button type="button" class="btn btn-dark emp-btn" data-ac-lesson-from="${esc(n.lesson.id)}">Próxima aula: ${esc(n.lesson.title)} (+${n.lesson.xp} XP)</button>` : "";
+  return n ? `<button type="button" class="btn ${kind} emp-btn" data-ac-lesson-from="${esc(n.lesson.id)}">Próxima aula: ${esc(n.lesson.title)} (+${n.lesson.xp} XP)</button>` : "";
+}
+// Falta pouco? A dupla soma as forças. O servidor confere; a força do colega não aparece.
+function duoHelpButton(id, need) {
+  if (need - st.force > DUO.help) return "";
+  if (duoHelps(st.phases?.duo, need, st.force)) return `<button type="button" class="btn btn-dark emp-btn" data-ac-phase="${id}">Juntar forças com ${esc(st.phases.duo.withName)}</button>`;
+  return duoState(st.phases?.duo) === "ativa" || st.boss?.data?.defeatedAt ? "" : "<p>Falta pouco! Com uma dupla contra o chefão da semana, vocês somam as forças aqui também.</p>";
 }
 function phaseCard({ lesson, number, state, need }) {
   const id = esc(lesson.id), fight = (label) => `<button type="button" class="btn btn-dark emp-btn" data-ac-phase="${id}">${label}</button>`;
   return `<b>Fase ${number}: ${esc(lesson.title)}</b>${state === "won" ? `<p>★ Fase conquistada!</p>${fight("Batalhar de novo")}`
     : state === "open" ? `<p>Aula concluída. O capanga espera por você.</p>${fight("Batalhar")}`
-    : state === "weak" ? `<p>Sua capivara ainda não tem força para este capanga.</p><div class="ac-progress" role="progressbar" aria-label="Força" aria-valuemin="0" aria-valuemax="${need}" aria-valuenow="${st.force}"><i style="width:${Math.round((st.force / need) * 100)}%"></i></div><p>Força ${st.force} de ${need}. <b>Faltam ${need - st.force} XP.</b> O checklist, a pontualidade e as aulas dão XP.</p>${nextLessonButton()}`
+    : state === "weak" ? `<p>Sua capivara ainda não tem força para este capanga.</p><div class="ac-progress" role="progressbar" aria-label="Força" aria-valuemin="0" aria-valuemax="${need}" aria-valuenow="${st.force}"><i style="width:${Math.round((st.force / need) * 100)}%"></i></div><p>Força ${st.force} de ${need}. <b>Faltam ${need - st.force} XP.</b> O checklist, a pontualidade e as aulas dão XP.</p>${duoHelpButton(id, need)}${nextLessonButton(duoHelps(st.phases?.duo, need, st.force) ? "btn-light" : "btn-dark")}`
     : state === "next" ? `<p>Conclua a aula para abrir esta batalha.</p><button type="button" class="btn btn-dark emp-btn" data-ac-lesson-from="${id}">Ver a aula</button>`
     : "<p>Fechada. Conclua a aula anterior primeiro.</p>"}`;
 }
@@ -336,6 +378,7 @@ function academyHelp() {
     rewardAmount(st.settings) ? `Cada aula aprovada também vale ${brl(rewardAmount(st.settings))}, uma vez por aula. O valor entra nos seus Ganhos e é pago junto com as diárias.` : "Por enquanto a Academia vale XP e conquistas.",
     "A correção é feita pelo sistema do Città, não pelo celular.",
     st.boss ? "Chefão da semana: uma batalha por dia, fora do ponto, com perguntas das aulas em que você já passou. É só jogo: não dá nem tira XP." : "",
+    st.phases ? `Dupla: convide um colega para o chefão da semana. Se os dois lutarem em até ${DUO.hours} horas, sai o golpe em dupla. Passou do prazo, só o golpe em dupla se perde.` : "",
     st.phases ? `Treino: vencendo, as tarefas e aulas que você fizer nas próximas ${BOOST.hours} horas valem ${BOOST.percent}% a mais de XP. Treinar de novo reinicia o prazo, mas não soma outro bônus.` : "",
     "XP é reconhecimento: não muda pagamento, diária, taxa de serviço, bônus nem presença.",
   ].filter(Boolean));
@@ -347,7 +390,7 @@ function moneyBanner() {
 }
 function homeView() {
   if (!st.courses.length) return `<div class="emp-card academy-empty"><div class="ac-cover" aria-hidden="true">🎓</div><b>Em breve</b><p>Ainda não há cursos publicados. Quando o RH publicar, eles aparecem aqui.</p></div>`;
-  return `${moneyBanner()}${bossCard()}${trainingCard()}${st.courses.map((c) => courseCard(c, { link: true })).join("")}${armorCard()}${badgesCard()}${academyHelp()}`;
+  return `${moneyBanner()}${bossCard()}${duoCard()}${trainingCard()}${st.courses.map((c) => courseCard(c, { link: true })).join("")}${armorCard()}${badgesCard()}${academyHelp()}`;
 }
 function courseView() {
   const c = curCourse();
@@ -363,7 +406,7 @@ function courseView() {
         <span class="ac-go" aria-hidden="true">›</span>
       </button></li>`).join("")}
     </ol>
-    ${st.courses.length === 1 ? bossCard() + trainingCard() + armorCard() + badgesCard() + academyHelp() : ""}`;
+    ${st.courses.length === 1 ? bossCard() + duoCard() + trainingCard() + armorCard() + badgesCard() + academyHelp() : ""}`;
 }
 
 function lessonView() {
@@ -614,7 +657,12 @@ function onClick(event) {
   if (phase) { st.phaseId = phase.dataset.acPhase; st.training = false; st.view = "boss"; return render(); }
   const from = t.closest("[data-ac-lesson-from]");
   if (from) { st.lessonId = from.dataset.acLessonFrom; st.courseId = curLesson()?.courseId || st.courseId; st.view = "lesson"; render(); saveWatch(st.lessonId, 0); return; }
-  if (t.closest("[data-ac-home]")) { st.view = "home"; st.courseId = null; st.result = null; return render(); }
+  const duo = t.closest("[data-ac-duo]")?.dataset.acDuo;
+  if (duo === "escolher") { st.view = "duo"; st.colegas = null; return duoAction({ action: "colegas" }); }
+  if (duo) return duoAction({ action: duo });
+  const pal = t.closest("[data-ac-pal]");
+  if (pal) return duoAction({ action: "convidar", colega: pal.dataset.acPal });
+  if (t.closest("[data-ac-home]")) { st.duoError = ""; st.view = "home"; st.courseId = null; st.result = null; return render(); }
   if (t.closest("[data-ac-back-course]")) { st.view = "course"; st.result = null; return render(); }
   if (t.closest("[data-ac-lesson]")) { st.view = "lesson"; return render(); }
   if (t.closest("[data-ac-quiz]")) return openQuiz();
