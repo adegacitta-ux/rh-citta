@@ -2,7 +2,7 @@
 // Junta, por dia, o que hoje fica em telas separadas: reservas (público previsto),
 // equipe escalada (com a resposta Vou / Não posso) e indisponibilidades avisadas.
 // Só leitura: não grava nada, não muda regras de reservas, escala ou agenda Google.
-import { reservationUnits } from "./clientes.mjs?v=20261223-presencaagenda1";
+import { reservationUnits } from "./clientes.mjs?v=20261223-cadastrosalvo1";
 
 // Mesmas referências de dimensionamento da visão diária (pessoas por profissional).
 export const STAFF_ROLES = [

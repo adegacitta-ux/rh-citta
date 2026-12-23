@@ -217,3 +217,13 @@ test("grupo da agenda: excluído do cadastro só volta com reserva de outro dia;
   assert.deepEqual(list(), [["g2026-12-27|bombom#0", false]]);
   assert.deepEqual(list({ feedbackAskedAt: new Date(now) }), [["g2026-12-27|bombom#0", true]]);
 });
+
+test("pedido antigo do site conta quando a gestão já salvou o cadastro do cliente", () => {
+  const old = site({ id: "r1", createdAt: OLD, date: "2026-12-27", attendance: "came" });
+  const profile = { id: "19999991234", name: "Ana Lima" };
+  const [ana] = buildCustomers([old], [profile], TODAY);
+  assert.equal(ana.visits, 1);
+  assert.deepEqual(followUps([ana], TODAY).map(item => item.name), ["Ana Lima"]);
+  assert.equal(buildCustomers([old], [], TODAY).length, 0);
+  assert.equal(buildCustomers([old], [{ id: "19999991234", removedAt: new Date("2026-12-26T00:00:00-03:00") }], TODAY).length, 0);
+});

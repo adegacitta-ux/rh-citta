@@ -5,7 +5,8 @@ import { onlyDigits, addDays, phoneInText, weekdayOf } from "./reservas-publico.
 import { parseReservationGuests, withoutPhone, withoutTotalLine } from "./reservas-parse.mjs?v=20261223-duplicadas2";
 
 // Até esta data o formulário do site prometia usar nome e WhatsApp "só para esta reserva".
-// Pedidos do site enviados antes dela não entram no cadastro. Ajustar para o dia da publicação do texto novo.
+// Pedidos do site enviados antes dela não põem ninguém no cadastro; só contam para quem a gestão já salvou.
+// Ajustar para o dia da publicação do texto novo.
 export const SITE_CUSTOMERS_SINCE = "2026-12-23T00:00:00-03:00";
 export const CUSTOMER_HISTORY_DAYS = 365;
 
@@ -24,10 +25,12 @@ function millis(value) {
 
 export function historyStart(today) { return addDays(today, -CUSTOMER_HISTORY_DAYS); }
 
-function belongs(reservation, removedAt, since) {
+function belongs(reservation, profile, since) {
+  const removedAt = millis(profile?.removedAt);
   const created = millis(reservation.createdAt);
   if (reservation.source === "site") {
-    if (created === null || created < since) return false;
+    // Pedido antigo: conta só se a gestão salvou o cadastro (Ronan, 23/12/2026).
+    if ((created === null || created < since) && !profile?.name) return false;
   } else if (reservation.source !== "rh_manual" && reservation.source !== "agenda") return false;
   // Cliente excluído só volta se fizer uma reserva nova depois da exclusão.
   return removedAt === null || (created !== null && created > removedAt);
@@ -88,7 +91,7 @@ export function buildCustomers(reservations, profiles, today, since = SITE_CUSTO
   const groups = new Map();
   withAgendaGuests(reservations).forEach(reservation => {
     const key = customerKey(reservation.phone);
-    if (!key || !belongs(reservation, millis(profileByKey.get(key)?.removedAt), sinceMs)) return;
+    if (!key || !belongs(reservation, profileByKey.get(key), sinceMs)) return;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(reservation);
   });
