@@ -9,10 +9,11 @@ export const PIECES = [
   { id: "capa", name: "Capa de Guardanapo", how: "Passe na aula Atendimento à mesa" },
   { id: "escudo", name: "Escudo de Tampa", how: "Conclua o curso de Boas práticas" },
   { id: "espada", name: "Espada Saca-Rolhas", how: "Conclua o curso de Vinhos" },
-  { id: "lendaria", name: "Capivara Lendária", how: "Junte as três peças" },
+  { id: "elmo", name: "Elmo de Escorredor", how: "Faça 4 semanas seguidas de ofensiva" },
+  { id: "lendaria", name: "Capivara Lendária", how: "Junte a capa, o escudo e a espada" },
 ];
 
-/** Peças ganhas, a partir do progresso já juntado (mergeProgress) e dos cursos publicados. */
+/** Peças das aulas (o elmo vem da ofensiva, ofensiva.mjs), a partir do progresso já juntado (mergeProgress) e dos cursos publicados. */
 export function gearFor(progress = {}, courses = []) {
   const lessons = progress?.lessons || {};
   const passed = (id) => !!lessons[id]?.passedAt || (lessons[id]?.attempts || []).some((a) => a.passed);
