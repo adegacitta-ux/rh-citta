@@ -8,13 +8,13 @@
 import { auth, db, firebaseApp } from "./firebase.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js";
 import {
-  collection, doc, getDoc, getDocs, query, where, runTransaction, serverTimestamp, setDoc, writeBatch
+  collection, doc, getDoc, getDocs, query, where, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
-  ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, extraSeedCourses, staleDraftLessons, lessonStates, courseSummary, badgeList,
+  ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, extraSeedCourses, staleDraftLessons, fixedBoasPraticas, lessonStates, courseSummary, badgeList,
   earnedBadges, newAttempt, attemptStillValid, progressAfterVideo, mergeProgress, moneyEarned, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX,
   nextLesson, welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, teamProgress, progressAfterWatch, shouldSaveWatch, cleanCourse, cleanLesson, newId, selectQuestions
-} from "./academia.mjs?v=20261223-vendas2";
+} from "./academia.mjs?v=20261223-etiquetas2";
 import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { PIECES, gearFor, newPieces } from "./capivara-pecas.mjs?v=20261223-pecas1";
 import { pecaSVG } from "./capivara.mjs?v=20261223-pecas1";
@@ -702,6 +702,7 @@ export async function renderAcademyAdmin(body, employees = [], isCurrent = () =>
     if (!ad.catalog.courses.length) await importStarterCourse();
     await importExtraCourses();
     await refreshDraftLessons();
+    await fixBoasPraticas();
     await moveAnswerKeys();
   } catch (e) {
     console.error(e);
@@ -788,6 +789,17 @@ async function refreshDraftLessons() {
   }
   await batch.commit();
   await loadAdminCatalog();
+}
+
+// Números mais rígidos nas normas de SP: corrige só o texto da aula, sem tocar em perguntas, XP, situação ou progresso.
+// Se falhar, a Academia abre assim mesmo e tenta na próxima vez.
+async function fixBoasPraticas() {
+  const lesson = ad.catalog.lessons.find((l) => fixedBoasPraticas(l));
+  if (!lesson) return;
+  try {
+    await updateDoc(doc(db, LESSONS, lesson.id), { content: fixedBoasPraticas(lesson), updatedAt: serverTimestamp(), updatedBy: uid() });
+    await loadAdminCatalog();
+  } catch (e) { console.error(e); }
 }
 
 function adminRender() {

@@ -5,8 +5,9 @@
 // 24 h, sem mostrar o gabarito. XP: uma vez por aula (evento com id fixo), valor definido pelo RH.
 // Correção da prova e recompensa em dinheiro: academia-prova.mjs (o app e a função do servidor usam o mesmo arquivo).
 import { COURSE_VINHOS, LESSONS_VINHOS, QUESTIONS_VINHOS } from "./academia-curso.mjs?v=20261214-academia1";
-import { COURSE_BOAS_PRATICAS, LESSONS_BOAS_PRATICAS, QUESTIONS_BOAS_PRATICAS } from "./academia-curso-boas-praticas.mjs?v=20261221-boaspraticas1";
+import { COURSE_BOAS_PRATICAS, LESSONS_BOAS_PRATICAS, QUESTIONS_BOAS_PRATICAS } from "./academia-curso-boas-praticas.mjs?v=20261223-etiquetas2";
 import { COURSE_ATENDIMENTO_VENDAS, LESSONS_ATENDIMENTO_VENDAS, QUESTIONS_ATENDIMENTO_VENDAS } from "./academia-curso-atendimento-vendas.mjs?v=20261223-vendas2";
+import { COURSE_ETIQUETAS, LESSONS_ETIQUETAS, QUESTIONS_ETIQUETAS } from "./academia-curso-etiquetas.mjs?v=20261223-etiquetas2";
 import { ACADEMY_RULES, attemptStatus, gradeAttempt, submittedRecord } from "./academia-prova.mjs?v=20261214-dinheiro1";
 export { ACADEMY_RULES, attemptStatus, gradeAttempt, submittedRecord, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX } from "./academia-prova.mjs?v=20261214-dinheiro1";
 
@@ -63,7 +64,23 @@ export function extraSeedCourses() {
   return [
     draftCourse(COURSE_BOAS_PRATICAS, LESSONS_BOAS_PRATICAS, QUESTIONS_BOAS_PRATICAS, 2),
     draftCourse(COURSE_ATENDIMENTO_VENDAS, LESSONS_ATENDIMENTO_VENDAS, QUESTIONS_ATENDIMENTO_VENDAS, 3),
+    draftCourse(COURSE_ETIQUETAS, LESSONS_ETIQUETAS, QUESTIONS_ETIQUETAS, 4),
   ];
+}
+
+// Aula 2 de Boas práticas já gravada no Firestore: três números eram da RDC 216; as normas de SP (CVS 5/2013 e CVS 3/2026) são mais rígidas.
+// Troca só esses trechos, e só se ainda estiverem como foram gravados; o que o RH editou fica como está.
+const BOAS_PRATICAS_FIXES = [
+  ["geladeira abaixo de **5 °C**; congelado", "geladeira a **4 °C** ou menos; congelado"],
+  ["precisa chegar a **70 °C**", "precisa chegar a **75 °C**"],
+  ["dura no máximo **5 dias**, se a casa não definir prazo menor.", "dura no máximo **3 dias**; peixe e camarão, **1 dia**. Se a casa definir prazo menor, vale o da casa."],
+];
+/** Texto corrigido da aula 2 de Boas práticas, ou null se não há nada a trocar. */
+export function fixedBoasPraticas(lesson) {
+  if (lesson?.id !== "bp-alimento-seguro") return null;
+  const before = String(lesson.content || "");
+  const after = BOAS_PRATICAS_FIXES.reduce((s, [from, to]) => s.replace(from, to), before);
+  return after === before ? null : after;
 }
 function draftCourse(c, lessonList, questionList, order) {
   const course = { id: c.id, title: c.title, subtitle: c.subtitle, emoji: c.emoji, status: "draft", order };
@@ -377,16 +394,18 @@ export function adminRows(course, employees = [], progressDocs = [], now = Date.
 }
 
 function esc(v = "") { return String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
-/** Conteúdo da aula em HTML seguro (tudo escapado; só **negrito**, títulos, listas e quadros). */
+/** Conteúdo da aula em HTML seguro (tudo escapado; só **negrito**, títulos, listas, quadros e etiquetas "| Campo: valor"). */
 export function renderLessonContent(src) {
   const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   const out = [];
-  let list = null;
-  const flush = () => { if (list) out.push(`<${list.tag}>${list.items.map((i) => `<li>${inline(i)}</li>`).join("")}</${list.tag}>`); list = null; };
+  let list = null, label = null;
+  const flush = () => { if (label) out.push(`<dl class="ac-label">${label.map(([k, v]) => `<div><dt>${inline(k)}</dt><dd>${inline(v)}</dd></div>`).join("")}</dl>`); label = null; if (list) out.push(`<${list.tag}>${list.items.map((i) => `<li>${inline(i)}</li>`).join("")}</${list.tag}>`); list = null; };
   for (const raw of String(src || "").split("\n")) {
     const line = raw.trim();
     let m;
     if (!line) { flush(); continue; }
+    if ((m = line.match(/^\| ([^:]+): (.*)/))) { if (list) flush(); (label ||= []).push([m[1], m[2]]); continue; }
+    if (label) flush();
     if ((m = line.match(/^- (.*)/)) || (m = line.match(/^\d+\. (.*)/))) {
       const tag = line.startsWith("-") ? "ul" : "ol";
       if (list && list.tag !== tag) flush();
