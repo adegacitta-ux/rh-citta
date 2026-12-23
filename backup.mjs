@@ -11,7 +11,7 @@ export const BACKUP_COLLECTIONS = [
   "privacy_consents", "reservations", "reservation_day_settings", "reservation_public", "reservation_counts",
   "reservation_calendar_counts", "customers", "payroll_entries", "payroll_closures", "gamificationTips", "team_message",
   // Academia: cursos, aulas, gabaritos (só o RH lê), progresso e resultados corrigidos no servidor.
-  "academy_courses", "academy_lessons", "academy_keys", "academy_progress", "academy_results",
+  "academy_courses", "academy_lessons", "academy_keys", "academy_progress", "academy_results", "academy_phases",
   // Configurações editadas pelo RH (feriados, recompensa da Academia, texto de boas-vindas).
   "app_settings",
 ];
@@ -20,5 +20,7 @@ export const BACKUP_COLLECTIONS = [
 export const BACKUP_SKIPPED = {
   staff_reservations: "cópia derivada de reservations, refeita pelo servidor a cada mudança",
   push_tokens: "endereços de notificação dos aparelhos; o RH não pode listar e o app recria sozinho",
+  academy_boss: "jogo da Academia; a vida do chefão recomeça toda semana",
+  academy_battles: "jogo da Academia; batalha do dia com as respostas certas, ninguém pode ler",
   admin_push_tokens: "endereços de notificação dos aparelhos do RH; ninguém pode listar e o app recria sozinho",
 };

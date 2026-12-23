@@ -48,3 +48,18 @@
 - Aula nova no curso, ou curso arquivado, não tira a peça. Curso novo não muda a Lendária; se quiser peça nova, ela entra em `PIECES`.
 - As peças se somam ao nível: a capa troca o lenço e a capa do nível, e a Lendária troca também avental, folhinha e coroa.
 - Elmo prateado (escorredor de macarrão) ficou para quando existir a pergunta do dia.
+
+## Chefão da semana e mapa de fases (23/12/2026)
+Jogo da Academia pedido pelo Ronan: a capivara luta em turnos, e a resposta certa é o ataque. As batalhas **não dão, não tiram e não gastam XP nem R$**, e perder não trava aula nenhuma.
+- **Arquivos**: regras puras em `chefao-regras.mjs` (cópia igual em `functions/`), batalha em `functions/chefao-servidor.mjs` (função `chefaoBatalha`), tela em `chefao.js`, mapa em `chefao-mapa.js`, pixel art própria em `chefao-arte.mjs`. Testes: `chefao.test.mjs`, `functions/chefao-servidor.emulator.mjs`, `tests/chefao-rules.emulator.mjs`.
+- **Batalha**: 5 perguntas, 3 de energia. Acerto tira 10; o 3º seguido é crítico (20). Erro custa 1 de energia e mostra só a dica. O Escudo de Tampa segura o primeiro golpe.
+- **Perguntas só de aulas em que a pessoa já passou**: aqui se sabe na hora se acertou, e isso não pode revelar o gabarito de prova que ainda vale XP e R$. As respostas ficam em `academy_battles`, que ninguém lê pelo app.
+- **Chefão da semana**: a vida é da equipe toda (`academy_boss/{segunda-feira}`): 60 por pessoa que já passou em alguma aula, mínimo 120. Chega segunda às 6h e vai embora na noite de domingo. Fugiu? Volta com +25% de vida. Uma batalha por dia, com o ponto fechado. Aberto a todos, sem trava de força. O documento da semana nasce na primeira batalha.
+- **Mapa**: cada curso publicado é um mundo e cada aula é uma fase. Aula aprovada abre a batalha dela contra um capanga (vida 40), sem limite de tentativas. Fases conquistadas em `academy_phases/{pessoa}`.
+- **Força = XP total**: soma +2 por golpe a cada nível da capivara. Fase 1 é livre, fase 2 pede 100, fase 3 pede 200, até 500. Fase em que a pessoa já entrou não tranca de novo se ela perder XP.
+- **Dificuldade**: fase 1 usa a prova da aula; a 2, duas da aula e três de `functions/chefao-perguntas.mjs`; da 3 em diante, só as difíceis. Curso novo sem perguntas ali usa as da própria aula.
+- **Treino e XP turbinado** (Ronan, 23/12): 3 perguntas contra um monstrinho, 2 acertos vencem. Por 48 h, tarefas do checklist e aulas valem **+20%** de XP. Treinar de novo reinicia o prazo, sem somar outro bônus. Vale a hora em que a tarefa foi feita, não a da aprovação. Descontos, ajustes, reconhecimento, horas e pontualidade ficam de fora. A função `xpTurbinado` (`functions/xp-turbinado.mjs`) grava um evento `training_bonus` por evento de XP e soma o bônus em `xpAwarded` da tarefa, então a correção do RH devolve tudo. Valores em `BOOST` (regras). XP não influencia pagamento, meta nem bônus.
+- **Crescer sem parar**: curso publicado vira mundo novo sozinho; perguntas difíceis do curso entram em `chefao-perguntas.mjs`. Níveis da capivara: `LEVELS` (`xp.mjs`), `FORCE_LEVELS` e as regras do Firestore, juntos.
+- **Chefão novo**: entrada em `BOSSES` (regras, nas duas cópias) e desenho em `BOSS_ART`. Hoje só existe a Barata Gigante.
+- **Publicação, nesta ordem**: 1) funções (`bash scripts/publicar-funcoes.sh`); 2) regras do Firestore; 3) merge (publica o site). Sem as regras, o cartão e o mapa simplesmente não aparecem. Voltar atrás: reverter o merge; as coleções novas não afetam mais nada.
+- **Próxima etapa**: convite ao colega, golpe em dupla, soma das forças e prazo de 48 h.

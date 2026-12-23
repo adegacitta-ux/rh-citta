@@ -2077,3 +2077,54 @@ a.rv-whats{background:#1f8f4e;border-color:#1f8f4e;color:#fff;text-decoration:no
 .dash-push-invite>span{font-size:22px}.dash-push-invite>div{flex:1;min-width:0}.dash-push-invite b{display:block;font-size:14px}
 .dash-push-invite small{display:block;color:var(--muted);font-size:12px;line-height:1.45;margin-top:2px}
 .dash-push-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.dash-push-actions .btn{min-height:44px}
+
+/* Chefão da semana: cartão na Academia e batalha em pixel art (chefao.js) */
+.cf-card h3,.cf-train h3{margin:0 0 10px;font:700 16px "Playfair Display",Georgia,serif;color:#262b35}
+.cf-card-row{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+.cf-card-row>div{flex:1;min-width:0}
+.cf-card-row b{display:block;margin-bottom:6px;color:#713c36;font-size:16px}
+.cf-card-row small{display:block;margin-top:5px;color:#6f7580;font-size:13px}
+.cf-card canvas{flex:0 0 100px;width:100px;height:84px;image-rendering:pixelated}
+.cf-card canvas.is-out{filter:grayscale(1);opacity:.45}
+.cf-game{--cf-paper:#fff8e7;--cf-ink:#2b1512;--cf-pick:#f2cf7a;max-width:480px;margin:0 auto 20px;border:4px solid var(--cf-ink);background:var(--cf-paper);color:var(--cf-ink);font:400 22px/1.2 "VT323",ui-monospace,monospace;scroll-margin-top:72px}
+.cf-game,.cf-game *{font-family:"VT323",ui-monospace,monospace!important}
+.cf-game>.muted,.cf-game>.form-error{padding:16px}
+.cf-scene{position:relative;aspect-ratio:4/3;overflow:hidden;container-type:inline-size}
+.cf-scene canvas{display:block;width:100%;height:100%}
+.cf-box{position:absolute;background:var(--cf-paper);border:3px solid var(--cf-ink);padding:1.2cqw 2.4cqw;font-size:max(15px,4.9cqw);line-height:1.05}
+.cf-box b{font-weight:400;font-size:1.15em}
+.cf-foe{left:2.5cqw;top:2.5cqw;width:47cqw}
+.cf-me{right:2.5cqw;bottom:3cqw;width:41cqw}
+.cf-bar{height:10px;border:2px solid var(--cf-ink);background:#d9c7ac;margin:4px 0 3px}
+.cf-bar i{display:block;height:100%;background:#3f9b52;transition:width .8s steps(12)}
+.cf-bar i.mid{background:#e0962c}
+.cf-bar i.low{background:#cf3a30}
+.cf-row{display:flex;justify-content:space-between;gap:6px}
+.cf-panel{display:flex;flex-direction:column;min-height:336px;padding:12px;border-top:4px solid var(--cf-ink)}
+.cf-panel p{margin:0;min-height:2.3em;font-size:25px;line-height:1.12;white-space:pre-line;text-wrap:pretty}
+.cf-opts{display:grid;gap:8px;margin-top:10px}
+.cf-opts button{position:relative;min-height:48px;padding:7px 10px 7px 30px;border:3px solid var(--cf-ink);border-radius:0;background:transparent;color:inherit;font:inherit;line-height:1.08;text-align:left;cursor:pointer}
+.cf-opts button::before{content:"";position:absolute;left:10px;top:50%;margin-top:-7px;border:7px solid transparent;border-left:10px solid var(--cf-ink);opacity:0}
+.cf-opts button.on,.cf-opts button:focus-visible,.cf-opts .cf-go{background:var(--cf-pick)}
+.cf-opts button:focus-visible{outline:3px solid var(--cf-ink);outline-offset:-6px}
+.cf-opts button.on::before,.cf-opts button:focus-visible::before,.cf-opts .cf-go::before{opacity:1}
+.cf-opts .cf-go{font-size:25px}
+.cf-world{margin:0 0 22px}
+.cf-world h3{margin:0 0 8px;font:700 20px "Playfair Display",Georgia,serif;color:#713c36}
+.cf-map{position:relative;max-width:480px;border:4px solid #2b1512;border-bottom-width:0;overflow:hidden}
+.cf-map canvas{display:block;width:100%;height:auto}
+.cf-node{position:absolute;width:max(44px,16%);aspect-ratio:1;translate:-50% -50%;border:0;border-radius:50%;background:none;color:#2b1512;font:700 20px "DM Sans",Arial,sans-serif;cursor:pointer}
+.cf-node.is-open,.cf-node.is-weak{color:#fff}
+.cf-node.is-locked{color:#5f554b}
+.cf-node:focus-visible{outline:3px solid #2b1512;outline-offset:-4px}
+.cf-force b{display:block;color:#713c36;font-size:17px}
+.cf-force small{color:#6f7580;font-size:13px}
+.cf-phase{max-width:480px;min-height:128px;padding:12px 14px;border:4px solid #2b1512;background:#fff8e7;color:#2b1512}
+.cf-phase>b{display:block;font-size:16px}
+.cf-phase p{margin:4px 0 10px;font-size:15px}
+.cf-card .emp-btn+.emp-btn,.cf-card .emp-hint+.emp-btn{margin-top:8px}
+.cf-next{width:0;height:0;margin:auto 0 0 auto;border:9px solid transparent;border-top:12px solid var(--cf-ink);visibility:hidden}
+.cf-tap{cursor:pointer}
+.cf-tap .cf-next{visibility:visible;animation:cf-hop .8s steps(2) infinite}
+@keyframes cf-hop{50%{transform:translateY(4px)}}
+@media(prefers-reduced-motion:reduce){.cf-bar i{transition:none}.cf-tap .cf-next{animation:none}}

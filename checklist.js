@@ -14,7 +14,7 @@ import { GAMIFICATION_ROLES, ALL_ROLES, roleLabel } from "./gamification.mjs?v=2
 import { XP_TASK_MAX, XP_ADJUST_MAX, levelFor, levelProgress, levelsToRecord, levelUpId, taskCompletedEvent, adjustmentEvent, punctualityEvent, recognitionEvent, unseenRecognitions, unseenPenalties, workedHoursEvent, hoursToClaim, falseMarkLoss, strikeFor, talkAlerts, penaltyExplanation, penaltyNextStep, sadUntil, STRIKE_WINDOW_DAYS, lossWithinBalance, xpRemovedFrom, RECOGNITION_POINTS, RECOGNITION_REASONS, XP_RECOGNITION_MAX, LEVELS } from "./xp.mjs?v=20261222-naofez3";
 import { capivaraSVG, CAPIVARA_LEVEL_TEXT } from "./capivara.mjs?v=20261223-pecas1";
 import { PIECES } from "./capivara-pecas.mjs?v=20261223-pecas1";
-import { loadMyGear } from "./academia.js?v=20261223-vendas2";
+import { loadMyGear } from "./academia.js?v=20261223-vendas3";
 import { workDayKeyAt } from "./clock.mjs?v=20261210-noite1";
 import { pushState, enablePush, disablePush } from "./push.js?v=20261222-convite1";
 import { playPlim } from "./som.mjs?v=20261214-som1";
@@ -299,7 +299,7 @@ export async function refreshEmployeeDevelopment(force = false) {
         </div>
       </div>
       <details class="emp-card ck-history" open><summary>⭐ Histórico de XP</summary>
-        ${events.length ? events.slice(0, 50).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste do RH: " + (e.reason || "") : e.eventType === "punctuality" ? "⏰ Pontualidade" : e.eventType === "worked_hours" ? "⏱️ Horas trabalhadas" : e.eventType === "recognition" ? "🎁 Reconhecimento: " + (e.reason || "") : e.eventType === "academy_lesson" ? "🎓 " + (e.reason || "Academia") : e.reason || "Tarefa")}</span><b class="${e.points < 0 ? "is-neg" : "is-pos"}">${e.points > 0 ? "+" : ""}${e.points} XP</b></div><small class="ck-hist-pend">${esc(dateTimeLabel(e.createdAt))}</small>${e.detail ? `<details class="ck-why"><summary>Entenda o desconto</summary>${penaltyExplanation(e, dayLabel).map((l) => `<p>${esc(l)}</p>`).join("")}</details>` : ""}`).join("") : '<p class="muted">Conclua tarefas do Checklist para ganhar seus primeiros XP.</p>'}
+        ${events.length ? events.slice(0, 50).map((e) => `<div class="ck-line"><span>${esc(e.eventType === "task_adjustment" ? "Ajuste do RH: " + (e.reason || "") : e.eventType === "punctuality" ? "⏰ Pontualidade" : e.eventType === "worked_hours" ? "⏱️ Horas trabalhadas" : e.eventType === "recognition" ? "🎁 Reconhecimento: " + (e.reason || "") : e.eventType === "training_bonus" ? "🔥 " + (e.reason || "XP turbinado") : e.eventType === "academy_lesson" ? "🎓 " + (e.reason || "Academia") : e.reason || "Tarefa")}</span><b class="${e.points < 0 ? "is-neg" : "is-pos"}">${e.points > 0 ? "+" : ""}${e.points} XP</b></div><small class="ck-hist-pend">${esc(dateTimeLabel(e.createdAt))}</small>${e.detail ? `<details class="ck-why"><summary>Entenda o desconto</summary>${penaltyExplanation(e, dayLabel).map((l) => `<p>${esc(l)}</p>`).join("")}</details>` : ""}`).join("") : '<p class="muted">Conclua tarefas do Checklist para ganhar seus primeiros XP.</p>'}
       </details>
       ${help("Sobre o XP", [
         "Você ganha XP quando o RH aprova as tarefas que você marcou no Checklist. Cada tarefa vale uma vez por turno.",
@@ -729,8 +729,15 @@ function rejectForm(it) {
   </form>`;
 }
 
-// Aprova uma tarefa: status "confirmed" + evento de XP (id fixo) + saldo somado, numa transação.
+// O XP turbinado (servidor) pode somar no mesmo saldo entre a leitura e a gravação; aí as regras recusam. Lê de novo e repete.
 async function approveItem(itemId) {
+  for (let left = 2; ; left--) {
+    try { return await approveItemOnce(itemId); }
+    catch (e) { if (e?.code !== "permission-denied" || !left) throw e; await new Promise((r) => setTimeout(r, 500)); }
+  }
+}
+// Aprova uma tarefa: status "confirmed" + evento de XP (id fixo) + saldo somado, numa transação.
+async function approveItemOnce(itemId) {
   const uid = auth.currentUser?.uid || null;
   await runTransaction(db, async (tx) => {
     const ref = doc(db, ITEMS, itemId);
