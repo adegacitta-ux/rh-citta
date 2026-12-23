@@ -2,6 +2,7 @@
 // A lista é montada na hora a partir de `reservations` (site e manuais do RH). A coleção `customers`
 // guarda só o que a gestão digita: { name, phone, birthday "MM-DD", notes } em customers/{telefone}.
 import { onlyDigits, addDays, phoneInText, weekdayOf } from "./reservas-publico.mjs";
+import { parseReservationGuests, withoutPhone, withoutTotalLine } from "./reservas-parse.mjs?v=20261223-duplicadas2";
 
 // Até esta data o formulário do site prometia usar nome e WhatsApp "só para esta reserva".
 // Pedidos do site enviados antes dela não entram no cadastro. Ajustar para o dia da publicação do texto novo.
@@ -27,7 +28,7 @@ function belongs(reservation, removedAt, since) {
   const created = millis(reservation.createdAt);
   if (reservation.source === "site") {
     if (created === null || created < since) return false;
-  } else if (reservation.source !== "rh_manual") return false;
+  } else if (reservation.source !== "rh_manual" && reservation.source !== "agenda") return false;
   // Cliente excluído só volta se fizer uma reserva nova depois da exclusão.
   return removedAt === null || (created !== null && created > removedAt);
 }
@@ -39,11 +40,45 @@ export function attendanceOf(reservation) {
   return reservation.status === "arrived" ? "came" : "";
 }
 
-// Só dá para marcar reserva confirmada, do dia ou de dias passados, que tenha um cliente só (site e manual do RH).
+// Só dá para marcar reserva confirmada, do dia ou de dias passados, que tenha um cliente só (site, manual do RH e grupo da agenda já separado).
 export function canMarkAttendance(reservation, today) {
-  return (reservation.source === "site" || reservation.source === "rh_manual")
+  return (reservation.source === "site" || reservation.source === "rh_manual" || reservation.source === "agenda")
     && (reservation.status === "confirmed" || reservation.status === "arrived")
     && Boolean(reservation.date) && reservation.date <= today;
+}
+
+// Grupos digitados no evento RESERVAS, um item por cliente. O que a gestão marca no RH fica em
+// `guestInfo[guestKey]` da reserva importada: { attendance, phone, feedbackAskedAt }. A chave é o nome
+// (e a ordem, se repetir), para não se perder quando a linha muda de lugar, de quantidade ou ganha telefone.
+export function agendaGuests(reservation) {
+  if (reservation.source) return [];
+  const seen = new Map();
+  return parseReservationGuests(withoutTotalLine(reservation.description)).map(guest => {
+    const contact = contactFromText(guest.name, guest.note);
+    const base = fold(contact.name) || contact.phone;
+    const order = seen.get(base) || 0;
+    seen.set(base, order + 1);
+    const guestKey = base + "#" + order;
+    const info = reservation.guestInfo?.[guestKey] || {};
+    const active = guest.people && base && reservation.status !== "cancelled" && reservation.status !== "released";
+    return {
+      id: reservation.id + "|" + guestKey, reservationId: reservation.id, guestKey, source: "agenda",
+      name: contact.name || guest.name, note: withoutPhone(guest.note), people: guest.people, date: reservation.date, status: active ? "confirmed" : "cancelled",
+      phone: customerKey(info.phone) || contact.phone, phoneTyped: Boolean(customerKey(info.phone)), phoneInLine: contact.phone,
+      attendance: info.attendance || "", feedbackAskedAt: info.feedbackAskedAt || null,
+      createdAt: reservation.date ? reservation.date + "T00:00:00-03:00" : null
+    };
+  });
+}
+
+// Quantas reservas o item vale nas contagens: na agenda, uma por cliente com quantidade; nas outras, uma.
+export function reservationUnits(reservation) {
+  return agendaGuests(reservation).filter(guest => guest.people).length || 1;
+}
+
+// Troca cada reserva da agenda pelos grupos dela que a gestão já tratou: marcados "Veio"/"Não veio" ou com telefone posto à mão.
+export function withAgendaGuests(reservations) {
+  return reservations.flatMap(item => item.source ? [item] : agendaGuests(item).filter(guest => attendanceOf(guest) || guest.phoneTyped));
 }
 
 // reservations: docs de `reservations`; profiles: docs de `customers` com id = telefone.
@@ -51,7 +86,7 @@ export function buildCustomers(reservations, profiles, today, since = SITE_CUSTO
   const sinceMs = millis(since);
   const profileByKey = new Map(profiles.map(profile => [profile.id, profile]));
   const groups = new Map();
-  reservations.forEach(reservation => {
+  withAgendaGuests(reservations).forEach(reservation => {
     const key = customerKey(reservation.phone);
     if (!key || !belongs(reservation, millis(profileByKey.get(key)?.removedAt), sinceMs)) return;
     if (!groups.has(key)) groups.set(key, []);

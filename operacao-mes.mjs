@@ -2,6 +2,7 @@
 // Junta, por dia, o que hoje fica em telas separadas: reservas (público previsto),
 // equipe escalada (com a resposta Vou / Não posso) e indisponibilidades avisadas.
 // Só leitura: não grava nada, não muda regras de reservas, escala ou agenda Google.
+import { reservationUnits } from "./clientes.mjs?v=20261223-presencaagenda1";
 
 // Mesmas referências de dimensionamento da visão diária (pessoas por profissional).
 export const STAFF_ROLES = [
@@ -49,7 +50,7 @@ export function dayReservationSummary(reservations, settings) {
     if (item.source === "site" && item.status === "pending") pending++;
   });
   const walkIns = Math.max(0, Number(settings && settings.walkIns) || 0);
-  return { reservations: records.length, booked: people, walkIns, people: people + walkIns, missing, pending };
+  return { reservations: records.reduce((sum, item) => sum + reservationUnits(item), 0), booked: people, walkIns, people: people + walkIns, missing, pending };
 }
 
 export function staffNeeded(people) {

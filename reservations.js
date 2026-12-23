@@ -11,9 +11,9 @@ import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, query, where, runTransaction, onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-import { buildOperationMonth, staffNeeded, dayTeamSummary, dayUnavailable, staffingPickerRows, scaleNeedNote } from "./operacao-mes.mjs?v=20261222-semexpediente1";
-import { attendanceOf, canMarkAttendance, askedBeforeNotice, contactFromText } from "./clientes.mjs?v=20261222-opiniao1";
-import { openCustomers, bindCustomerAutofill, forgetCustomers } from "./clientes.js?v=20261222-opiniao1";
+import { buildOperationMonth, staffNeeded, dayTeamSummary, dayUnavailable, staffingPickerRows, scaleNeedNote } from "./operacao-mes.mjs?v=20261223-presencaagenda1";
+import { agendaGuests, reservationUnits, customerKey, phoneForName, attendanceOf, canMarkAttendance, askedBeforeNotice, contactFromText } from "./clientes.mjs?v=20261223-presencaagenda1";
+import { openCustomers, bindCustomerAutofill, forgetCustomers, loadCustomers } from "./clientes.js?v=20261223-presencaagenda1";
 import { enableAdminPush, disableAdminPush, adminPushEnabled } from "./admin-push.js?v=20261222-convite1";
 
 const RESERVATION_CALENDAR_ID = "adegacitta@gmail.com";
@@ -573,7 +573,8 @@ function reservationCounts() {
   let booked = 0, missingCount = 0, activeReservations = 0;
   currentReservations.forEach(item => {
     if (item.status === "cancelled") return;
-    activeReservations++;
+    // Cada cliente digitado na agenda conta como uma reserva, igual às do site e do RH.
+    activeReservations += reservationUnits(item);
     const people = Number(item.people);
     if (item.people == null || !Number.isFinite(people) || people <= 0) missingCount++;
     else booked += reservationPeople(item);
@@ -678,14 +679,15 @@ function renderReservationData() {
     const tableControl = !cancelled ? '<div class="reservation-table-control"><span>🪑 Mesa: <b>' + (item.tableNumber ? escapeHtml(item.tableNumber) : "A definir") + '</b></span><button class="btn btn-outline btn-small" type="button" data-edit-table="' + escapeHtml(item.id) + '">Definir mesa</button></div>' : "";
     // Uma linha por grupo quando a descrição traz "Nome - N pessoas".
     if (item.source === "site") return siteReservationRow(item, cancelled, badge, false, isToday, peopleControl, tableControl);
-    const guests = parseReservationGuests(item.description);
+    if (!cancelled && agendaGuests(item).some(guest => guest.people)) return agendaGuestRows(item, badge, peopleControl, isToday);
+    // A linha "Total RH" não é um grupo; sem ela, a posição é a mesma usada ao editar.
+    const guests = parseReservationGuests(withoutTotalLine(item.description));
     const details = (guests.length
       ? '<ul class="reservation-guests">' + guests.map((guest, guestIndex) => {
           const guestTable = String(item.guestTables?.[guestIndex]?.tableNumber || (guests.length === 1 ? item.tableNumber : "") || "").trim();
-          return '<li><span>' + (guest.name && guest.people && item.source !== "rh_manual" ? customerButton(item, guest.name, guestIndex) : '<b>' + escapeHtml(guest.name || "Sem nome") + '</b>') + (guest.note ? '<small>' + escapeHtml(guest.note) + '</small>' : '') +
+          return '<li><span><b>' + escapeHtml(guest.name || "Sem nome") + '</b>' + (guest.note ? '<small>' + escapeHtml(guest.note) + '</small>' : '') +
             '<small class="reservation-guest-table">🪑 Mesa: <b>' + (guestTable ? escapeHtml(guestTable) : 'A definir') + '</b></small>' +
-            '<button class="btn btn-outline btn-small" type="button" data-edit-guest-table="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '">Definir mesa</button>' +
-            (!cancelled && guest.people && !isFunctionSynced(item) && item.googleEventId ? '<button class="btn btn-outline btn-small reservation-delete-button" type="button" data-remove-guest="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '" aria-label="Remover ' + escapeHtml(guest.name || "grupo") + ' da agenda" title="Remover da agenda">Remover</button>' : '') + '</span>' +
+            '<button class="btn btn-outline btn-small" type="button" data-edit-guest-table="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '">Definir mesa</button></span>' +
             '<span class="rv-guest-end">' + (!cancelled && guest.name ? guestWhatsAppButtons({ name: guest.name, people: guest.people, date: item.date || currentDate, phone: phoneInText(guest.name + " " + guest.note) }, isToday) : '') +
             (guest.people ? '<button class="reservation-guest-people" type="button" data-edit-guest="' + escapeHtml(item.id) + '" data-guest-index="' + guestIndex + '" aria-label="Editar quantidade de ' + escapeHtml(guest.name || "grupo") + '" title="Toque para editar">' + guest.people + '</button>' : '') + '</span></li>';
         }).join("") + '</ul>'
@@ -701,7 +703,7 @@ function renderReservationData() {
         : !cancelled
           ? '<div class="reservation-row-actions">' + manualWhatsAppButtons(item, isToday) + '<button class="btn btn-outline btn-small" type="button" data-edit-rh-reservation="' + escapeHtml(item.id) + '">Editar</button><button class="btn btn-outline btn-small" type="button" data-retry-rh-sync="' + escapeHtml(item.id) + '">Tentar sincronizar</button><button class="btn btn-outline btn-small" type="button" data-cancel-rh-reservation="' + escapeHtml(item.id) + '">Cancelar</button><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Excluir reserva">🗑 Excluir</button></div>'
           : "") : "";
-    // Vindas da agenda: com grupos, cada nome tem "Remover" (apaga a linha no Google). Sem grupos, só dá para ocultar no RH.
+    // Vindas da agenda: com grupos, ver agendaGuestRows. Sem grupos, só dá para ocultar no RH.
     const genericDelete = !cancelled && item.source !== "site" && item.source !== "rh_manual" && !guests.length
       ? '<div class="reservation-row-actions"><button class="btn btn-outline btn-small reservation-delete-button" type="button" data-delete-reservation="' + escapeHtml(item.id) + '" title="Ocultar no RH">Ocultar no RH</button></div>'
       : "";
@@ -709,6 +711,38 @@ function renderReservationData() {
       '<div class="reservation-row-main"><div>' + (item.source === "rh_manual" ? customerButton(item, item.name || "Reserva") : '<b>' + escapeHtml(item.name || "Reserva") + '</b>') + syncState + '</div>' + badge + '</div>' + details + peopleControl + (guests.length ? "" : tableControl) + attendanceControl(item) + manualActions + genericDelete +
       (isToday && !cancelled && !guests.length && item.source !== "rh_manual" ? '<div class="reservation-row-actions rv-site-actions">' + reminderButton({ name: "", people: hasPeople ? peopleNumber : 0, phone: phoneInText(item.name + " " + item.description) }) + '</div>' : '') + '</article>';
   }).join("");
+}
+// Reservas digitadas no evento RESERVAS: um cartão por cliente, igual aos das reservas do site e do RH
+// (pedido do Ronan, 23/12/2026). "Remover" apaga a linha no Google. A linha do evento só aparece quando
+// sobra algo para conferir: total diferente da soma dos nomes ou texto sem quantidade de pessoas.
+function agendaGuestRows(item, badge, peopleControl, isToday) {
+  const guests = agendaGuests(item);
+  const row = (guest, index) => {
+    const target = escapeHtml(item.id) + '" data-guest-index="' + index + '"';
+    const name = escapeHtml(guest.name || "grupo");
+    const table = String(item.guestTables?.[index]?.tableNumber || (guests.length === 1 ? item.tableNumber : "") || "").trim();
+    return '<article class="reservation-row" data-reservation-row="' + escapeHtml(guest.id) + '">' +
+      '<div class="reservation-row-main"><div>' + customerButton(item, guest.name || "Sem nome", index) +
+      '<small class="rv-agenda-ok">📅 Digitada na agenda</small>' +
+      (guest.phone ? '<small>📱 <a href="' + escapeHtml(whatsappLink(guest.phone)) + '" target="_blank" rel="noopener">' + escapeHtml(formatPhoneBR(guest.phone)) + '</a></small>' : '') +
+      (guest.note ? '<small>' + escapeHtml(guest.note) + '</small>' : '') + '</div>' +
+      '<span class="reservation-count-actions"><span class="reservation-people">' + guest.people + (guest.people === 1 ? ' pessoa' : ' pessoas') + '</span>' +
+      '<button class="btn btn-outline btn-small reservation-edit-people" type="button" data-edit-guest="' + target + ' aria-label="Editar quantidade de ' + name + '" title="Editar quantidade">✎</button></span></div>' +
+      '<div class="reservation-table-control"><span>🪑 Mesa: <b>' + (table ? escapeHtml(table) : "A definir") + '</b></span><button class="btn btn-outline btn-small" type="button" data-edit-guest-table="' + target + '>Definir mesa</button></div>' +
+      attendanceControl(guest) +
+      '<div class="reservation-row-actions">' + guestWhatsAppButtons(guest, isToday) + guestPhoneControl(guest) +
+      (item.googleEventId ? '<button class="btn btn-outline btn-small reservation-delete-button" type="button" data-remove-guest="' + target + ' aria-label="Remover ' + name + ' da agenda" title="Remover da agenda">Remover</button>' : '') + '</div></article>';
+  };
+  const loose = guests.filter(guest => !guest.people).map(guest => guest.name).filter(Boolean);
+  const sum = guests.reduce((total, guest) => total + (guest.people || 0), 0);
+  const check = [
+    reservationPeople(item) !== sum ? "O total do evento é diferente da soma dos nomes (" + sum + ")." : "",
+    loose.length ? "Texto sem quantidade: " + loose.join(", ") : ""
+  ].filter(Boolean);
+  return guests.map((guest, index) => guest.people ? row(guest, index) : "").join("") + (check.length
+    ? '<article class="reservation-row" data-reservation-row="' + escapeHtml(item.id) + '"><div class="reservation-row-main"><div><b>Conferir o evento ' + escapeHtml(item.name || "RESERVAS") + '</b>' +
+      check.map(text => '<small>' + escapeHtml(text) + '</small>').join("") + '</div>' + badge + '</div>' + peopleControl + '</article>'
+    : "");
 }
 // Reserva feita pela página pública (reservar.html): horário, WhatsApp e observação.
 // Pedido do site só vale depois que a equipe confirma pelo WhatsApp (status pending -> confirmed).
@@ -729,7 +763,7 @@ function onlyDigitsPhone(value) {
 // Grupo da agenda (linha do evento RESERVAS): confirmar pelo WhatsApp e, no dia, lembrar.
 // O telefone vem do texto da linha (nome ou observação); sem número, a pessoa escolhe o contato.
 function guestWhatsAppButtons(guest, isToday) {
-  const contact = { ...guest, name: contactFromText(guest.name).name };
+  const contact = { ...guest, name: contactFromText(guest.name).name || guest.name };
   return '<a class="btn btn-dark btn-small rv-whats" href="' + escapeHtml(confirmationLink(contact, holdAnswer(publicConfig))) + '" target="_blank" rel="noopener">💬 Confirmar no WhatsApp</a>' +
     (isToday ? reminderButton(contact) : '');
 }
@@ -752,7 +786,45 @@ function attendanceControl(item) {
   return '<div class="reservation-attendance" role="group" aria-label="' + escapeHtml((item.name || "Cliente") + " veio?") + '"><span>O cliente veio?</span>' +
     option("came", "✓ Veio") + option("no_show", "✕ Não veio") + '</div>';
 }
+// Grupo da agenda: o que a gestão marca fica em `guestInfo` da reserva importada; o evento do Google não muda.
+function findAgendaGuest(id) {
+  return currentReservations.flatMap(agendaGuests).find(guest => guest.id === id);
+}
+async function saveGuestInfo(guest, change, local) {
+  await setDoc(doc(db, "reservations", guest.reservationId), { guestInfo: { [guest.guestKey]: change }, updatedAt: serverTimestamp() }, { merge: true });
+  const item = currentReservations.find(reservation => reservation.id === guest.reservationId);
+  if (item) item.guestInfo = { ...item.guestInfo, [guest.guestKey]: { ...item.guestInfo?.[guest.guestKey], ...local } };
+  forgetCustomers();
+  renderReservationData();
+}
+function guestPhoneControl(guest) {
+  if (guest.phoneInLine && !guest.phoneTyped) return "";
+  return '<button class="btn btn-outline btn-small" type="button" data-guest-phone="' + escapeHtml(guest.id) + '" aria-label="' + escapeHtml((guest.phoneTyped ? "Trocar" : "Pôr") + " telefone de " + guest.name) + '">' + (guest.phoneTyped ? 'Trocar telefone' : 'Pôr telefone') + '</button>';
+}
+async function editGuestPhone(id) {
+  const guest = findAgendaGuest(id);
+  if (!guest) throw new Error("Grupo não encontrado. Atualize a lista.");
+  // Sem telefone ainda: sugere o do cadastro quando só um cliente tem esse nome.
+  let known = "";
+  if (!guest.phone) try { known = phoneForName(await loadCustomers(), guest.name); } catch (error) { console.warn("RH Città — telefone do cadastro:", error?.code || error); }
+  const typed = prompt("WhatsApp de " + guest.name + ", com DDD:" + (known ? "\n(encontrado no cadastro pelo nome, confira)" : ""), formatPhoneBR(guest.phone || known));
+  if (typed === null) return;
+  const phone = customerKey(typed);
+  if (typed.trim() && !phone) { setStatus("Informe um WhatsApp com DDD, como (19) 99999-9999.", true); return; }
+  await saveGuestInfo(guest, { phone: phone || deleteField() }, { phone });
+  setStatus(guest.name + (phone ? ": telefone salvo. Já aparece em Clientes." : ": telefone retirado."), false);
+}
+async function markGuestAttendance(guest, value) {
+  if (!canMarkAttendance(guest, todayInSaoPaulo())) return;
+  const next = attendanceOf(guest) === value ? "" : value;
+  await saveGuestInfo(guest, { attendance: next || deleteField(), attendanceAt: serverTimestamp(), attendanceBy: auth.currentUser.uid }, { attendance: next });
+  document.querySelector('[data-attendance="' + value + '"][data-attendance-id="' + CSS.escape(guest.id) + '"]')?.focus({ preventScroll: true });
+  setStatus(guest.name + (next === "came" ? ": marcado que veio." : next === "no_show" ? ": marcado que não veio. Não conta como visita." : ": marcação desfeita.") +
+    (next && !guest.phone ? " Para entrar em Clientes, toque em Pôr telefone." : ""), false);
+}
 async function markAttendance(id, value) {
+  const guest = findAgendaGuest(id);
+  if (guest) return markGuestAttendance(guest, value);
   const item = currentReservations.find(reservation => reservation.id === id);
   if (!item || !canMarkAttendance(item, todayInSaoPaulo())) return;
   const next = attendanceOf(item) === value ? "" : value;
@@ -776,16 +848,18 @@ function customerButton(item, name, guestIndex = null) {
 async function openReservationCustomer(id, guestIndex) {
   const item = findSiteReservation(id);
   if (!item) throw new Error("Reserva não encontrada. Atualize a lista.");
-  let contact;
+  let contact, onPhone;
   if (guestIndex === undefined) {
     contact = { name: item.name || "", phone: onlyDigitsPhone(item.phone) || phoneInText(item.note || item.description) };
   } else {
-    const guest = parseReservationGuests(item.description)[Number(guestIndex)];
+    const guest = agendaGuests(item)[Number(guestIndex)];
     if (!guest) throw new Error("Não foi possível identificar este grupo.");
-    contact = contactFromText(guest.name, guest.note);
+    contact = { name: guest.name, phone: guest.phone };
+    // Cadastro novo de quem estava sem telefone: o número digitado também fica na reserva.
+    if (!guest.phone) onPhone = phone => saveGuestInfo(guest, { phone }, { phone });
   }
   await setReservationView("customers", {
-    ...contact, beforeNotice: askedBeforeNotice(item),
+    ...contact, onPhone, beforeNotice: askedBeforeNotice(item),
     onBack: () => {
       setReservationView("daily");
       const selector = '[data-open-customer="' + CSS.escape(id) + '"]' + (guestIndex === undefined ? '' : '[data-guest-index="' + guestIndex + '"]');
@@ -1395,6 +1469,7 @@ export async function renderReservationsPage(container) {
     const editRh = event.target.closest("[data-edit-rh-reservation]");
     const editTable = event.target.closest("[data-edit-table]");
     const attendance = event.target.closest("[data-attendance]");
+    const guestPhone = event.target.closest("[data-guest-phone]");
     const cancelRh = event.target.closest("[data-cancel-rh-reservation]");
     const retryRh = event.target.closest("[data-retry-rh-sync]");
     const openCustomer = event.target.closest("[data-open-customer]");
@@ -1413,6 +1488,7 @@ export async function renderReservationsPage(container) {
       if (editRh) await editRhReservation(editRh.dataset.editRhReservation);
       if (editTable) await editReservationTable(editTable.dataset.editTable);
       if (attendance) { attendance.disabled = true; try { await markAttendance(attendance.dataset.attendanceId, attendance.dataset.attendance); } finally { attendance.disabled = false; } }
+      if (guestPhone) await editGuestPhone(guestPhone.dataset.guestPhone);
       if (cancelRh) await cancelRhReservation(cancelRh.dataset.cancelRhReservation);
       if (retryRh) await retryRhReservationSync(retryRh.dataset.retryRhSync, retryRh);
     } catch (error) {

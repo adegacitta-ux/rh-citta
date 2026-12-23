@@ -212,3 +212,12 @@ test("dia sem expediente: não conta como falta de equipe no mês nem no aviso d
   assert.equal(closed.days[25].closed, false);
   assert.deepEqual(teamGapDays({ ...base, closedDates: { "2026-12-24": "" }, from: "2026-12-22", to: "2027-01-05" }).map(d => d.date), ["2026-12-26"]);
 });
+
+test("resumo do dia: cada cliente digitado na agenda conta como uma reserva", () => {
+  const summary = dayReservationSummary([
+    { source: "site", status: "confirmed", people: 4 },
+    { status: "pending", people: 30, description: "Bombom - 10 pessoas\nPaula - 20 pessoas" },
+    { status: "pending", people: 5, description: "" }
+  ]);
+  assert.deepEqual([summary.reservations, summary.booked], [4, 39]);
+});

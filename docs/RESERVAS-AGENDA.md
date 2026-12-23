@@ -115,6 +115,9 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
   evento mudou (`sourceUpdatedAt`), mantém quantidade corrigida (`peopleOverride`), mesas e chegada.
   Evento apagado na agenda: a cópia importada vira `cancelled`. Reservas do site e manuais nunca são tocadas.
   O botão **Importar** continua existindo para atualizar na hora.
+- Na lista do dia, cada nome digitado na agenda é um cartão igual aos das outras reservas (23/12/2026), com o selo **Digitada na agenda**,
+  e conta como uma reserva no número do dia. O evento só aparece, como **Conferir o evento**, se o total for diferente da soma dos nomes
+  ou se houver texto sem quantidade.
 - Reserva digitada na agenda: cada nome tem **Remover**, que apaga só aquela linha do evento RESERVAS no Google
   (relê o evento, mantém as linhas do RH, `If-Match`). Linha com vários grupos juntos é recusada: apagar no Google.
   Sem nomes reconhecidos, o botão é **Ocultar no RH** (o Google não muda); se o evento mudar depois, ele volta.
@@ -157,13 +160,17 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
 - Menu lateral **Clientes** (Planejar) ou aba **Reservas › Clientes**, só para a gestão. A lista é montada ao abrir a aba, juntando pelo WhatsApp as reservas
   do site e as manuais dos últimos 12 meses. Não há função nem cópia: a coleção `customers/{telefone}` guarda só o que a
   gestão digita (nome, aniversário dia/mês, observações).
-- Reservas digitadas direto na agenda e reservas manuais sem WhatsApp não entram.
+- Reservas manuais sem WhatsApp não entram. Grupos digitados na agenda entram quando têm telefone e foram marcados **Veio** ou **Não veio**, ou quando o telefone é posto à mão pela gestão.
 - **Visita** = reserva marcada **Veio**, ou confirmada de dia passado sem marcação. **Não veio** não conta como visita e
   aparece como falta no cadastro.
 - **Veio / Não veio** (lista do dia, reservas do site confirmadas e manuais do RH, no dia ou depois): grava
   `attendance` (`came` / `no_show`), `attendanceAt` e `attendanceBy` na reserva. O `status` continua `confirmed`, então agenda,
   lotação e Reservas do dia da equipe não mudam. Tocar de novo na mesma opção desfaz. Mudar a data da reserva manual limpa a
-  marcação. Grupos digitados direto na agenda não têm os botões, porque não entram no cadastro.
+  marcação.
+- **Grupos digitados na agenda** (23/12/2026) também têm **Veio / Não veio**, e **Pôr telefone** quando a linha não traz um número.
+  Fica tudo em `guestInfo` da reserva importada, por nome do grupo: `{ attendance, attendanceAt, attendanceBy, phone, feedbackAskedAt }`.
+  O evento do Google não muda e o importar automático preserva o campo. Sem telefone fica só a marcação na reserva. Mudar o nome da
+  pessoa no Google perde a marcação e o telefone; mudar quantidade, ordem ou pôr o telefone na linha, não.
 - O formulário do site dizia que os dados eram usados "só para esta reserva". O texto mudou, e os pedidos do site
   anteriores a `SITE_CUSTOMERS_SINCE` (`clientes.mjs`) ficam fora do cadastro. **Essa data deve ser igual ou posterior
   à publicação do texto novo.**
@@ -172,7 +179,7 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
 - Acesso: regra geral do RH em `firestore.rules` (colaborador e público não leem; testes em `tests/reservas-publico-rules.emulator.mjs`).
 - Em **Reservas**, tocar no nome do cliente (site, manual do RH ou grupo da agenda) abre o cadastro dele. Sem cadastro, abre
   um novo já preenchido; o WhatsApp é obrigatório, porque é a chave. Sem WhatsApp na reserva, procura por nome igual e avisa.
-  Grupo da agenda salvo assim entra no cadastro, mas a reserva da agenda não aparece no histórico nem conta como visita.
+  Se o grupo da agenda estava sem telefone, o WhatsApp digitado no cadastro novo também fica na reserva dele.
 - Pedido do site anterior ao aviso novo só entra no cadastro se a gestão salvar; a tela lembra de perguntar ao cliente antes.
 - Em **Nova reserva**, digitar o nome de um cliente completa o WhatsApp quando só há uma pessoa com aquele nome.
 - **Aniversários**: no topo de Clientes ficam os de hoje e os dos próximos 30 dias. No dia, o botão **Dar parabéns** abre o WhatsApp
