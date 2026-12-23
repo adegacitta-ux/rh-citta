@@ -6,6 +6,7 @@
 // Correção da prova e recompensa em dinheiro: academia-prova.mjs (o app e a função do servidor usam o mesmo arquivo).
 import { COURSE_VINHOS, LESSONS_VINHOS, QUESTIONS_VINHOS } from "./academia-curso.mjs?v=20261214-academia1";
 import { COURSE_BOAS_PRATICAS, LESSONS_BOAS_PRATICAS, QUESTIONS_BOAS_PRATICAS } from "./academia-curso-boas-praticas.mjs?v=20261221-boaspraticas1";
+import { COURSE_ATENDIMENTO_VENDAS, LESSONS_ATENDIMENTO_VENDAS, QUESTIONS_ATENDIMENTO_VENDAS } from "./academia-curso-atendimento-vendas.mjs?v=20261223-vendas1";
 import { ACADEMY_RULES, attemptStatus, gradeAttempt, submittedRecord } from "./academia-prova.mjs?v=20261214-dinheiro1";
 export { ACADEMY_RULES, attemptStatus, gradeAttempt, submittedRecord, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX } from "./academia-prova.mjs?v=20261214-dinheiro1";
 
@@ -59,14 +60,19 @@ export function seedCatalog() {
 
 /** Cursos prontos que entram depois do inicial: gravados como RASCUNHO, uma vez, se o id ainda não existe. O RH revisa e publica. */
 export function extraSeedCourses() {
-  const c = COURSE_BOAS_PRATICAS;
-  const course = { id: c.id, title: c.title, subtitle: c.subtitle, emoji: c.emoji, status: "draft", order: 2 };
-  const lessons = LESSONS_BOAS_PRATICAS.map((l) => ({
+  return [
+    draftCourse(COURSE_BOAS_PRATICAS, LESSONS_BOAS_PRATICAS, QUESTIONS_BOAS_PRATICAS, 2),
+    draftCourse(COURSE_ATENDIMENTO_VENDAS, LESSONS_ATENDIMENTO_VENDAS, QUESTIONS_ATENDIMENTO_VENDAS, 3),
+  ];
+}
+function draftCourse(c, lessonList, questionList, order) {
+  const course = { id: c.id, title: c.title, subtitle: c.subtitle, emoji: c.emoji, status: "draft", order };
+  const lessons = lessonList.map((l) => ({
     id: l.id, courseId: c.id, order: l.order, title: l.title, summary: l.summary, minutes: l.minutes, xp: l.xp,
     video: null, content: l.content, active: true,
-    questions: QUESTIONS_BOAS_PRATICAS.filter((q) => q.lessonId === l.id).map((q) => ({ id: q.id, text: q.text, options: [...q.options], correct: q.correct, hint: q.hint || "" })),
+    questions: questionList.filter((q) => q.lessonId === l.id).map((q) => ({ id: q.id, text: q.text, options: [...q.options], correct: q.correct, hint: q.hint || "" })),
   }));
-  return [{ course, lessons }];
+  return { course, lessons };
 }
 
 // --- Vídeo do YouTube ---
