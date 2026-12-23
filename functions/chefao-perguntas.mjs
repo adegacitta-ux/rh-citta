@@ -10,11 +10,11 @@ export const HARD_QUESTIONS = {
   // Boas práticas, fase 2
   "bp-alimento-seguro": [
     q("cf-a1", "Qual destas temperaturas de geladeira está certa?", ["4 °C", "7 °C", "9 °C", "12 °C"], 'Reveja "Temperatura certa".'),
-    q("cf-a2", "A linguiça está na chapa. Que temperatura o centro dela precisa atingir?", ["70 °C", "60 °C", "50 °C", "45 °C"], 'Reveja "Temperatura certa".'),
+    q("cf-a2", "A linguiça está na chapa. Que temperatura o centro dela precisa atingir?", ["75 °C", "65 °C", "60 °C", "50 °C"], 'Reveja "Temperatura certa".'),
     q("cf-a3", "O caldo saiu do fogo e vai para a geladeira. Em quanto tempo ele precisa ir de 60 °C a 10 °C?", ["Até 2 horas", "Até 4 horas", "Até 6 horas", "Não há limite, se estiver tampado"], 'Reveja "Temperatura certa".'),
     q("cf-a4", "Qual arrumação da geladeira está certa?", ["Queijo já cortado em cima, linguiça crua embaixo", "Linguiça crua em cima, queijo já cortado embaixo", "Os dois lado a lado, sem tampa", "Linguiça crua em cima, desde que tampada"], 'Reveja "Cru e pronto não se misturam".'),
     q("cf-a5", "Você cortou linguiça crua e agora vai cortar queijo para servir. O que fazer com a faca?", ["Lavar e desinfetar, ou pegar outra", "Passar um pano limpo e seco", "Enxaguar em água corrente", "Virar a lâmina e usar o outro lado"], 'Reveja "Cru e pronto não se misturam".'),
-    q("cf-a6", "Molho feito na casa na segunda e guardado a 4 °C, sem outro prazo definido. Até quando ele pode ser usado?", ["5 dias, no máximo", "7 dias, no máximo", "10 dias, se cheirar bem", "Até acabar, se tiver tampa"], 'Reveja "Etiqueta e validade".'),
+    q("cf-a6", "Molho feito na casa na segunda e guardado a 4 °C, sem outro prazo definido. Até quando ele pode ser usado?", ["3 dias, no máximo", "5 dias, no máximo", "7 dias, se cheirar bem", "Até acabar, se tiver tampa"], 'Reveja "Etiqueta e validade".'),
     q("cf-a7", "Um molho industrializado foi aberto hoje. Qual prazo vale?", ["O que o rótulo indica depois de aberto", "A validade impressa para a embalagem fechada", "Sempre 5 dias", "Sempre 30 dias, por ser industrializado"], 'Reveja "Etiqueta e validade".'),
     q("cf-a8", "Chegou queijo novo e ainda há queijo antigo na prateleira. Qual atitude evita desperdício?", ["Pôr o novo atrás e usar primeiro o que vence antes", "Pôr o novo na frente, porque está mais fresco", "Misturar os dois para gastar por igual", "Usar o novo e congelar o antigo"], 'Reveja "Primeiro que vence, primeiro que sai".'),
   ],
