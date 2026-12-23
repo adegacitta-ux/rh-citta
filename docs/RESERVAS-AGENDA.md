@@ -165,7 +165,7 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
   aparece como falta no cadastro.
 - **Veio / Não veio** (lista do dia, reservas do site confirmadas e manuais do RH, no dia ou depois): grava
   `attendance` (`came` / `no_show`), `attendanceAt` e `attendanceBy` na reserva. O `status` continua `confirmed`, então agenda,
-  lotação e Reservas do dia da equipe não mudam. Tocar de novo na mesma opção desfaz. Mudar a data da reserva manual limpa a
+  lotação e Reservas do dia da equipe não mudam. Depois de marcar, os botões dão lugar a **✓ Cliente veio** ou **✕ Cliente não veio**, com **Desfazer**. Mudar a data da reserva manual limpa a
   marcação.
 - **Grupos digitados na agenda** (23/12/2026) também têm **Veio / Não veio**, e **Pôr telefone** quando a linha não traz um número.
   Fica tudo em `guestInfo` da reserva importada, por nome do grupo: `{ attendance, attendanceAt, attendanceBy, phone, feedbackAskedAt }`.
