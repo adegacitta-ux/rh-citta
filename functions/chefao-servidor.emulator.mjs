@@ -137,6 +137,7 @@ await thit("uid-bia", 0, true); await thit("uid-bia", 1, false); r = await thit(
 check("um acerto não vence nem liga o bônus", r.battle.over && !r.boss.defeated && !(await boosts("bia")).length);
 await train("uid-bia"); await thit("uid-bia", 0, true); r = await thit("uid-bia", 1, true);
 check("dois acertos vencem e ligam 48 h", r.boss.defeated && (await boosts("bia"))[0].until === now + 48 * 3600000);
+check("treino vencido marca a semana da ofensiva", (await db.doc("academy_phases/bia").get()).data().trained?.[week] === now);
 check("treino não mexe nas fases conquistadas", JSON.stringify(await cleared("bia")) === clearedBefore);
 const xp0 = await xpOf("bia"), task = { employeeId: "bia", eventType: "task_completed", sourceId: "i1", points: 10 };
 r = await give("e1", task, { doneAt: now + 3600000 });

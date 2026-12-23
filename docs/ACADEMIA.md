@@ -50,7 +50,7 @@
 - Só enfeite: não vale XP nem dinheiro. Nada é gravado e não há regra nova; a peça sai das aulas já aprovadas, então quem já concluiu ganha na hora e o desconto de XP não tira peça.
 - Aula nova no curso, ou curso arquivado, não tira a peça. Curso novo não muda a Lendária; se quiser peça nova, ela entra em `PIECES`.
 - As peças se somam ao nível: a capa troca o lenço e a capa do nível, e a Lendária troca também avental, folhinha e coroa.
-- Elmo prateado (escorredor de macarrão) ficou para quando existir a pergunta do dia.
+- **Elmo de Escorredor** (prateado): 4 semanas seguidas de ofensiva (abaixo). Não faz parte da Lendária, que continua sendo capa + escudo + espada. O elmo ainda não aparece no desenho da batalha.
 
 ## Chefão da semana e mapa de fases (23/12/2026)
 Jogo da Academia pedido pelo Ronan: a capivara luta em turnos, e a resposta certa é o ataque. As batalhas **não dão, não tiram e não gastam XP nem R$**, e perder não trava aula nenhuma.
@@ -86,3 +86,9 @@ Jogo da Academia pedido pelo Ronan: a capivara luta em turnos, e a resposta cert
 - Lista e dicas em `pragario.mjs`. O único dado novo é `helped` ({semana: chefão}) em `academy_phases/{pessoa}`, gravado pela função no primeiro acerto de cada batalha. O resto sai do que já existia. Sem regra nova, sem XP nem dinheiro.
 - Quem lutou antes desta versão entra na conta a partir da próxima batalha.
 - **Publicação**: função `chefaoBatalha` antes do merge.
+
+## Capivara na aula e ofensiva (23/12/2026)
+- **Capivara**: entra pelo canto na metade da aula (texto ou vídeo, uma vez por abertura) e na prova quando faltam 2 perguntas; sai sozinha em 7 s ou com um toque. No resultado ela comemora ou anima. Na prova ela **não diz se a resposta está certa**: a correção é só no fim, para não revelar o gabarito que vale XP e R$.
+- **Ofensiva** (`ofensiva.mjs`): semanas seguidas, de segunda 6h a domingo, com uma aula aprovada ou um treino vencido. Não vale XP nem R$. É calculada na hora, com o que o servidor gravou: `passedAt` das aulas e `academy_phases/{pessoa}.trained` (`{segunda-feira: hora}`, gravado pela função `chefaoBatalha`). Treinos anteriores a esse campo são lidos de `boosts`.
+- **Casa fechada**: semana com 3 dias ou mais marcados como sem expediente em Reservas não quebra a sequência; se a pessoa estudar nela, conta. Se a leitura dos dias falhar, a ofensiva não aparece.
+- **Publicação**: função `chefaoBatalha` primeiro, depois o merge. Sem regra nova. Voltar atrás: reverter o merge.

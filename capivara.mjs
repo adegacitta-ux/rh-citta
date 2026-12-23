@@ -128,11 +128,12 @@ function pecaNo(gold) {
   </g>`;
 }
 
-function pecaElmo() {
-  const m = METAL.ouro;
+function pecaElmo(gold) {
+  const m = gold ? METAL.ouro : METAL.aco;
   const holes = [[100, 27], [86, 31], [114, 31], [75, 41], [91, 41], [109, 41], [125, 41], [69, 52], [84, 52], [100, 52], [116, 52], [131, 52]];
   return `<g class="rpg-elmo">
-    <path d="M86 17 l-4 -21 l11 10 l7 -16 l7 16 l11 -10 l-4 21z" fill="${m.luz}" stroke="${m.linha}" stroke-width="2.2" stroke-linejoin="round"/><path d="M100 1 l4 6 -4 6 -4 -6z" fill="#b3283f"/>
+    ${gold ? `<path d="M86 17 l-4 -21 l11 10 l7 -16 l7 16 l11 -10 l-4 21z" fill="${m.luz}" stroke="${m.linha}" stroke-width="2.2" stroke-linejoin="round"/><path d="M100 1 l4 6 -4 6 -4 -6z" fill="#b3283f"/>`
+      : `<path d="M100 15 q-3 -9 1 -17" fill="none" stroke="#3c7330" stroke-width="2.6" stroke-linecap="round"/><path d="M101 5 q5 -15 21 -11 q-3 14 -21 11z" fill="#6ab04c" stroke="#3c7330" stroke-width="1.5"/><path d="M100 7 q-7 -13 -21 -7 q6 12 21 7z" fill="#7cc25a" stroke="#3c7330" stroke-width="1.5"/>`}
     <path d="M59 55 q-20 -2 -17 -16 q2 -10 17 -5 M141 55 q20 -2 17 -16 q-2 -10 -17 -5" fill="none" stroke="${m.linha}" stroke-width="8.5" stroke-linecap="round"/>
     <path d="M59 55 q-20 -2 -17 -16 q2 -10 17 -5 M141 55 q20 -2 17 -16 q-2 -10 -17 -5" fill="none" stroke="${m.base}" stroke-width="4.6" stroke-linecap="round"/>
     <rect x="83" y="12" width="34" height="9" rx="3" fill="${m.som}" stroke="${m.linha}" stroke-width="2"/>
@@ -206,7 +207,8 @@ export function pecaSVG(id, { size = 72, title = "" } = {}) {
     escudo: ["3 112 76 76", () => pecaEscudo(false)],
     espada: ["96 31 150 150", () => pecaEspada(false, false)],
     capa: ["20 38 160 160", () => pecaCapa(false) + body() + pecaNo(false) + face(true, false)],
-    lendaria: ["33 -27 134 134", () => pecaElmo()],
+    elmo: ["33 -27 134 134", () => pecaElmo(false)],
+    lendaria: ["33 -27 134 134", () => pecaElmo(true)],
   }[id];
   if (!art) return "";
   const a11y = title ? `role="img" aria-label="${title.replace(/"/g, "&quot;")}"` : 'aria-hidden="true"';
@@ -223,13 +225,13 @@ export const CAPIVARA_LEVEL_TEXT = {
 export const CAPIVARA_MAX_LEVEL = 5;
 
 // SVG do mascote no nível (1–5). sad: rosto triste (depois de uma penalidade). size em px; title acessível opcional.
-// gear: peças ganhas na Academia ({ escudo, espada, capa, lendaria }); sem peças, o desenho é o de sempre.
+// gear: peças ganhas na Academia ({ escudo, espada, capa, elmo, lendaria }); sem peças, o desenho é o de sempre.
 export function capivaraSVG(level = 1, { size = 120, title = "", sad = false, gear = null } = {}) {
   const lv = Math.min(CAPIVARA_MAX_LEVEL, Math.max(1, Math.round(Number(level)) || 1));
   const scale = lv === 1 ? 0.84 : 1;
   const gold = !!gear?.lendaria;
-  const has = { capa: gold || !!gear?.capa, escudo: gold || !!gear?.escudo, espada: gold || !!gear?.espada };
-  const armed = has.capa || has.escudo || has.espada;
+  const has = { capa: gold || !!gear?.capa, escudo: gold || !!gear?.escudo, espada: gold || !!gear?.espada, elmo: gold || !!gear?.elmo };
+  const armed = has.capa || has.escudo || has.espada || has.elmo;
   const parts = [
     lv === 5 ? halo() : "",
     gold ? brilhos() : lv >= 4 ? sparkles() : "",
@@ -240,8 +242,8 @@ export function capivaraSVG(level = 1, { size = 120, title = "", sad = false, ge
     lv >= 3 && !has.capa ? scarfAndPin() : "",
     has.capa ? pecaNo(gold) : "",
     face(lv >= 3 || armed, sad),
-    lv === 1 && !gold ? sprout() : "",
-    gold ? pecaElmo() : (lv >= 4 ? crown() : "") + (lv === 5 ? crownGem() : ""),
+    lv === 1 && !has.elmo ? sprout() : "",
+    has.elmo ? pecaElmo(gold) : (lv >= 4 ? crown() : "") + (lv === 5 ? crownGem() : ""),
     has.escudo ? pecaEscudo(gold) : "",
     has.espada ? pecaEspada(gold) : "",
     "</g>",
