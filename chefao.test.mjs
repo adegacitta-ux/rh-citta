@@ -9,6 +9,7 @@ import { LESSONS_ATENDIMENTO_VENDAS } from "./academia-curso-atendimento-vendas.
 import { HARD_QUESTIONS, hardCount } from "./functions/chefao-perguntas.mjs";
 import { LESSONS_BOAS_PRATICAS } from "./academia-curso-boas-praticas.mjs";
 import { LESSONS_VINHOS } from "./academia-curso.mjs";
+import { free, route } from "./cozinha.js";
 import { mapPhases, startPhase, nodeAt, mapHeight, MAP_W } from "./chefao-mapa.js";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -201,4 +202,18 @@ test("Pragário: fase conquistada, treino vencido e chefão derrotado abrem a pr
   assert.deepEqual([...caught({ cleared: { b: 1, c: 1, apagada: 1 } }, courses)].sort(), ["capanga1", "capanga2"]);
   assert.deepEqual([...caught({ boosts: [{ from: 1, until: 2 }] }, courses, ["rato"])].sort(), ["baratinha", "rato"]);
   assert.deepEqual(helpedWeeks({ helped: { "2026-12-21": "barata", "2027-01-04": "rato" } }).map(([w]) => w), ["2027-01-04", "2026-12-21"]);
+});
+
+test("cozinha: tudo o que tem fala pode ser alcançado e nenhum caminho atravessa móvel", () => {
+  const start = { x: 7, y: 12 }, step = { cima: [0, -1], baixo: [0, 1], esquerda: [-1, 0], direita: [1, 0] };
+  assert.ok(free(start.x, start.y)); assert.ok(free(3, 5)); assert.ok(free(13, 12)); // onde a capivara e a Baratinha começam
+  // geladeira, fogão, bancada, pia, prateleira, mesa, lixo, caixas, cozinheira e as duas portas
+  for (const [x, y] of [[2, 2], [5, 2], [8, 2], [10, 2], [13, 2], [8, 8], [1, 8], [14, 6], [11, 4], [15, 10], [7, 14]]) {
+    assert.equal(free(x, y), false);
+    let at = { ...start }; const path = route(start, x, y); assert.ok(path, `sem caminho até ${x},${y}`);
+    for (const d of path) { at = { x: at.x + step[d][0], y: at.y + step[d][1] }; assert.ok(free(at.x, at.y)); }
+    assert.equal(Math.abs(at.x - x) + Math.abs(at.y - y), 1);
+  }
+  assert.deepEqual(route(start, 7, 12), []);
+  assert.equal(route(start, 0, 0), null);
 });

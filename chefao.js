@@ -1,11 +1,15 @@
 // Chefão da semana — tela da batalha (Academia › Enfrentar o chefão). Só mostra: quem sorteia as perguntas,
 // confere a resposta e desce a vida do chefão é a função chefaoBatalha. Desenhos em chefao-arte.mjs.
-import { BOOST, BOSS_RULES, foeInfo } from "./chefao-regras.mjs?v=20261223-pragas1";
-import { W, H, LINE, OX, OY, buildArt } from "./chefao-arte.mjs?v=20261223-pragas1";
+import { BOOST, BOSS_RULES, foeInfo } from "./chefao-regras.mjs?v=20261223-cozinha1";
+import { W, H, LINE, OX, OY, buildArt } from "./chefao-arte.mjs?v=20261223-cozinha1";
 import { soundOn } from "./som.mjs?v=20261214-som1";
 
 const FONT = "https://fonts.googleapis.com/css2?family=VT323&display=swap";
 const SCALE = 6; // cada pixel do jogo vira 6 na tela do canvas (nítido em celular de alta resolução)
+export function loadPixelFont() {
+  if (document.querySelector(`link[href="${FONT}"]`)) return;
+  const l = document.createElement("link"); l.rel = "stylesheet"; l.href = FONT; document.head.append(l);
+}
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // --- Sons de 8 bits (respeitam Mais › Som) ---
@@ -39,9 +43,9 @@ function shuffled(list) {
 }
 const reasonOf = (e) => e?.details?.reason || "";
 
-/** host: onde a batalha aparece. lessonId: fase do mapa (sem ele, é o chefão da semana). training: treino do XP turbinado. call(body): chama a função do servidor. onOver: batalha do dia usada. onExit: voltar. */
-export async function mountBattle(host, { call, lessonId = null, training = false, onOver, onExit }) {
-  if (!document.querySelector(`link[href="${FONT}"]`)) { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = FONT; document.head.append(l); }
+/** host: onde a batalha aparece. lessonId: fase do mapa (sem ele, é o chefão da semana). training: treino do XP turbinado. call(body): chama a função do servidor. back: texto do botão no fim do treino. onOver: batalha do dia usada. onExit: voltar. */
+export async function mountBattle(host, { call, lessonId = null, training = false, back = "Voltar para a Academia", onOver, onExit }) {
+  loadPixelFont();
   let start;
   try { start = await call(training ? { action: "iniciar", treino: true } : lessonId ? { action: "iniciar", lessonId } : { action: "iniciar" }); }
   catch (e) {
@@ -53,7 +57,7 @@ export async function mountBattle(host, { call, lessonId = null, training = fals
     host.querySelector("button").onclick = () => onExit?.();
     return;
   }
-  if (host.isConnected) await new Battle(host, start, { call, onOver, onExit }).play();
+  if (host.isConnected) await new Battle(host, start, { call, back, onOver, onExit }).play();
 }
 
 class Battle {
@@ -256,9 +260,9 @@ class Battle {
     return wait(500).then(() => { sfx.win(); for (let i = 0; i < 4; i++) this.burst(40 + i * 32, 30 + (i % 2) * 24, "#f2cf7a", 10, 26, i * 160); });
   }
   async trainingEnding(who) {
-    if (this.boss.defeated) { await this.fallDown(); await this.say(`${who} saiu correndo!`, 1300); return this.choose(`XP turbinado!\nPor ${BOOST.hours} horas, suas tarefas e aulas valem ${BOOST.percent}% a mais.`, ["Voltar para a Academia"], true); }
+    if (this.boss.defeated) { await this.fallDown(); await this.say(`${who} saiu correndo!`, 1300); return this.choose(`XP turbinado!\nPor ${BOOST.hours} horas, suas tarefas e aulas valem ${BOOST.percent}% a mais.`, [this.back], true); }
     sfx.lose();
-    return this.choose(`Quase! ${who} escapou.\nRespire e treine de novo quando quiser.`, ["Voltar para a Academia"], true);
+    return this.choose(`Quase! ${who} escapou.\nRespire e treine de novo quando quiser.`, [this.back], true);
   }
   async phaseEnding(who) {
     if (this.boss.defeated) { await this.fallDown(); await this.say(`${who} saiu correndo!`, 1300); return this.choose("Fase conquistada!", ["Voltar para o mapa"], true); }

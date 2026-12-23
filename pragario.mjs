@@ -1,7 +1,7 @@
 // Pragário (Ronan, 23/12/2026): álbum das pragas do jogo. Cada praga derrotada abre um desenho e uma dica.
 // Nada é gravado aqui: capangas saem das fases conquistadas, a Baratinha do treino vencido, e o chefão das
 // semanas em que a pessoa ajudou (academy_phases.helped, gravado pela função) e a equipe venceu.
-import { BOSSES, newPhaseFoe } from "./chefao-regras.mjs?v=20261223-pragas1";
+import { BOSSES, newPhaseFoe } from "./chefao-regras.mjs?v=20261223-cozinha1";
 
 // As dicas repetem o que as aulas ensinam. Mudou a aula, mude aqui.
 const BOSS_TIPS = {
