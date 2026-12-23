@@ -11,10 +11,10 @@ import {
   collection, doc, getDoc, getDocs, query, where, runTransaction, serverTimestamp, setDoc, writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
-  ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, extraSeedCourses, lessonStates, courseSummary, badgeList,
+  ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, extraSeedCourses, staleDraftLessons, lessonStates, courseSummary, badgeList,
   earnedBadges, newAttempt, attemptStillValid, progressAfterVideo, mergeProgress, moneyEarned, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX,
   nextLesson, welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, teamProgress, progressAfterWatch, shouldSaveWatch, cleanCourse, cleanLesson, newId, selectQuestions
-} from "./academia.mjs?v=20261223-vendas1";
+} from "./academia.mjs?v=20261223-vendas2";
 import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { PIECES, gearFor, newPieces } from "./capivara-pecas.mjs?v=20261223-pecas1";
 import { pecaSVG } from "./capivara.mjs?v=20261223-pecas1";
@@ -653,6 +653,7 @@ export async function renderAcademyAdmin(body, employees = [], isCurrent = () =>
     await loadAdminCatalog();
     if (!ad.catalog.courses.length) await importStarterCourse();
     await importExtraCourses();
+    await refreshDraftLessons();
     await moveAnswerKeys();
   } catch (e) {
     console.error(e);
@@ -722,6 +723,20 @@ async function importExtraCourses() {
       batch.set(doc(db, LESSONS, lid), { ...lesson, createdAt: serverTimestamp(), createdBy: uid(), updatedAt: serverTimestamp(), updatedBy: uid() });
       batch.set(doc(db, KEYS, lid), { answers: key.answers, updatedAt: serverTimestamp(), updatedBy: uid() });
     }
+  }
+  await batch.commit();
+  await loadAdminCatalog();
+}
+
+// Correção no texto de um curso pronto chega ao rascunho que o RH ainda não editou (regra em staleDraftLessons).
+async function refreshDraftLessons() {
+  const stale = staleDraftLessons(ad.catalog);
+  if (!stale.length) return;
+  const batch = writeBatch(db);
+  for (const l of stale) {
+    const { lesson, key } = splitAnswerKey(l);
+    batch.update(doc(db, LESSONS, l.id), { title: lesson.title, summary: lesson.summary, content: lesson.content, questions: lesson.questions, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: uid() });
+    batch.set(doc(db, KEYS, l.id), { answers: key.answers, updatedAt: serverTimestamp(), updatedBy: uid() });
   }
   await batch.commit();
   await loadAdminCatalog();

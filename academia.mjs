@@ -6,7 +6,7 @@
 // Correção da prova e recompensa em dinheiro: academia-prova.mjs (o app e a função do servidor usam o mesmo arquivo).
 import { COURSE_VINHOS, LESSONS_VINHOS, QUESTIONS_VINHOS } from "./academia-curso.mjs?v=20261214-academia1";
 import { COURSE_BOAS_PRATICAS, LESSONS_BOAS_PRATICAS, QUESTIONS_BOAS_PRATICAS } from "./academia-curso-boas-praticas.mjs?v=20261221-boaspraticas1";
-import { COURSE_ATENDIMENTO_VENDAS, LESSONS_ATENDIMENTO_VENDAS, QUESTIONS_ATENDIMENTO_VENDAS } from "./academia-curso-atendimento-vendas.mjs?v=20261223-vendas1";
+import { COURSE_ATENDIMENTO_VENDAS, LESSONS_ATENDIMENTO_VENDAS, QUESTIONS_ATENDIMENTO_VENDAS } from "./academia-curso-atendimento-vendas.mjs?v=20261223-vendas2";
 import { ACADEMY_RULES, attemptStatus, gradeAttempt, submittedRecord } from "./academia-prova.mjs?v=20261214-dinheiro1";
 export { ACADEMY_RULES, attemptStatus, gradeAttempt, submittedRecord, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX } from "./academia-prova.mjs?v=20261214-dinheiro1";
 
@@ -73,6 +73,18 @@ function draftCourse(c, lessonList, questionList, order) {
     questions: questionList.filter((q) => q.lessonId === l.id).map((q) => ({ id: q.id, text: q.text, options: [...q.options], correct: q.correct, hint: q.hint || "" })),
   }));
   return { course, lessons };
+}
+
+const sameTime = (a, b) => !!a && !!b && Number(a.toMillis?.() ?? a) === Number(b.toMillis?.() ?? b);
+/**
+ * Aulas dos cursos prontos que ficaram com o texto antigo: só em curso ainda RASCUNHO e em aula que ninguém editou
+ * (criada e atualizada no mesmo instante). O que o RH mexeu ou publicou nunca é trocado.
+ */
+export function staleDraftLessons(catalog, extras = extraSeedCourses()) {
+  const text = (l) => JSON.stringify([l.title, l.summary, l.content, (l.questions || []).map((q) => [q.id, q.text, q.options, q.correct, q.hint || ""])]);
+  return extras.filter((x) => catalog.courses.some((c) => c.id === x.course.id && c.status === "draft"))
+    .flatMap((x) => x.lessons)
+    .filter((l) => { const cur = findLesson(catalog, l.id); return cur && sameTime(cur.createdAt, cur.updatedAt) && text(cur) !== text(l); });
 }
 
 // --- Vídeo do YouTube ---
