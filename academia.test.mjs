@@ -265,6 +265,19 @@ test("Atendimento e vendas: as dicas apontam para partes que existem e as pergun
   }
 });
 
+test("texto corrigido só entra em rascunho que o RH não editou", async () => {
+  const { extraSeedCourses, staleDraftLessons } = await import("./academia.mjs");
+  const [, { course, lessons }] = extraSeedCourses();
+  const at = { toMillis: () => 5 }, later = { toMillis: () => 9 };
+  const cat = (status, updatedAt, content = "velho") => ({ courses: [{ ...course, status }], lessons: lessons.map((l, i) => ({ ...l, content: i ? l.content : content, createdAt: at, updatedAt })) });
+  const ids = (c) => staleDraftLessons(c).map((l) => l.id);
+  assert.deepEqual(ids(cat("draft", at)), ["av-conhecer"]);
+  assert.deepEqual(ids(cat("draft", later)), [], "editada pelo RH");
+  assert.deepEqual(ids(cat("published", at)), [], "publicado");
+  assert.deepEqual(ids(cat("draft", at, lessons[0].content)), [], "já igual");
+  assert.deepEqual(ids({ courses: [], lessons: [] }), []);
+});
+
 test("cartão do Ponto: escolhe a próxima aula liberada", async () => {
   const { nextLesson } = await import("./academia.mjs");
   const A = { id: "a", lessons: [{ id: "a1", xp: 10 }, { id: "a2", xp: 10, video: { id: "x" } }] };
