@@ -181,6 +181,7 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
   um novo já preenchido; o WhatsApp é obrigatório, porque é a chave. Sem WhatsApp na reserva, procura por nome igual e avisa.
   Se o grupo da agenda estava sem telefone, o WhatsApp digitado no cadastro novo também fica na reserva dele.
 - Pedido do site anterior ao aviso novo só entra no cadastro se a gestão salvar; a tela lembra de perguntar ao cliente antes.
+  Depois de salvo, as reservas antigas dele contam no histórico, nas visitas e em **Depois da visita** (Ronan, 23/12/2026).
 - Em **Nova reserva**, digitar o nome de um cliente completa o WhatsApp quando só há uma pessoa com aquele nome.
 - **Aniversários**: no topo de Clientes ficam os de hoje e os dos próximos 30 dias. No dia, o botão **Dar parabéns** abre o WhatsApp
   com a mensagem pronta (`birthdayMessage`), que a gestão confere e envia; nada sai sozinho e o RH não registra se foi enviada.

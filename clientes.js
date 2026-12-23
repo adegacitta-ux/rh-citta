@@ -1,7 +1,7 @@
 // Aba Clientes da tela Reservas (só gestão). Regras puras em clientes.mjs; documentação em docs/RESERVAS-AGENDA.md.
 import { auth, db } from "./firebase.js";
 import { collection, doc, deleteField, documentId, getDocs, setDoc, updateDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { withAgendaGuests, attendanceOf, canMarkAttendance, buildCustomers, customerKey, findCustomer, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart, upcomingBirthdays, birthdayMessage, BIRTHDAY_DAYS, followUps, followUpMessage, followUpDates, followUpRestStart, FOLLOWUP_DAYS } from "./clientes.mjs?v=20261223-presencaagenda1";
+import { withAgendaGuests, attendanceOf, canMarkAttendance, buildCustomers, customerKey, findCustomer, searchCustomers, phoneForName, validateCustomer, formatBirthday, historyStart, upcomingBirthdays, birthdayMessage, BIRTHDAY_DAYS, followUps, followUpMessage, followUpDates, followUpRestStart, FOLLOWUP_DAYS } from "./clientes.mjs?v=20261223-cadastrosalvo1";
 import { formatPhoneBR, whatsappLink, messageLink, formatDateBR, saoPauloToday } from "./reservas-publico.mjs?v=20261221-manualwhats1";
 
 const STATUS = { pending: "a confirmar", confirmed: "confirmada", arrived: "compareceu", cancelled: "cancelada", released: "liberada" };
