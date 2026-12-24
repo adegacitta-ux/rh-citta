@@ -14,7 +14,7 @@ import {
   ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, extraSeedCourses, staleDraftLessons, fixedBoasPraticas, lessonStates, courseSummary, badgeList,
   earnedBadges, newAttempt, attemptStillValid, progressAfterVideo, mergeProgress, moneyEarned, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX,
   nextLesson, welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, teamProgress, progressAfterWatch, shouldSaveWatch, cleanCourse, cleanLesson, newId, selectQuestions, parseCourseFile, courseFileAction
-} from "./academia.mjs?v=20261224-importar1";
+} from "./academia.mjs?v=20261224-dia1";
 import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { PIECES, gearFor, newPieces } from "./capivara-pecas.mjs?v=20261223-ofensiva1";
 import { capivaraSVG, pecaSVG } from "./capivara.mjs?v=20261223-ofensiva1";
@@ -97,16 +97,17 @@ export async function markWelcomeDone(employeeId) {
   if (st.employeeId === employeeId && st.progress) { st.progress = { ...st.progress, welcomeDoneAt: saved.welcomeDoneAt }; st.rawProgress = { ...st.rawProgress, welcomeDoneAt: saved.welcomeDoneAt }; }
   return true;
 }
-const st = { employeeId: null, catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, beaten: null, closed: null, force: 0, phaseId: null, training: false, cheered: null, colegas: null, duoBusy: false, duoError: "", mapAt: {}, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
+const st = { employeeId: null, catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, beaten: null, closed: null, force: 0, phaseId: null, training: false, cheered: null, colegas: null, duoBusy: false, duoError: "", mapAt: {}, loadedAt: 0, loading: null, name: "", view: "home", courseId: null, lessonId: null, attempt: null, result: null, saving: false };
 const attemptKey = (lid) => `rhCittaAcademiaTentativa:${st.employeeId}:${lid}`;
 const watchKey = (lid) => `rhCittaAcademiaVideo:${st.employeeId}:${lid}`;
 const curCourse = () => st.courses.find((c) => c.id === st.courseId) || null;
 const curLesson = () => findLesson(st.catalog, st.lessonId);
 
-export function mountAcademy({ employeeId, openWelcome, openAcademy }) {
+export function mountAcademy({ employeeId, name = "", openWelcome, openAcademy }) {
   // Outra pessoa entrou neste celular: não reaproveita o progresso de quem estava antes.
   if (st.employeeId !== employeeId) Object.assign(st, { catalog: null, courses: [], progress: null, rawProgress: null, results: null, settings: null, boss: null, phases: null, beaten: null, closed: null, force: 0, phaseId: null, training: false, cheered: null, mapAt: {}, loadedAt: 0, loading: null, view: "home", courseId: null, lessonId: null, attempt: null, result: null });
   st.employeeId = employeeId;
+  st.name = name;
   paintLessonCard();
   if (openAcademy) st.openAcademy = openAcademy;
   if (openWelcome) st.openWelcome = openWelcome;
@@ -172,7 +173,7 @@ function paintGameBanner() {
       <button type="button" class="btn btn-dark emp-btn" data-game-open>${ready ? "Conhecer o jogo" : "Ir para a Academia"}</button>
     </div>`;
   const cv = box.querySelector("canvas"), key = gameBannerKey();
-  import("./chefao-arte.mjs?v=20261223-cozinha1").then((art) => cv.getContext("2d").drawImage(art.bossCanvas("barata"), 0, 0)).catch((e) => { cv.remove(); console.warn("RH Città - banner do jogo:", e); });
+  import("./chefao-arte.mjs?v=20261224-dia1").then((art) => cv.getContext("2d").drawImage(art.bossCanvas("barata"), 0, 0)).catch((e) => { cv.remove(); console.warn("RH Città - banner do jogo:", e); });
   let timer = 0;
   const seen = () => { // coberto pelo tutorial ou por um aviso não conta: tenta de novo
     const card = box.firstElementChild;
@@ -274,7 +275,7 @@ function render() {
   const root = document.getElementById("employeeAcademy");
   if (!root) return;
   if (!welcomeDone(st.progress)) {
-    root.innerHTML = `<div class="emp-card academy-empty"><div class="ac-cover" aria-hidden="true">👋</div><b>Primeiro, as boas-vindas</b><p>Leia as Boas-vindas do Città e toque em "Concluir boas-vindas". Depois disso os cursos da Academia ficam liberados.</p><button type="button" class="btn btn-dark emp-btn" data-ac-welcome>Abrir boas-vindas</button></div>`;
+    root.innerHTML = `<div class="emp-card academy-empty"><div class="ac-cover" aria-hidden="true">👋</div><b>Primeiro, as boas-vindas</b><p>Leia as Boas-vindas do Città e toque em "Concluir boas-vindas". Depois disso os cursos da Academia ficam liberados.</p><button type="button" class="btn btn-dark emp-btn" data-ac-welcome>Abrir boas-vindas</button></div>${dayCard()}`;
     return;
   }
   if (st.view === "home" && st.courses.length === 1) st.courseId = st.courses[0].id;
@@ -415,19 +416,20 @@ async function duoAction(body) {
 async function paintBossCard() {
   const cv = document.querySelector("canvas[data-cf-boss]");
   if (!cv) return;
-  try { const art = await import("./chefao-arte.mjs?v=20261223-cozinha1"); cv.getContext("2d").drawImage(art.bossCanvas(cv.dataset.cfBoss), 0, 0); }
+  try { const art = await import("./chefao-arte.mjs?v=20261224-dia1"); cv.getContext("2d").drawImage(art.bossCanvas(cv.dataset.cfBoss), 0, 0); }
   catch (e) { console.warn("RH Città - desenho do chefão:", e); }
 }
 function bossView() { return '<button type="button" class="ac-back" ' + (st.phaseId ? "data-ac-map" : "data-ac-home") + '>‹ Sair da batalha</button><div id="acBattle" class="cf-game"><p class="muted">Preparando a batalha…</p></div>'; }
 async function startBattle() {
   const host = document.getElementById("acBattle");
   try {
-    const { mountBattle } = await import("./chefao.js?v=20261223-cozinha1");
+    const { mountBattle } = await import("./chefao.js?v=20261224-dia1");
     if (!host.isConnected) return;
     await mountBattle(host, {
       call: async (body) => (await lutarFn()(body)).data,
       lessonId: st.phaseId,
       training: st.training,
+      elmo: myGear().elmo,
       onOver: () => { if (!st.phaseId && !st.training) store(bossDayKey(), battleDay()); },
       onExit: async () => {
         const trained = st.training, before = myStreak(), gear = myGear();
@@ -445,7 +447,7 @@ function kitchenView() { return '<button type="button" class="ac-back cz-sair" d
 async function startKitchen() {
   const host = document.getElementById("acKitchen");
   try {
-    const [{ mountKitchen }, { mountBattle, loadPixelFont }] = await Promise.all([import("./cozinha.js?v=20261223-cozinha1"), import("./chefao.js?v=20261223-cozinha1")]);
+    const [{ mountKitchen }, { mountBattle, loadPixelFont }] = await Promise.all([import("./cozinha.js?v=20261224-dia1"), import("./chefao.js?v=20261224-dia1")]);
     if (!host.isConnected) return;
     loadPixelFont();
     requestAnimationFrame(() => document.querySelector(".cz-sair")?.scrollIntoView({ block: "start" })); // sala e controles juntos na tela
@@ -455,11 +457,73 @@ async function startKitchen() {
       fight: (arena) => new Promise((done) => {
         let won = false;
         const call = async (body) => { const { data } = await lutarFn()(body); won = !!data?.boss?.defeated; if (won) st.loadedAt = 0; return data; };
-        mountBattle(arena, { call, training: true, back: "Voltar para a cozinha", onExit: () => done(won) }).catch((e) => { console.error(e); done(false); });
+        mountBattle(arena, { call, training: true, back: "Voltar para a cozinha", elmo: myGear().elmo, onExit: () => done(won) }).catch((e) => { console.error(e); done(false); });
       }),
     });
   } catch (e) { console.error(e); if (host?.isConnected) host.innerHTML = '<p class="form-error">Não foi possível abrir a cozinha agora. Confira a internet e tente de novo.</p>'; }
 }
+// --- Capivara Città, "O primeiro dia" (primeiro-dia.js): aberto a todos, até antes da primeira aula ---
+const dayKey = () => `rhCittaPrimeiroDia:${st.employeeId}`;
+function dayCard() {
+  const f = store(dayKey())?.f, done = f?.passo >= 12;
+  return `<div class="emp-card cf-train"><h3>Capivara Città: o primeiro dia</h3>
+      <p class="emp-hint">${done ? "★ Primeiro dia concluído! O boteco continua aberto, e a passagem da adega leva ao chefão da semana." : "Viva o primeiro dia da capivara no boteco: atenda, cuide da cozinha e ache a passagem que leva ao chefão da semana."}</p>
+      <button type="button" class="btn btn-dark emp-btn" data-ac-day>${f ? (done ? "Entrar no boteco" : "Continuar o jogo") : "Jogar"}</button></div>`;
+}
+// O mesmo quadro do cartão do chefão, em uma palavra. "fora": a leitura falhou.
+function bossState() {
+  const b = st.boss?.data, quem = b ? bossById(b.bossId) : null;
+  return { quem: quem ? `${quem.article.toLowerCase()} ${quem.name}` : "um novo chefão", estado: !st.boss ? "fora" : b?.defeatedAt ? "vencido" : !anyPassed() ? "aula" : store(bossDayKey()) === battleDay() ? "hoje" : "livre" };
+}
+const PIECE_COURSE = { capa: "curso-boas-praticas", escudo: "curso-boas-praticas", espada: "curso-vinhos" };
+// Só o que a pessoa já vê no app dela: a meta coletiva (as regras recusam quem ainda não tem acesso) e o XP do próprio checklist.
+let dayNews = null; // { id, at, data }: uma leitura a cada 30 minutos, no máximo
+async function loadDayNews() {
+  const id = st.employeeId;
+  if (dayNews?.id === id && Date.now() - dayNews.at < NUDGE_MAX_AGE) return dayNews.data;
+  const since = Date.now() - 7 * 86400000;
+  const [meta, xp] = await Promise.all([
+    getDoc(doc(db, "goal_public", nudgeDay().slice(0, 7))).then((s) => Number(s.data()?.percent) || 0).catch(() => 0),
+    getDocs(query(collection(db, "gamificationEvents"), where("employeeId", "==", id), where("eventType", "==", "task_completed")))
+      .then((s) => s.docs.map((d) => d.data()).filter((e) => e.status === "active" && (e.createdAt?.toMillis?.() || 0) >= since).reduce((sum, e) => sum + (Number(e.points) || 0), 0)).catch(() => 0),
+  ]);
+  const data = { meta, xp };
+  dayNews = { id, at: Date.now(), data };
+  return data;
+}
+let dayOpen = false;
+async function openDay() {
+  if (dayOpen) return;
+  dayOpen = true;
+  const root = document.getElementById("employeeAcademy"), gear = myGear(), key = dayKey();
+  let fought = false;
+  try {
+    const { abrirPrimeiroDia } = await import("./primeiro-dia.js?v=20261224-dia1");
+    if (!root.isConnected) { dayOpen = false; return; }
+    abrirPrimeiroDia(root.parentElement, {
+      nome: st.name,
+      ler: () => store(key),
+      guardar: (data) => store(key, data),
+      pecas: PIECES.filter((p) => p.id !== "lendaria").map((p) => ({ ...p, tem: !!gear[p.id], curso: st.courses.some((c) => c.id === PIECE_COURSE[p.id]) ? PIECE_COURSE[p.id] : null })),
+      chefao: bossState,
+      novidades: loadDayNews,
+      lutar: async (arena) => {
+        fought = true;
+        const { mountBattle } = await import("./chefao.js?v=20261224-dia1");
+        await new Promise((done) => {
+          const call = async (body) => { const { data } = await lutarFn()(body); if (data?.boss?.defeated) st.boss = { data: { ...st.boss?.data, bossId: data.boss.id || st.boss?.data?.bossId, defeatedAt: Date.now() } }; return data; };
+          mountBattle(arena, { call, elmo: gear.elmo, onOver: () => store(bossDayKey(), battleDay()), onExit: done }).catch((e) => { console.error(e); done(); });
+        });
+      },
+      onExit: (course) => {
+        dayOpen = false;
+        if (course) { st.courseId = course; st.view = "course"; }
+        if (fought) refreshAcademy(true); else if (st.view === "home" || course) { const y = window.scrollY; render(); if (!course) window.scrollTo?.(0, y); }
+      },
+    });
+  } catch (e) { dayOpen = false; console.error(e); alertDay(); }
+}
+function alertDay() { const b = document.querySelector("[data-ac-day]"); if (b && !b.nextElementSibling) b.insertAdjacentHTML("afterend", '<p class="form-error" role="alert">Não foi possível abrir o jogo agora. Confira a internet e tente de novo.</p>'); }
 // --- Pragário: álbum das pragas derrotadas (lista e dicas em pragario.mjs) ---
 function albumCard() {
   return st.phases ? `<div class="emp-card cf-train"><h3>Pragário</h3><p class="emp-hint">O álbum das pragas do Città. Cada uma que você derrota deixa uma dica.</p><button type="button" class="btn btn-light emp-btn" data-ac-album>Abrir o álbum</button></div>` : "";
@@ -493,7 +557,7 @@ async function startAlbum() {
       st.beaten = beaten;
       return render();
     }
-    const art = await import("./chefao-arte.mjs?v=20261223-cozinha1"), got = caught(st.phases, st.courses, st.beaten);
+    const art = await import("./chefao-arte.mjs?v=20261224-dia1"), got = caught(st.phases, st.courses, st.beaten);
     for (const cv of document.querySelectorAll("canvas[data-pest]")) {
       const p = PESTS.find((x) => x.id === cv.dataset.pest);
       cv.getContext("2d").drawImage(art.bossCanvas(...p.art, got.has(p.id) ? undefined : "#cdbfae"), 0, 0);
@@ -508,7 +572,7 @@ function mapView() {
 }
 async function startMap() {
   try {
-    const { mountWorld, mapPhases, startPhase } = await import("./chefao-mapa.js?v=20261223-cozinha1");
+    const { mountWorld, mapPhases, startPhase } = await import("./chefao-mapa.js?v=20261224-dia1");
     st.courses.forEach((course, index) => {
       const host = document.querySelector(`[data-cf-world="${CSS.escape(course.id)}"]`);
       if (!host) return;
@@ -545,6 +609,7 @@ function academyHelp() {
     "Cada aula aprovada dá XP uma vez só, no mesmo XP da sua capivara (Meu Desenvolvimento).",
     rewardAmount(st.settings) ? `Cada aula aprovada também vale ${brl(rewardAmount(st.settings))}, uma vez por aula. O valor entra nos seus Ganhos e é pago junto com as diárias.` : "Por enquanto a Academia vale XP e conquistas.",
     "A correção é feita pelo sistema do Città, não pelo celular.",
+    "O primeiro dia: jogo aberto a todos, com treino de atendimento e higiene. Os pontos são só do jogo e o progresso fica neste celular. A escala que toca lá dentro é de faz de conta.",
     st.boss ? "Chefão da semana: uma batalha por dia, fora do ponto, com perguntas das aulas em que você já passou. É só jogo: não dá nem tira XP." : "",
     st.phases ? `Dupla: convide um colega para o chefão da semana. Se os dois lutarem em até ${DUO.hours} horas, sai o golpe em dupla. Passou do prazo, só o golpe em dupla se perde.` : "",
     st.phases ? "Pragário: capangas entram no álbum quando você vence a fase. O chefão entra quando você acerta pelo menos um golpe na semana e a equipe derrota ele." : "",
@@ -559,8 +624,8 @@ function moneyBanner() {
   return v ? `<div class="emp-card ac-money-banner">💰 <span>Cada aula aprovada vale <b>${brl(v)}</b> nos seus Ganhos, pago junto com as diárias. Uma vez por aula.</span></div>` : "";
 }
 function homeView() {
-  if (!st.courses.length) return `<div class="emp-card academy-empty"><div class="ac-cover" aria-hidden="true">🎓</div><b>Em breve</b><p>Ainda não há cursos publicados. Quando o RH publicar, eles aparecem aqui.</p></div>`;
-  return `${moneyBanner()}${streakCard()}${bossCard()}${duoCard()}${trainingCard()}${albumCard()}${st.courses.map((c) => courseCard(c, { link: true })).join("")}${armorCard()}${badgesCard()}${academyHelp()}`;
+  if (!st.courses.length) return `<div class="emp-card academy-empty"><div class="ac-cover" aria-hidden="true">🎓</div><b>Em breve</b><p>Ainda não há cursos publicados. Quando o RH publicar, eles aparecem aqui.</p></div>${dayCard()}`;
+  return `${moneyBanner()}${streakCard()}${dayCard()}${bossCard()}${duoCard()}${trainingCard()}${albumCard()}${st.courses.map((c) => courseCard(c, { link: true })).join("")}${armorCard()}${badgesCard()}${academyHelp()}`;
 }
 function courseView() {
   const c = curCourse();
@@ -576,7 +641,7 @@ function courseView() {
         <span class="ac-go" aria-hidden="true">›</span>
       </button></li>`).join("")}
     </ol>
-    ${st.courses.length === 1 ? streakCard() + bossCard() + duoCard() + trainingCard() + albumCard() + armorCard() + badgesCard() + academyHelp() : ""}`;
+    ${st.courses.length === 1 ? streakCard() + dayCard() + bossCard() + duoCard() + trainingCard() + albumCard() + armorCard() + badgesCard() + academyHelp() : ""}`;
 }
 
 function lessonView() {
@@ -827,6 +892,7 @@ function onClick(event) {
   if (open) { st.lessonId = open.dataset.acOpen; st.view = "lesson"; render(); saveWatch(st.lessonId, 0); return; }
   if (t.closest("[data-ac-boss]")) { st.phaseId = null; st.training = false; st.view = "boss"; return render(); }
   if (t.closest("[data-ac-map]")) { st.phaseId = null; st.training = false; st.view = "map"; return render(); }
+  if (t.closest("[data-ac-day]")) return openDay();
   if (t.closest("[data-ac-kitchen]")) { st.view = "kitchen"; return render(); }
   if (t.closest("[data-ac-train]")) { st.phaseId = null; st.training = true; st.view = "boss"; return render(); }
   const phase = t.closest("[data-ac-phase]");

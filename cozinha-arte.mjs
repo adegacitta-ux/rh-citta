@@ -1,5 +1,5 @@
 // Desenhos da cozinha explorável (Academia › Treino): sala, móveis e personagens vistos de cima, em pixel art própria.
-import { grid, layer, bake, LINE } from "./chefao-arte.mjs?v=20261223-cozinha1";
+import { grid, layer, bake, LINE } from "./chefao-arte.mjs?v=20261224-dia1";
 export const T = 16, COLS = 16, ROWS = 15;
 const S = "#cfd6da", SD = "#98a3a9", SL = "#eef3f5", BO = "#8a3b36", BD = "#5e2622", G = "#e6b64c", CREAM = "#fff4da";
 const F = "#a8774f", FD = "#825334", FL = "#c4946a", SN = "#8a5a3a";

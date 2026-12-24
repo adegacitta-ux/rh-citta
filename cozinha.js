@@ -1,6 +1,6 @@
 // Cozinha explorável (Academia › Treino): a capivara anda pela cozinha e encosta na Baratinha para começar o treino.
 // Só mostra e move: quem sorteia as perguntas e liga o XP turbinado é a função chefaoBatalha. Desenhos em cozinha-arte.mjs.
-import { T, COLS, ROWS, room, furniture, capy, barata, cozinheira, flip, bake } from "./cozinha-arte.mjs?v=20261223-cozinha1";
+import { T, COLS, ROWS, room, furniture, capy, barata, cozinheira, flip, bake } from "./cozinha-arte.mjs?v=20261224-dia1";
 
 const VW = 176, VH = 176, STEP = 165; // tamanho da janela do jogo e tempo de cada passo
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

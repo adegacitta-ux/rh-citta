@@ -1,7 +1,7 @@
 // Chefão da semana — tela da batalha (Academia › Enfrentar o chefão). Só mostra: quem sorteia as perguntas,
 // confere a resposta e desce a vida do chefão é a função chefaoBatalha. Desenhos em chefao-arte.mjs.
 import { BOOST, BOSS_RULES, foeInfo } from "./chefao-regras.mjs?v=20261223-cozinha1";
-import { W, H, LINE, OX, OY, buildArt } from "./chefao-arte.mjs?v=20261223-cozinha1";
+import { W, H, LINE, OX, OY, buildArt } from "./chefao-arte.mjs?v=20261224-dia1";
 import { soundOn } from "./som.mjs?v=20261214-som1";
 
 const FONT = "https://fonts.googleapis.com/css2?family=VT323&display=swap";
@@ -43,8 +43,8 @@ function shuffled(list) {
 }
 const reasonOf = (e) => e?.details?.reason || "";
 
-/** host: onde a batalha aparece. lessonId: fase do mapa (sem ele, é o chefão da semana). training: treino do XP turbinado. call(body): chama a função do servidor. back: texto do botão no fim do treino. onOver: batalha do dia usada. onExit: voltar. */
-export async function mountBattle(host, { call, lessonId = null, training = false, back = "Voltar para a Academia", onOver, onExit }) {
+/** host: onde a batalha aparece. lessonId: fase do mapa (sem ele, é o chefão da semana). training: treino do XP turbinado. call(body): chama a função do servidor. back: texto do botão no fim do treino. elmo: a pessoa já ganhou o Elmo de Escorredor. onOver: batalha do dia usada. onExit: voltar. */
+export async function mountBattle(host, { call, lessonId = null, training = false, back = "Voltar para a Academia", elmo = false, onOver, onExit }) {
   loadPixelFont();
   let start;
   try { start = await call(training ? { action: "iniciar", treino: true } : lessonId ? { action: "iniciar", lessonId } : { action: "iniciar" }); }
@@ -57,7 +57,7 @@ export async function mountBattle(host, { call, lessonId = null, training = fals
     host.querySelector("button").onclick = () => onExit?.();
     return;
   }
-  if (host.isConnected) await new Battle(host, start, { call, back, onOver, onExit }).play();
+  if (host.isConnected) await new Battle(host, start, { call, back, elmo, onOver, onExit }).play();
 }
 
 class Battle {
@@ -65,7 +65,7 @@ class Battle {
     Object.assign(this, { host, boss, battle, resumed, ...hooks });
     this.info = foeInfo(boss);
     this.phase = !!boss.phase; this.training = !!boss.training;
-    this.gear = battle.gear || {};
+    this.gear = { ...battle.gear, elmo: this.elmo }; // o elmo vem da ofensiva, que só o app calcula; é só desenho
     this.still = !!globalThis.matchMedia?.("(prefers-reduced-motion:reduce)").matches;
     this.art = buildArt(this.info.id, this.gear, boss.tint);
     // Posições e efeitos da cena, em pixels do jogo.
