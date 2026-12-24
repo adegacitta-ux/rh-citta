@@ -92,6 +92,39 @@ function draftCourse(c, lessonList, questionList, order) {
   return { course, lessons };
 }
 
+// --- Importar curso por arquivo (RH) ---
+// Para conteúdo que NÃO pode ficar no repositório (público), como receitas da casa: o arquivo vai direto do aparelho do RH para o Firestore.
+export const COURSE_FILE_TYPE = "rh-citta-curso";
+const FILE_ID = /^[a-z0-9][a-z0-9-]{2,39}$/;
+/** Lê o texto do arquivo e devolve { course, lessons, errors }, já no formato do Firestore e sempre como rascunho. */
+export function parseCourseFile(text, order = 1) {
+  const fail = (msg) => ({ course: null, lessons: [], errors: [msg] });
+  let data;
+  try { data = JSON.parse(String(text || "").replace(/^\uFEFF/, "")); } catch { return fail("Este arquivo não é um curso da Academia."); }
+  if (data?.tipo !== COURSE_FILE_TYPE || data.versao !== 1 || !data.course || !Array.isArray(data.lessons)) return fail("Este arquivo não é um curso da Academia.");
+  if (!FILE_ID.test(String(data.course.id || ""))) return fail("O curso do arquivo está sem identificação válida.");
+  if (!data.lessons.length || data.lessons.length > 30) return fail("O curso precisa ter de 1 a 30 aulas.");
+  const { course, errors } = cleanCourse({ ...data.course, status: "draft", order });
+  const seen = new Set(), lessons = [];
+  data.lessons.forEach((raw, i) => {
+    const id = String(raw?.id || "");
+    if (!FILE_ID.test(id) || seen.has(id)) { errors.push(`Aula ${i + 1}: identificação inválida ou repetida.`); return; }
+    seen.add(id);
+    const r = cleanLesson({ ...raw, videoUrl: raw.video?.url || "" });
+    if (new Set(r.lesson.questions.map((x) => x.id)).size !== r.lesson.questions.length) r.errors.push("há perguntas com a mesma identificação.");
+    errors.push(...r.errors.map((e) => `Aula ${i + 1}: ${e}`));
+    lessons.push({ id, courseId: data.course.id, order: i + 1, ...r.lesson });
+  });
+  return { course: { id: data.course.id, ...course }, lessons, errors };
+}
+/** Pode gravar? Curso novo entra; rascunho é substituído; publicado ou arquivado não é tocado, nem aula de outro curso. */
+export function courseFileAction(catalog, { course, lessons }) {
+  const cur = (catalog.courses || []).find((c) => c.id === course.id);
+  if (cur && cur.status !== "draft") return { action: "blocked", reason: "Este curso já está publicado ou arquivado. Para mudar, edite as aulas pela tela." };
+  if (lessons.some((l) => { const x = findLesson(catalog, l.id); return x && x.courseId !== course.id; })) return { action: "blocked", reason: "Uma aula do arquivo já existe em outro curso." };
+  return { action: cur ? "replace" : "create" };
+}
+
 const sameTime = (a, b) => !!a && !!b && Number(a.toMillis?.() ?? a) === Number(b.toMillis?.() ?? b);
 /**
  * Aulas dos cursos prontos que ficaram com o texto antigo: só em curso ainda RASCUNHO e em aula que ninguém editou

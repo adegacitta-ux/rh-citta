@@ -13,8 +13,8 @@ import {
 import {
   ACADEMY_RULES, LIMITS, catalogView, findLesson, seedCatalog, extraSeedCourses, staleDraftLessons, fixedBoasPraticas, lessonStates, courseSummary, badgeList,
   earnedBadges, newAttempt, attemptStillValid, progressAfterVideo, mergeProgress, moneyEarned, splitAnswerKey, joinAnswerKey, rewardAmount, REWARD_MAX,
-  nextLesson, welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, teamProgress, progressAfterWatch, shouldSaveWatch, cleanCourse, cleanLesson, newId, selectQuestions
-} from "./academia.mjs?v=20261223-etiquetas2";
+  nextLesson, welcomeDone, progressAfterWelcome, mergeWatched, watchedPct, renderLessonContent, teamProgress, progressAfterWatch, shouldSaveWatch, cleanCourse, cleanLesson, newId, selectQuestions, parseCourseFile, courseFileAction
+} from "./academia.mjs?v=20261224-importar1";
 import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } from "./boas-vindas.mjs?v=20261214-bvedit1";
 import { PIECES, gearFor, newPieces } from "./capivara-pecas.mjs?v=20261223-ofensiva1";
 import { capivaraSVG, pecaSVG } from "./capivara.mjs?v=20261223-ofensiva1";
@@ -983,6 +983,37 @@ async function fixBoasPraticas() {
   } catch (e) { console.error(e); }
 }
 
+// Curso em arquivo (ex.: receitas da casa, que não podem ir para o repositório): grava como rascunho.
+async function importCourseFile(input) {
+  const file = input.files?.[0], err = document.getElementById("aaImportError");
+  if (!file || ad.busy) return;
+  err.textContent = "";
+  const fail = (msg) => { err.textContent = msg; input.value = ""; };
+  if (file.size > 900000) return fail("Arquivo grande demais para um curso.");
+  ad.busy = true;
+  try {
+    const parsed = parseCourseFile(await file.text(), ad.catalog.courses.length + 1);
+    if (parsed.errors.length) return fail(parsed.errors.slice(0, 5).join(" "));
+    await loadAdminCatalog(); // situação de agora: outra pessoa pode ter publicado enquanto a tela estava aberta
+    const { action, reason } = courseFileAction(ad.catalog, parsed);
+    if (action === "blocked") return fail(reason);
+    if (action === "replace" && !confirm(`"${parsed.course.title}" já existe como rascunho. Trocar pelo conteúdo do arquivo? O que foi editado nele pela tela se perde.`)) { input.value = ""; return; }
+    const { id, ...data } = parsed.course, old = ad.catalog.courses.find((c) => c.id === id);
+    const batch = writeBatch(db);
+    const stamp = (cur) => ({ createdAt: cur?.createdAt || serverTimestamp(), createdBy: cur?.createdBy || uid(), updatedAt: serverTimestamp(), updatedBy: uid() });
+    batch.set(doc(db, COURSES, id), { ...data, order: old?.order ?? data.order, ...stamp(old) });
+    for (const l of parsed.lessons) {
+      const { id: lid, ...ldata } = l, { lesson, key } = splitAnswerKey(ldata);
+      batch.set(doc(db, LESSONS, lid), { ...lesson, ...stamp(findLesson(ad.catalog, lid)) });
+      batch.set(doc(db, KEYS, lid), { answers: key.answers, updatedAt: serverTimestamp(), updatedBy: uid() });
+    }
+    await batch.commit();
+    await loadAdminCatalog();
+    ad.courseId = id; ad.view = "course"; adminRender(); toastAdmin("Curso importado como rascunho.");
+  } catch (e) { console.error(e); fail("Não foi possível importar. Confira a internet e tente de novo."); }
+  finally { ad.busy = false; }
+}
+
 function adminRender() {
   if (!ad.body || !ad.isCurrent()) return;
   const html = ad.view === "welcome" ? adminWelcomeForm() : ad.view === "welcome-preview" ? adminWelcomePreview() : ad.view === "course" ? adminCourseView() : ad.view === "lesson" ? adminLessonForm() : ad.view === "preview" ? adminPreview() : adminListView();
@@ -1012,7 +1043,9 @@ function adminListView() {
         <span class="ac-grow"><b>${esc(c.title)}</b><small>${c.lessons.length} aula(s) · ${c.lessons.filter((l) => l.active !== false).reduce((s, l) => s + (l.xp || 0), 0)} XP</small></span>
         ${statusChip(c.status)}
       </button>`).join("")}</div>
-      <button type="button" class="btn btn-dark" data-aa-new-course>+ Novo curso</button>
+      <div class="ac-form-actions"><button type="button" class="btn btn-dark" data-aa-new-course>+ Novo curso</button>
+        <label class="btn btn-light ac-file-btn">Importar curso<input type="file" id="aaCourseFile" accept=".json,application/json"></label></div>
+      <p class="form-error" id="aaImportError" role="alert"></p>
     </div>
     <div class="panel ck-admin-panel">
       <h3>👋 Boas-vindas</h3>
@@ -1294,4 +1327,5 @@ function onAdminSubmit(event) {
 function onAdminChange(event) {
   event.stopPropagation();
   const t = event.target;
+  if (t.id === "aaCourseFile") return importCourseFile(t);
 }

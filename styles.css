@@ -1726,6 +1726,7 @@ a.rv-whats{background:#1f8f4e;border-color:#1f8f4e;color:#fff;text-decoration:no
 .ac-errors{margin:0;padding-left:18px}
 .ac-errors:empty{display:none}
 .ac-form-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ac-file-btn{position:relative;cursor:pointer;text-align:center}.ac-file-btn input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0}.ac-file-btn:focus-within{outline:2px solid #713c36;outline-offset:2px}
 .btn-light{background:#fff;color:#292b25;border:1px solid var(--line,#ddd)}
 .ac-admin-lesson-list{list-style:none;margin:8px 0 12px;padding:0;display:grid;gap:8px;counter-reset:aula}
 .ac-admin-lesson-list li{counter-increment:aula;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--line,#eceef2);border-radius:12px;background:#fff}

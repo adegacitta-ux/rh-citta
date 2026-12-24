@@ -324,3 +324,46 @@ test("cartão do Ponto: escolhe a próxima aula liberada", async () => {
   assert.equal(nextLesson([A], pausa, T0 + H), null);
   assert.equal(nextLesson([A, B], pausa, T0 + H).lesson.id, "b1");
 });
+
+// Exemplos inventados de propósito: receita da casa não entra neste repositório.
+function courseFile(over = {}) {
+  const question = (n) => ({ id: `x-${n}`, text: `Pergunta ${n}?`, options: ["a", "b", "c", "d"], correct: 0, hint: "" });
+  return { tipo: "rh-citta-curso", versao: 1, course: { id: "curso-exemplo", title: "Curso de exemplo", subtitle: "", emoji: "🍽️", status: "published" },
+    lessons: [{ id: "ex-um", title: "Aula um", summary: "", minutes: 5, xp: 50, content: "Texto", questions: [1, 2, 3, 4, 5].map(question) }], ...over };
+}
+test("importar curso por arquivo: entra sempre como rascunho, com o gabarito para separar", async () => {
+  const { parseCourseFile, splitAnswerKey } = await import("./academia.mjs");
+  const r = parseCourseFile("\uFEFF" + JSON.stringify(courseFile()), 7);
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.course.status, "draft");
+  assert.equal(r.course.order, 7);
+  assert.equal(r.lessons[0].courseId, "curso-exemplo");
+  assert.equal(r.lessons[0].video, null);
+  const { lesson, key } = splitAnswerKey(r.lessons[0]);
+  assert.ok(!JSON.stringify(lesson).includes("correct"));
+  assert.equal(Object.keys(key.answers).length, 5);
+});
+test("importar curso por arquivo: recusa arquivo errado, id inválido, aula repetida e aula incompleta", async () => {
+  const { parseCourseFile } = await import("./academia.mjs");
+  const errs = (x) => parseCourseFile(typeof x === "string" ? x : JSON.stringify(x)).errors;
+  assert.match(errs("oi")[0], /não é um curso/);
+  assert.match(errs({ backup: true })[0], /não é um curso/);
+  assert.match(errs("null")[0], /não é um curso/);
+  const base = courseFile();
+  assert.match(errs({ ...base, course: { ...base.course, id: "../admins/x" } })[0], /identificação/);
+  assert.match(errs({ ...base, lessons: [] })[0], /1 a 30/);
+  assert.match(errs({ ...base, lessons: [base.lessons[0], base.lessons[0]] })[0], /Aula 2/);
+  assert.match(errs({ ...base, lessons: [{ ...base.lessons[0], questions: [] }] })[0], /Aula 1: .*5 perguntas/);
+  const twin = base.lessons[0].questions.map((q) => ({ ...q, id: "igual" }));
+  assert.match(errs({ ...base, lessons: [{ ...base.lessons[0], questions: twin }] })[0], /mesma identificação/);
+});
+test("importar curso por arquivo: troca só rascunho e não toca em publicado nem em aula de outro curso", async () => {
+  const { parseCourseFile, courseFileAction } = await import("./academia.mjs");
+  const parsed = parseCourseFile(JSON.stringify(courseFile()));
+  const cat = (status, courseId = "curso-exemplo") => ({ courses: [{ id: "curso-exemplo", status }], lessons: [{ id: "ex-um", courseId }] });
+  assert.equal(courseFileAction({ courses: [], lessons: [] }, parsed).action, "create");
+  assert.equal(courseFileAction(cat("draft"), parsed).action, "replace");
+  assert.equal(courseFileAction(cat("published"), parsed).action, "blocked");
+  assert.equal(courseFileAction(cat("archived"), parsed).action, "blocked");
+  assert.equal(courseFileAction(cat("draft", "outro"), parsed).action, "blocked");
+});
