@@ -68,6 +68,19 @@ Jogo da Academia pedido pelo Ronan: a capivara luta em turnos, e a resposta cert
 - **Chefão novo**: entrada em `BOSSES` (regras, nas duas cópias) e desenho em `BOSS_ART`. Hoje: Barata Gigante, Rato do Estoque e Rolha Maldita, nessa ordem; derrotado, a semana seguinte traz o próximo. Chefão novo também precisa de dica em `pragario.mjs`.
 - **Publicação, nesta ordem**: 1) funções (`bash scripts/publicar-funcoes.sh`); 2) regras do Firestore; 3) merge (publica o site). Sem as regras, o cartão e o mapa simplesmente não aparecem. Voltar atrás: reverter o merge; as coleções novas não afetam mais nada.
 
+### Capivara Città, "O primeiro dia" (24/12/2026)
+Jogo educativo no boteco, pedido pelo Ronan: a capivara vive o primeiro dia de trabalho. É a primeira etapa de juntar os jogos em um só; na segunda, o boteco vira o mapa e as aulas viram missões.
+- **Arquivos**: `primeiro-dia.js` (jogo, em tela cheia num `<dialog>` com shadow root, para o CSS e os ids não se misturarem com os do app), `primeiro-dia-dados.mjs` (mapa, missão, perguntas e falas com dados; testado em `primeiro-dia.test.mjs`) e `primeiro-dia-arte.mjs` (desenhos). O cartão e a ligação com o app ficam em `academia.js` (`dayCard`, `openDay`).
+- **Aberto a todos**, até antes das boas-vindas e da primeira aula. O nome vem do cadastro de quem entrou.
+- **Pontos do jogo não são XP** e não contam como aula. O progresso fica só no aparelho (`rhCittaPrimeiroDia:{pessoa}`); trocou de celular, recomeça.
+- **Passagem da adega** (porta ao lado do neon, no salão): no boteco a capivara usa o avental; na passagem ela veste as peças que a pessoa já conquistou, enfrenta o **mesmo** Chefão da semana do cartão (mesmas regras: uma aula aprovada, uma batalha por dia, ponto fechado) e volta de avental. Quem cuida da adega explica qual aula ou curso libera cada peça e leva ao curso. Nada se compra: peça só sai de aula (o elmo, da ofensiva).
+- **Treino na cozinha do boteco** (o "farmar"): depois de lavar as mãos pela primeira vez, a Baratinha passeia pela cozinha. Encostou, o jogo pergunta se a pessoa quer treinar e abre **o mesmo treino** (`treino: true` no servidor): 3 perguntas, +20% de XP em tarefas e aulas por 48 h, só para quem já passou em uma aula. A cozinheira explica e diz quantas horas restam. O cartão do treino segue na Academia como atalho.
+- **Elmo de Escorredor** agora aparece também na batalha (`elmo` em `mountBattle`). É só desenho e vem do app, porque a ofensiva não é calculada no servidor.
+- **Dados reais nas falas**: o Ronan comenta quanto falta para a meta coletiva (`goal_public`, que as regras só mostram a quem tem acesso) e o colega do bar comenta o XP do checklist da própria pessoa nos últimos 7 dias. Sem o dado, a fala não aparece. Uma leitura a cada 30 minutos, no máximo.
+- **Escala no celular da capivara é de faz de conta**: não lê nem grava a escala.
+- **Personagens reais**: Kátia e Ronan, a pedido dele. Fotos são só referência e não entram no repositório, que é público, assim como receitas e medidas da casa.
+- **Regras e funções**: nada novo a publicar. Voltar atrás: reverter o merge.
+
 ### Dupla contra o chefão (23/12/2026)
 - **Convite**: na Academia, "Convidar um colega". Vale 24 h; recusar não tem consequência; o mesmo colega pode ser chamado uma vez por dia. Um convite ou dupla por pessoa. A lista mostra só nome curto ("Ana S.") de quem já usa a Academia, e quem está ocupado.
 - **Prazo**: 48 h depois do aceite, sem passar de segunda às 6h, quando o chefão vai embora. Cada um faz a sua batalha normal (uma por dia, com pelo menos um acerto).

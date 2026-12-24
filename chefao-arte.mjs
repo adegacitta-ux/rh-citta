@@ -69,7 +69,7 @@ function drawBarata(tint = 0) {
 }
 
 function drawCapy(gear) { // de costas, com o focinho virado para o chefão
-  const g = grid(106, 80), gold = !!gear.lendaria;
+  const g = grid(106, 80), gold = !!gear.lendaria, elmo = gold || !!gear.elmo;
   const F = "#a8774f", FD = "#825334", FL = "#c4946a", SN = "#8a5a3a", BO = "#8a3b36", BD = "#5e2622", CR = "#f6e6cd";
   const M = gold ? ["#e6b64c", "#fff0b0", "#a9771f"] : ["#c5ccd2", "#f4f8fa", "#8391a0"];
   layer(g, (l) => { l.ell(41, 66, 27, 25, F); l.ell(53, 70, 17, 22, FD, [F]); l.ell(24, 58, 5, 10, FL, [F]); });
@@ -86,19 +86,19 @@ function drawCapy(gear) { // de costas, com o focinho virado para o chefão
     l.ell(65, 32, 6, 3, "#a26d49", [SN]);
   });
   g.rect(69, 31, 2, 2, LINE); g.line([[66, 40], [70, 39]], 1, LINE); // nariz e boca
-  g.rect(56, 25, 3, 5, LINE); g.px(57, 25, "#fff"); if (!gold) g.line([[53, 22], [58, 23]], 1, FD); g.rect(55, 33, 3, 2, "#dc9277");
+  g.rect(56, 25, 3, 5, LINE); g.px(57, 25, "#fff"); if (!elmo) g.line([[53, 22], [58, 23]], 1, FD); g.rect(55, 33, 3, 2, "#dc9277");
   for (const [x, y] of [[34, 34], [38, 38], [31, 40], [43, 33]]) g.rect(x, y, 1, 3, FD);
   if (gear.capa) layer(g, (l) => { l.poly([[24, 45], [60, 45], [58, 51], [27, 51]], BO); l.rect(27, 49, 32, 2, BD, [BO]); });
-  if (gold) { const l = grid(g.w, g.h); // elmo escorredor dourado
+  if (elmo) { const l = grid(g.w, g.h); // elmo de escorredor; na Lendária, dourado e com coroa
     l.line([[23, 19], [14, 17], [14, 10], [22, 10]], 3, M[0]); l.line([[60, 19], [69, 17], [69, 10], [61, 10]], 3, M[2]);
     l.ell(41, 21, 20, 16, M[0]); l.rect(20, 21, 43, 20, null); l.ell(52, 18, 11, 14, M[2], [M[0]]); l.ell(30, 13, 5, 3, M[1], [M[0]]);
-    for (const [x, y] of [[41, 9], [34, 12], [48, 12], [30, 17], [38, 16], [46, 16], [54, 17]]) l.rect(x, y, 2, 2, "#6b4711");
+    for (const [x, y] of [[41, 9], [34, 12], [48, 12], [30, 17], [38, 16], [46, 16], [54, 17]]) l.rect(x, y, 2, 2, gold ? "#6b4711" : "#4a5560");
     l.rect(18, 20, 47, 4, M[1]); l.rect(18, 23, 47, 1, M[0]);
-    l.poly([[34, 6], [33, 0], [37, 3], [41, 0], [45, 3], [49, 0], [48, 6]], M[1]); l.rect(40, 3, 3, 3, "#c22a3f");
+    if (gold) l.poly([[34, 6], [33, 0], [37, 3], [41, 0], [45, 3], [49, 0], [48, 6]], M[1]); if (gold) l.rect(40, 3, 3, 3, "#c22a3f");
   l.outline(); g.put(l, 0, 0); }
   if (!gear.espada) layer(g, (l) => l.ell(67, 56, 5, 8, FD));
   if (!gear.escudo) layer(g, (l) => l.ell(15, 60, 5, 9, F));
-  if (!gold) layer(g, (l) => { l.rect(40, 7, 2, 7, "#4f8a3a"); l.ell(45, 6, 4, 2.5, "#7cc25a"); l.ell(36, 8, 4, 2.5, "#6ab04c"); }); // folhinha
+  if (!elmo) layer(g, (l) => { l.rect(40, 7, 2, 7, "#4f8a3a"); l.ell(45, 6, 4, 2.5, "#7cc25a"); l.ell(36, 8, 4, 2.5, "#6ab04c"); }); // folhinha
   if (gear.escudo) layer(g, (l) => { // escudo de tampa
     l.ell(14, 60, 14, 15, M[2]); l.ell(13, 59, 12, 13, M[0]); l.ell(14, 60, 8, 9, M[2]); l.ell(14, 60, 7, 8, M[0]); l.line([[5, 57], [7, 51], [12, 48]], 2, M[1]); l.ell(14, 60, 4, 4, gold ? BO : "#3a2c24"); l.rect(12, 58, 2, 1, gold ? M[1] : "#9c8a78");
     for (const [x, y] of [[2, 60], [26, 60], [14, 47], [14, 73]]) l.rect(x, y, 1, 1, M[1]);
@@ -203,7 +203,7 @@ export function bake(g, flat) {
   g.d.forEach((v, i) => { if (v) { x.fillStyle = flat || v; x.fillRect(i % g.w, Math.floor(i / g.w), 1, 1); } });
   return c;
 }
-/** gear = peças da capivara ({ capa, escudo, espada, lendaria }, de gearFor). */
+/** gear = peças da capivara ({ capa, escudo, espada, elmo, lendaria }, de gearFor e da ofensiva). */
 export function buildArt(bossId, gear = {}, tint = 0) {
   const boss = drawFoe(bossId, tint), capy = drawCapy(gear);
   const art = { back: bake(drawBack()), boss: bake(boss), bossW: bake(boss, "#ffffff"), capy: bake(capy), capyW: bake(capy, "#ffffff"), sword: {} };
