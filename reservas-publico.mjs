@@ -101,6 +101,15 @@ export function saoPauloToday(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
+// Pedido para o próprio dia só até as 20h de São Paulo (pedido do Ronan, 24/12/2026). As regras do Firestore
+// conferem o mesmo horário (reservationDateOk): mudar aqui exige mudar e publicar lá também.
+export const SAME_DAY_CUTOFF_HOUR = 20;
+export const SAME_DAY_CLOSED = "As reservas para hoje encerraram às " + SAME_DAY_CUTOFF_HOUR + "h. Escolha outra data.";
+export function sameDayClosed(now = new Date()) {
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", hour: "2-digit", hourCycle: "h23" }).format(now));
+  return hour >= SAME_DAY_CUTOFF_HOUR;
+}
+
 export function onlyDigits(value) { return String(value || "").replace(/\D/g, ""); }
 
 // Quantas pessoas ainda cabem na noite (nunca negativo).
@@ -117,18 +126,19 @@ export function fullNightNotice(config, booked, people = 0) {
   return remainingSeats(config, booked) < Math.max(1, Number(people) || 0) ? FULL_NIGHT_DONE : "";
 }
 
-// Por que a data não pode ser escolhida ("" = pode).
-export function dateProblem(config, date, today) {
+// Por que a data não pode ser escolhida ("" = pode). todayClosed = já passou do horário limite para hoje.
+export function dateProblem(config, date, today, todayClosed = false) {
   if (!DATE_RE.test(String(date || ""))) return "Escolha a data.";
   if (date < today) return "Escolha uma data a partir de hoje.";
   if (date > addDays(today, config.daysAhead)) return "Aceitamos reservas para até " + config.daysAhead + " dias.";
   if (isClosedDate(config.closedDates, date)) return "Não vamos abrir em " + formatDateBR(date) + (config.closedDates[date] ? " (" + config.closedDates[date] + ")" : "") + ". Escolha outra data.";
   if (config.closedWeekdays.includes(weekdayOf(date))) return "Não abrimos nesse dia da semana. Escolha outra data.";
+  if (todayClosed && date === today) return SAME_DAY_CLOSED;
   return "";
 }
 
 // Valida o formulário. Devolve { ok, errors, data }.
-export function validateReservation(form, config, today, booked) {
+export function validateReservation(form, config, today, booked, todayClosed = false) {
   const errors = [];
   const name = String(form.name || "").trim().replace(/\s+/g, " ");
   const phone = onlyDigits(form.phone);
@@ -139,7 +149,7 @@ export function validateReservation(form, config, today, booked) {
   if (!config.open || config.maxPeoplePerNight < 1) errors.push("As reservas pelo site estão fechadas no momento.");
   if (name.length < 2 || name.length > 80) errors.push("Informe seu nome.");
   if (phone.length < 10 || phone.length > 13) errors.push("Informe um WhatsApp com DDD.");
-  const dp = dateProblem(config, form.date, today);
+  const dp = dateProblem(config, form.date, today, todayClosed);
   if (dp) errors.push(dp);
   if (!Number.isInteger(people) || people < 1) errors.push("Informe quantas pessoas.");
   else if (people > config.maxPeoplePerReservation) errors.push("Para mais de " + config.maxPeoplePerReservation + " pessoas, fale com a gente no WhatsApp.");

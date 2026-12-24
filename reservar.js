@@ -3,15 +3,16 @@
 import { db } from "./firebase.js";
 import { collection, doc, getDoc, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
-  normalizeConfig, validateReservation, dateProblem, remainingSeats, fullNightNotice, FULL_NIGHT_HINT, publicFaq, saoPauloToday, addDays,
+  normalizeConfig, validateReservation, dateProblem, remainingSeats, fullNightNotice, FULL_NIGHT_HINT, publicFaq, saoPauloToday, sameDayClosed, SAME_DAY_CLOSED, addDays,
   formatDateBR, formatPhoneBR, holdAnswer, DELIVERY_URL, ADDRESS_URL, ARRIVAL_WINDOW
-} from "./reservas-publico.mjs?v=20261222-semexpediente1";
+} from "./reservas-publico.mjs?v=20261224-hoje20h1";
 
 const $ = id => document.getElementById(id);
 const form = $("reservationForm");
 const message = $("formMessage");
 let config = normalizeConfig(null);
 let today = saoPauloToday();
+let todayClosed = sameDayClosed();
 const bookedByDate = {};
 
 $("deliveryLink").href = DELIVERY_URL;
@@ -56,13 +57,22 @@ async function bookedOn(date) {
   return bookedByDate[date] + await calendarOn(date);
 }
 
+// A página pode ficar aberta de um dia para o outro ou passar das 20h: refaz a conta antes de usar.
+function refreshToday() {
+  today = saoPauloToday();
+  todayClosed = sameDayClosed();
+  $("rvDate").min = todayClosed ? addDays(today, 1) : today;
+  $("rvDate").max = addDays(today, config.daysAhead);
+}
+
 async function updateDateHint() {
+  refreshToday();
   const date = $("rvDate").value;
   const hint = $("dateHint");
   hint.className = "rv-hint";
   hint.textContent = "";
-  if (!date) return;
-  const problem = dateProblem(config, date, today);
+  if (!date) { if (todayClosed) hint.textContent = SAME_DAY_CLOSED; return; }
+  const problem = dateProblem(config, date, today, todayClosed);
   if (problem) { hint.className = "rv-hint warn"; hint.textContent = problem; return; }
   try {
     const left = remainingSeats(config, await bookedOn(date));
@@ -89,14 +99,12 @@ async function start() {
     $("unavailableNote").hidden = false;
     return;
   }
-  today = saoPauloToday();
   renderFaq();
   $("loadingNote").hidden = true;
   if (!config.open || config.maxPeoplePerNight < 1) { $("closedNote").hidden = false; return; }
   form.hidden = false;
   const dateInput = $("rvDate");
-  dateInput.min = today;
-  dateInput.max = addDays(today, config.daysAhead);
+  updateDateHint();
   $("rvPeople").max = config.maxPeoplePerReservation;
   dateInput.addEventListener("change", updateDateHint);
   $("peopleMinus").addEventListener("click", () => setPeople(-1));
@@ -117,9 +125,10 @@ form.addEventListener("submit", async event => {
     accessibilityNeeded: $("rvAccessibility").value === "yes",
     accessibilityNotes: $("rvAccessibilityDetails").value, privacy: $("rvPrivacy").checked
   };
+  refreshToday();
   let booked = 0;
-  try { if (raw.date && !dateProblem(config, raw.date, today)) booked = await bookedOn(raw.date); } catch (error) { console.warn(error); }
-  const result = validateReservation(raw, config, today, booked);
+  try { if (raw.date && !dateProblem(config, raw.date, today, todayClosed)) booked = await bookedOn(raw.date); } catch (error) { console.warn(error); }
+  const result = validateReservation(raw, config, today, booked, todayClosed);
   if (!result.ok) { showError(result.errors[0]); return; }
   const data = result.data;
   const button = $("rvSubmit");
