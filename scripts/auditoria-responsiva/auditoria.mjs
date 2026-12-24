@@ -8,11 +8,11 @@ const types={".js":"text/javascript",".mjs":"text/javascript",".css":"text/css",
 const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.split("?")[0]);if(p.endsWith("/"))p+="index.html";
  let file=path.join(root,p);let body;
  try{body=fs.readFileSync(file);}catch{res.writeHead(404);return res.end();}
- if(p==="/firebase.js"){body=body.toString().replace('import { getFirestore } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";','import { getFirestore, connectFirestoreEmulator } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";\nimport { connectAuthEmulator } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";')+'\nconnectAuthEmulator(auth,"http://127.0.0.1:9099",{disableWarnings:true});connectFirestoreEmulator(db,"127.0.0.1",8080);\n';}
+ if(p==="/firebase.js"){body=body.toString().replace("const APP_CHECK_ENABLED = true;","const APP_CHECK_ENABLED = false;").replace('import { getFirestore } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";','import { getFirestore, connectFirestoreEmulator } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";\nimport { connectAuthEmulator } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";')+'\nconnectAuthEmulator(auth,"http://127.0.0.1:9099",{disableWarnings:true});connectFirestoreEmulator(db,"127.0.0.1",8080);\n';}
  if(p==="/sw.js"){body="";}
  res.writeHead(200,{"Content-Type":types[path.extname(p)]||"application/octet-stream"});res.end(body);});
 await new Promise(r=>server.listen(PORT,r));
-const browser=await puppeteer.launch({executablePath:"/usr/bin/google-chrome",headless:"new",args:["--no-sandbox","--disable-gpu","--font-render-hinting=none"]});
+const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH||"/usr/bin/google-chrome",headless:"new",args:["--no-sandbox","--disable-gpu","--font-render-hinting=none"]});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function vp(w){if(w.startsWith("L")){const [a,b]=w.slice(1).split("x").map(Number);return{width:a,height:b,label:`paisagem-${a}x${b}`};}const n=+w;return{width:n,height:n>=1024?800:n>=600?1024:Math.round(n*2.1),label:String(n)};}
 const shots=new Set(shotsArg.split(","));
