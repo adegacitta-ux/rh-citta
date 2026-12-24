@@ -1,7 +1,7 @@
 // Desenhos de "O primeiro dia" (Academia › Capivara Città): boteco, móveis e pessoas vistos de cima, em pixel art própria.
 // A capivara é a mesma da cozinha; aqui ela só ganha o avental. Este módulo desenha tudo ao ser carregado: importar só quando o jogo abrir.
 import { grid, layer, bake, LINE } from "./chefao-arte.mjs?v=20261224-dia1";
-import { capy, flip } from "./cozinha-arte.mjs?v=20261224-dia1";
+import { capy, barata, flip } from "./cozinha-arte.mjs?v=20261224-dia1";
 export const T = 16, GOLD = "#f0c04e", WINE = "#8c1f45", GD = "#4f8a3a", F = "#a8774f", FD = "#825334", FL = "#c4946a";
 const BO = "#a63446", GR = "#a8cf6a", GR2 = "#93bd58", GDD = "#33622c";
 const make = (w, h, draw) => { const g = grid(w, h); draw(g); return bake(g); };
@@ -94,6 +94,7 @@ export const SPR = {
   cozinheira: pessoa({ roupa: "#fffaf0", chapeu: true, detalhe: (g, b) => g.rect(6, 17 + b, 8, 7 - b, BO) }),
   adega: pessoa({ pele: "#a86e48", cabelo: "#6d6661", roupa: "#5e2622", detalhe: (g, b) => { g.rect(6, 17 + b, 8, 7 - b, "#2d2726"); g.rect(12, 18 + b, 2, 3, GOLD); } }),
   vinhateira: pessoa({ pele: "#b87a52", cabelo: "#2a1a12", roupa: "#d98d3a", longo: true, detalhe: (g, b) => { g.rect(6, 17 + b, 8, 7 - b, "#3f6fb0"); layer(g, (l) => { l.rect(2, 6 + b, 16, 2, "#ecd08a"); l.rect(6, 2 + b, 8, 4, "#ecd08a"); }); } }),
+  baratinha: [0, 1].map((b) => bake(barata(b))), // a mesma do treino
   muda: make(9, 14, (g) => layer(g, (l) => { l.rect(4, 4, 1, 6, "#8a5a33"); l.rect(1, 1, 3, 3, "#7cc25a"); l.rect(5, 2, 3, 3, "#9be070"); l.rect(2, 10, 5, 3, "#6b4226"); })),
   filoxera: [0, 1].map((b) => make(34, 32, (g) => { // pulgão gigante de faz de conta
     for (const s of [-1, 1]) for (const [y, k] of [[13, b], [18, 1 - b], [23, b]]) { g.rect(17 + s * 11 - (s < 0 ? 4 : 0), y + k, 4, 2, "#7a5a1c"); g.rect(17 + s * 14 - (s < 0 ? 1 : 0), y + 1 + k, 2, 3, "#7a5a1c"); }

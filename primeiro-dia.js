@@ -75,9 +75,10 @@ const TELA = `
  * nome: de quem entrou. ler()/guardar(dados ou null): progresso neste aparelho.
  * pecas: [{ id, name, how, tem, curso }]. chefao(): { estado: "livre"|"aula"|"hoje"|"vencido"|"fora", quem }.
  * novidades(): promessa de { meta, xp } da própria pessoa, para os personagens comentarem.
- * lutar(arena): faz a batalha do chefão e termina quando a pessoa volta. onExit(curso): fechou o jogo; curso, se pediu para estudar.
+ * treino(): { estado: "livre"|"aula"|"fora", horas } (horas de XP turbinado que restam).
+ * lutar(arena, treino): faz a batalha do chefão, ou o treino com a Baratinha, e responde se venceu quando a pessoa volta. onExit(curso): fechou o jogo; curso, se pediu para estudar.
  */
-export function abrirPrimeiroDia(host, { nome, ler, guardar, pecas = [], chefao, novidades, lutar, onExit }) {
+export function abrirPrimeiroDia(host, { nome, ler, guardar, pecas = [], chefao, treino, novidades, lutar, onExit }) {
   if (!document.querySelector(`link[href="${FONT}"]`)) { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = FONT; document.head.append(l); }
   const dialog = document.createElement("dialog"), casa = document.createElement("div"), arena = document.createElement("div");
   dialog.className = "pd-jogo"; dialog.setAttribute("aria-label", "Capivara Città: o primeiro dia"); arena.className = "cf-game"; arena.hidden = true;
@@ -86,8 +87,8 @@ export function abrirPrimeiroDia(host, { nome, ler, guardar, pecas = [], chefao,
   const monta = () => {
     off?.abort(); off = new AbortController(); shadow.innerHTML = `<style>${CSS}</style>${TELA}`;
     jogo = joga(shadow, off, {
-      nome, ler, guardar, pecas, chefao, novidades,
-      lutar: async () => { arena.hidden = false; try { await lutar(arena); } finally { arena.hidden = true; arena.replaceChildren(); } },
+      nome, ler, guardar, pecas, chefao, treino, novidades,
+      lutar: async (treinando) => { arena.hidden = false; try { return await lutar(arena, treinando); } finally { arena.hidden = true; arena.replaceChildren(); } },
       zerar: () => { guardar(null); monta(); },
       sair: (c) => { curso = c; dialog.close(); },
     });
@@ -97,7 +98,7 @@ export function abrirPrimeiroDia(host, { nome, ler, guardar, pecas = [], chefao,
   return { dialog, get jogo() { return jogo; } };
 }
 
-function joga(root, off, { nome, ler, guardar, pecas, chefao, novidades, lutar, zerar, sair }) {
+function joga(root, off, { nome, ler, guardar, pecas, chefao, treino, novidades, lutar, zerar, sair }) {
   // Pessoas da casa e quando cada uma tem algo a dizer (aparece o "!")
   const NPC = { G: { img: "katia", chama: () => [0, 11].includes(G.f.passo) }, R: { img: "ronan", chama: () => G.f.passo > 0 && !G.f.ronan }, N: { img: "cozinheira", chama: () => G.f.passo === 6 }, V: { img: "vinhateira", chama: () => !G.f.filo }, A: { img: "colega", chama: () => G.f.passo === 2 && !G.f.colega } };
 
@@ -107,7 +108,7 @@ function joga(root, off, { nome, ler, guardar, pecas, chefao, novidades, lutar, 
   const ctx = buf.getContext("2d", { willReadFrequently: true });
   // f guarda o progresso: passo da missão, pontos, decisões certas de primeira, materiais e treinos extras
   const { f, safe, saved } = lerDia(ler());
-  const G = { room: safe.room, f, me: { x: safe.x, y: safe.y, dir: "baixo", t: 0 }, map: [], puffs: [], cliente: null, held: null, busy: false, slide: null, fade: 0, show: null, safe, verde: false, som: soundOn(), intro: null, mini: null, adega: null, luta: false, bicho: null, muda: false, painel: false, ringing: 0, espera: 4, nome: primeiroNome(nome) };
+  const G = { room: safe.room, f, me: { x: safe.x, y: safe.y, dir: "baixo", t: 0 }, map: [], puffs: [], cliente: null, held: null, busy: false, slide: null, fade: 0, show: null, safe, verde: false, som: soundOn(), intro: null, mini: null, adega: null, praga: null, cortina: 0, luta: false, bicho: null, muda: false, painel: false, ringing: 0, espera: 4, nome: primeiroNome(nome) };
   const save = () => { if (!off.signal.aborted) guardar({ f: G.f, safe: G.safe }); };
   const ganha = (n) => { G.f.pontos += n; };
   function avanca(de) { if (G.f.passo === de) { G.f.passo++; bip([659, 0.08], [784, 0.08], [1047, 0.18]); } save(); goal(); }
@@ -118,6 +119,7 @@ function joga(root, off, { nome, ler, guardar, pecas, chefao, novidades, lutar, 
     if (G.f.t_louca) troca("P", "q", true);
     if (name === "salao" && G.f.passo === 8) G.map[4][6] = "u";
     G.cliente = G.f.passo < 4 ? null : G.f.passo === 4 ? { x: 5, y: 6, rota: [] } : { x: 1, y: 5, rota: [] };
+    G.praga = name === "cozinha" && G.f.passo > 1 && treino().estado !== "fora" ? { x: 136, y: 44, tx: 136, ty: 44, calma: 2.5 } : null;
     G.muda = false; G.bicho = name === "parreiral" && G.f.filo === 1 ? { x: 64, y: 64, t: 0, sai: 0 } : null;
     if (name === "parreiral") G.map.forEach((l, y) => l.forEach((c, x) => { if (c === "d" && G.f.enx?.includes(x + "," + y)) l[x] = "e"; }));
     goal();
@@ -256,7 +258,32 @@ function joga(root, off, { nome, ler, guardar, pecas, chefao, novidades, lutar, 
   }
   async function cozinheira() {
     if (G.f.passo === 6) { await talk("Alergia a amendoim? Fez muito bem em perguntar!", "Deixa eu conferir a receita e o rótulo... Pronto: o petisco do dia não leva amendoim.", "Vou preparar com utensílio limpo e separado. Pode avisar a cliente!"); return avanca(6); }
-    return talk("Na cozinha, cabelo preso e coberto, unha curta e nada de aliança ou relógio.", G.f.t_louca ? "E obrigada pela louça, {nome}!" : "Se sobrar um tempo, a louça está na pia. Vale treino extra!");
+    return talk("Na cozinha, cabelo preso e coberto, unha curta e nada de aliança ou relógio.", G.f.t_louca ? "E obrigada pela louça, {nome}!" : "Se sobrar um tempo, a louça está na pia. Vale treino extra!", ...falaTreino());
+  }
+  // ===== Treino na cozinha: a Baratinha passeia; encostou, a pessoa escolhe se luta. Regras, perguntas e bônus são os do treino da Academia. =====
+  function falaTreino() {
+    const { estado, horas } = treino(); if (estado === "fora" || G.f.passo < 2) return [];
+    return [horas ? `Seu XP está turbinado por mais ${horas} h. Aproveite as tarefas e as aulas!` : "Viu a Baratinha solta por aqui? Encoste nela para treinar.", ...(horas || estado === "aula" ? [] : ["Vencendo o treino, suas tarefas e aulas valem 20% a mais de XP por 48 horas."])];
+  }
+  function andaPraga(dt) {
+    const b = G.praga, m = G.me; b.calma -= dt;
+    const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy), s = 24 * dt;
+    if (d > s) { b.x += dx / d * s; b.y += dy / d * s; }
+    else { b.x = b.tx; b.y = b.ty; const x = Math.floor(b.x / T), y = Math.floor(b.y / T), livres = Object.values(DIRS).map(([a, c]) => [x + a, y + c]).filter(([a, c]) => c > 1 && c < 6 && !solidTile(a, c)), alvo = livres[Math.floor(Math.random() * livres.length)]; if (alvo) { b.tx = alvo[0] * T + 8; b.ty = alvo[1] * T + 12; } }
+    if (b.calma <= 0 && Math.abs(m.x - b.x) < 12 && Math.abs(m.y - b.y) < 11) encontra();
+  }
+  async function encontra() {
+    const b = G.praga; b.calma = 6; bip([880, 0.06], [660, 0.06], [880, 0.12]);
+    if (treino().estado === "aula") { b.calma = 40; return talk("A Baratinha! Para treinar contra ela, passe na sua primeira aula da Academia."); }
+    if (await ask({ q: "Você achou a Baratinha! Quer treinar agora? São 3 perguntas.", o: ["Treinar", "Agora não"] })) { G.busy = false; return; }
+    G.busy = true; const venceu = await batalha(true); if (off.signal.aborted) return;
+    if (venceu) { G.praga = null; puff(b.x, b.y, GOLD); return talk("A Baratinha fugiu! XP turbinado: suas tarefas e aulas valem 20% a mais por 48 horas.", "Lave as mãos e bom serviço, {nome}!"); }
+    Object.assign(b, { x: 136, y: 44, tx: 136, ty: 44, calma: 4 }); return talk("A Baratinha escapou. Respire e tente de novo quando quiser!");
+  }
+  async function batalha(treinando) { // a cortina fecha, a batalha abre por cima e o jogo volta de onde estava
+    G.cortina = 0.001; await sleep(calm ? 50 : 620); if (off.signal.aborted) return false; G.luta = true; $("#jogo").hidden = true;
+    const venceu = await lutar(treinando); if (off.signal.aborted) return false;
+    $("#jogo").hidden = false; G.luta = false; G.cortina = 0; G.busy = false; $("#jogo").focus({ preventScroll: true }); return venceu;
   }
   const FIM_MINI = {
     maos: async () => { const nova = G.f.passo === 1; if (nova) ganha(10); await talk("Mãos limpas!" + (nova ? " +10 pontos." : ""), "De 40 a 60 segundos, e secar com papel toalha. Nunca no pano ou no avental."); if (nova) { avanca(1); await talk("Agora junte os materiais: eles estão nas mesinhas do salão, do bar e da cozinha."); } },
@@ -454,9 +481,7 @@ function joga(root, off, { nome, ler, guardar, pecas, chefao, novidades, lutar, 
     for (const p of pecas) if (p.tem && !G.f.vestiu?.[p.id]) await veste(p); // na batalha ela leva tudo o que é dela
     await talk(`Do outro lado está ${c.quem}. É uma batalha por dia, e quem ataca é a resposta certa.`);
     if (await ask({ q: "Tudo pronto?", o: ["Enfrentar o chefão", "Ainda não"] })) return false;
-    G.busy = true; G.adega.cortina = 0.001; await sleep(calm ? 50 : 620); G.luta = true; $("#jogo").hidden = true;
-    await lutar(); if (off.signal.aborted) return true;
-    $("#jogo").hidden = false; G.luta = false; G.adega.cortina = 0; $("#jogo").focus({ preventScroll: true }); return true;
+    G.busy = true; await batalha(false); G.busy = true; return true;
   }
   const nuas = {}; // desenhos da capivara grande, um por conjunto de peças
   function adegaDraw(dt) { // o mesmo desenho da batalha, para as duas partes parecerem uma só
@@ -469,7 +494,6 @@ function joga(root, off, { nome, ler, guardar, pecas, chefao, novidades, lutar, 
     big(SPR.adega[Math.floor(now * 1.6) % 2], 26, 92, 1.75);
     const y = 18 + Math.floor(now * 1.6) % 2, w = art.sword.parada; ctx.drawImage(art.capy, 52, y); if (w) ctx.drawImage(w[0], 52 - OX, y - OY);
     if (a.brilho > 0) { a.brilho -= dt; ctx.globalAlpha = Math.max(0, a.brilho); ctx.drawImage(art.capyW, 52, y); ctx.globalAlpha = 1; for (let i = 0; i < 8; i++) X(104 + Math.cos(i * 0.8) * (60 - a.brilho * 60), 58 + Math.sin(i * 0.8) * (50 - a.brilho * 50), 3, 3, i % 2 ? GOLD : "#fff"); }
-    if (a.cortina) { a.cortina += dt; const p = Math.min(1, a.cortina / 0.56); for (let i = 0; i < 9; i++) X(i % 2 ? 160 - 160 * p : 0, i * 16, Math.ceil(160 * p), 16, LINE); }
   }
 
   // ===== Botões =====
@@ -519,6 +543,7 @@ function joga(root, off, { nome, ler, guardar, pecas, chefao, novidades, lutar, 
     if (G.busy) return;
     walk(dt); if (G.busy || G.slide) return;
     if (G.bicho && !G.bicho.sai) andaBicho(dt);
+    if (G.praga) andaPraga(dt);
     fone(dt); labelA();
   }
 
@@ -549,6 +574,7 @@ function joga(root, off, { nome, ler, guardar, pecas, chefao, novidades, lutar, 
     }]);
     if (G.room === "bar") list.push([33, () => c.drawImage(LETRAS, 20, 1)]);
     const cl = G.cliente; if (cl && G.room === "salao") { sombra(cl.x * T + 8, cl.y * T + 14, 7); spr(SPR.cliente[Math.floor(now / (cl.rota.length ? 0.15 : 0.6)) % 2], cl.x * T + 8, 0, cl.y * T + 16); if (!cl.rota.length && [4, 5, 7, 10].includes(G.f.passo) && Math.floor(now * 2.5) % 3) list.push([998, () => alerta(cl.x * T + 4, cl.y * T - 26)]); }
+    const pr = G.praga; if (pr) { sombra(pr.x, pr.y + 2, 8); spr(SPR.baratinha[Math.floor(now * 7) % 2], pr.x, 0, pr.y + 4); }
     const bi = G.bicho; if (bi) { const k = Math.max(0.12, (1 - (G.f.enx.length % 4) * 0.13) * (bi.sai ? 1 - bi.sai / 1.6 : 1)), im = SPR.filoxera[bi.t > 0 ? 0 : Math.floor(now * 6) % 2], w = Math.round(34 * k), h = Math.round(32 * k); sombra(bi.x, bi.y + 7, 11 * k); list.push([bi.y + 8, () => c.drawImage(im, Math.round(bi.x - w / 2), Math.round(bi.y + 9 - h), w, h)]); }
     if (G.room === "bar" && G.f.passo === 9) list.push([999, () => c.drawImage(SPR.vinho, 58, 18 + Math.round(Math.sin(now * 3)))]);
     if (!G.me.hide) me(c, list, sombra);
@@ -567,15 +593,16 @@ function joga(root, off, { nome, ler, guardar, pecas, chefao, novidades, lutar, 
     for (let i = 0; i < FIM; i++) { ctx.fillStyle = i < G.f.passo ? GOLD : i === G.f.passo && Math.floor(now * 2) % 2 ? "#d8345f" : "#6d4c5d"; ctx.fillRect(4 + i * 6, 5, 4, 6); }
     let x = 156; for (const k of ["uva", "broche", "vinho", "pano", "bandeja", "saca", "comanda"]) if (k === "vinho" ? G.f.passo === 10 : G.f[k]) { x -= SPR[k].width; ctx.drawImage(SPR[k], x, 2); }
   };
-  function draw() {
+  function draw(dt) {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false; ctx.fillStyle = "#170a0c"; ctx.fillRect(0, 0, 160, 144);
     ctx.save(); ctx.translate(0, HUD);
     if (G.slide) { const s = G.slide, ox = Math.round(s.dx * 160 * (1 - s.t)), oy = Math.round(s.dy * 128 * (1 - s.t)); ctx.drawImage(s.old, ox - s.dx * 160, oy - s.dy * 128); ctx.translate(ox, oy); G.me.hide = false; scene(ctx); } else scene(ctx);
     ctx.restore();
     if (G.fade > 0) { ctx.globalAlpha = Math.min(1, G.fade * 2.4); ctx.fillStyle = "#170a0c"; ctx.fillRect(0, HUD, 160, 128); ctx.globalAlpha = 1; }
-    hud(); paint();
+    hud(); paint(dt);
   }
-  function paint() {
+  function paint(dt = 0) {
+    if (G.cortina) { G.cortina += dt; const p = Math.min(1, G.cortina / 0.56); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = LINE; for (let i = 0; i < 9; i++) ctx.fillRect(Math.round(i % 2 ? 160 - 160 * p : 0), i * 16, Math.ceil(160 * p), 16); }
     if (!G.verde) return void out.drawImage(buf, 0, 0);
     const d = ctx.getImageData(0, 0, 160, 144), p = d.data, P = [[28, 52, 38], [62, 106, 62], [139, 172, 85], [214, 226, 154]]; // quatro tons de verde
     for (let i = 0; i < p.length; i += 4) { const l = p[i] * 0.3 + p[i + 1] * 0.55 + p[i + 2] * 0.15, q = P[l < 60 ? 0 : l < 120 ? 1 : l < 185 ? 2 : 3]; p[i] = q[0]; p[i + 1] = q[1]; p[i + 2] = q[2]; }
@@ -584,8 +611,8 @@ function joga(root, off, { nome, ler, guardar, pecas, chefao, novidades, lutar, 
   let last = 0, acc = 0;
   function frame(ms) {
     if (off.signal.aborted) return; requestAnimationFrame(frame); if (G.luta) { last = ms; return; }
-    const dt = Math.min(0.05, (ms - last) / 1000 || 0); last = ms; now += dt; if (G.intro) { intro(dt); return paint(); } if (G.mini) { miniDraw(dt); return paint(); } if (G.adega) { adegaDraw(dt); return paint(); }
-    acc += dt; while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; } draw();
+    const dt = Math.min(0.05, (ms - last) / 1000 || 0); last = ms; now += dt; if (G.intro) { intro(dt); return paint(); } if (G.mini) { miniDraw(dt); return paint(); } if (G.adega) { adegaDraw(dt); return paint(dt); }
+    acc += dt; while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; } draw(dt);
   }
 
   // ===== Abertura: ligar, estrela, duelo, título e a cozinheira =====

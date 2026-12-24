@@ -19,7 +19,7 @@ import { WELCOME, WELCOME_LIMITS, cleanWelcome, welcomeForSave, welcomeHtml } fr
 import { PIECES, gearFor, newPieces } from "./capivara-pecas.mjs?v=20261223-ofensiva1";
 import { capivaraSVG, pecaSVG } from "./capivara.mjs?v=20261223-ofensiva1";
 import { playPlim } from "./som.mjs?v=20261214-som1";
-import { forceOf, powerBonus, bossById, bossWeek, battleDay, daysLeft, BOOST, boostHoursLeft, DUO, duoState, duoHelps, hoursLeft } from "./chefao-regras.mjs?v=20261223-cozinha1";
+import { forceOf, powerBonus, bossById, bossWeek, battleDay, daysLeft, BOOST, addBoost, boostHoursLeft, DUO, duoState, duoHelps, hoursLeft } from "./chefao-regras.mjs?v=20261223-cozinha1";
 import { STREAK, streakOf, streakText, weeksLabel, halfwayLine, quizLine, passLine, failLine } from "./ofensiva.mjs?v=20261223-ofensiva1";
 import { normalizeClosedDates } from "./reservas-publico.mjs?v=20261222-semexpediente1";
 import { levelFor } from "./xp.mjs?v=20261222-naofez3";
@@ -506,14 +506,19 @@ async function openDay() {
       guardar: (data) => store(key, data),
       pecas: PIECES.filter((p) => p.id !== "lendaria").map((p) => ({ ...p, tem: !!gear[p.id], curso: st.courses.some((c) => c.id === PIECE_COURSE[p.id]) ? PIECE_COURSE[p.id] : null })),
       chefao: bossState,
+      treino: () => ({ estado: !st.phases ? "fora" : anyPassed() ? "livre" : "aula", horas: boostHoursLeft(st.phases?.boosts) }),
       novidades: loadDayNews,
-      lutar: async (arena) => {
+      lutar: async (arena, treinando) => {
         fought = true;
         const { mountBattle } = await import("./chefao.js?v=20261224-dia1");
+        let won = false;
         await new Promise((done) => {
-          const call = async (body) => { const { data } = await lutarFn()(body); if (data?.boss?.defeated) st.boss = { data: { ...st.boss?.data, bossId: data.boss.id || st.boss?.data?.bossId, defeatedAt: Date.now() } }; return data; };
-          mountBattle(arena, { call, elmo: gear.elmo, onOver: () => store(bossDayKey(), battleDay()), onExit: done }).catch((e) => { console.error(e); done(); });
+          const call = async (body) => { const { data } = await lutarFn()(body); won = !!data?.boss?.defeated; if (won && !treinando) st.boss = { data: { ...st.boss?.data, bossId: data.boss.id || st.boss?.data?.bossId, defeatedAt: Date.now() } }; return data; };
+          mountBattle(arena, { call, training: !!treinando, back: "Voltar para o boteco", elmo: gear.elmo, onOver: () => { if (!treinando) store(bossDayKey(), battleDay()); }, onExit: done }).catch((e) => { console.error(e); done(); });
         });
+        // O servidor já ligou o bônus; aqui só a cozinheira precisa saber antes da próxima leitura.
+        if (won && treinando) st.phases = { ...st.phases, boosts: addBoost(st.phases?.boosts) };
+        return won;
       },
       onExit: (course) => {
         dayOpen = false;
