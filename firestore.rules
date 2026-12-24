@@ -1040,10 +1040,12 @@ service cloud.firestore {
 
     // Data aceita: ainda não acabou em São Paulo (UTC-3), dentro da antecedência, não é dia da semana
     // fechado nem data marcada como sem expediente (closedDates: { "AAAA-MM-DD": motivo }).
+    // Para o próprio dia, só até as 20h de São Paulo (SAME_DAY_CUTOFF_HOUR em reservas-publico.mjs).
     function reservationDateOk(date, cfg) {
       return date is string
         && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && dayStart(date) >= spToday()
+        && (dayStart(date) != spToday() || (request.time - duration.value(3, 'h')).hours() < 20)
         && dayStart(date) <= spToday() + duration.value(cfg.daysAhead, 'd')
         && !((dayStart(date).dayOfWeek() % 7) in cfg.closedWeekdays)
         && !(date in cfg.get('closedDates', {}));

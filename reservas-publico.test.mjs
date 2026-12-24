@@ -199,3 +199,23 @@ test("dias sem expediente: normaliza, recusa só a data marcada e mostra o motiv
   assert.equal(closedDateLabel(c.closedDates, "2026-12-24"), "Sem expediente");
   assert.equal(closedDateLabel(c.closedDates, "2026-12-26"), "");
 });
+
+test("próprio dia: aceita até 19h59 e recusa a partir das 20h de São Paulo", async () => {
+  const { sameDayClosed, SAME_DAY_CLOSED } = await import("./reservas-publico.mjs");
+  assert.equal(sameDayClosed(new Date("2026-12-13T22:59:59Z")), false); // 19h59
+  assert.equal(sameDayClosed(new Date("2026-12-13T23:00:00Z")), true); // 20h
+  assert.equal(sameDayClosed(new Date("2026-12-14T02:59:59Z")), true); // 23h59
+  assert.equal(sameDayClosed(new Date("2026-12-14T03:00:00Z")), false); // meia-noite: novo dia
+  assert.equal(dateProblem(cfg, TODAY, TODAY, false), "");
+  assert.equal(dateProblem(cfg, TODAY, TODAY, true), SAME_DAY_CLOSED);
+  assert.equal(dateProblem(cfg, "2026-12-19", TODAY, true), "");
+  assert.deepEqual(validateReservation(form({ date: TODAY }), cfg, TODAY, 0, true).errors, [SAME_DAY_CLOSED]);
+  assert.equal(validateReservation(form(), cfg, TODAY, 0, true).ok, true);
+});
+
+test("a hora limite da página é a mesma das regras do Firestore", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { SAME_DAY_CUTOFF_HOUR } = await import("./reservas-publico.mjs");
+  const rules = readFileSync(new URL("./firestore.rules", import.meta.url), "utf8");
+  assert.ok(rules.includes(".hours() < " + SAME_DAY_CUTOFF_HOUR + ")"));
+});

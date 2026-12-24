@@ -97,7 +97,10 @@ await check("NÃO com telefone com letras", assertFails(book(anon, { phone: "abc
 await check("NÃO com data de criação inventada", assertFails(book(anon, { createdAt: new Date("2020-01-01") })));
 await check("NÃO sem aceite de privacidade", assertFails(book(anon, { privacyAccepted: false })));
 await check("público reserva no último dia da antecedência", assertSucceeds(book(anon, { date: LAST })));
-await check("público reserva hoje", assertSucceeds(book(anon, { date: spDate(0) })));
+// O relógio do emulador não muda: aqui confere conforme a hora real, e no fim com o limite trocado.
+const spHour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+await check(spHour < 20 ? "público reserva hoje (antes das 20h)" : "NÃO reserva hoje (depois das 20h)",
+  (spHour < 20 ? assertSucceeds : assertFails)(book(anon, { date: spDate(0) })));
 await check("público NÃO edita a reserva", assertFails(updateDoc(doc(anon, "reservations/old"), { people: 1 })));
 await check("público NÃO apaga a reserva", assertFails(deleteDoc(doc(anon, "reservations/old"))));
 await check("RH lê reservas do site", assertSucceeds(getDocs(collection(admin, "reservations"))));
@@ -150,6 +153,22 @@ await check("colaborador NÃO marca dia sem expediente", assertFails(setDoc(doc(
 await check("RH desmarca o dia", assertSucceeds(setDoc(doc(admin, "reservation_public/config"), { closedDates: { [D]: deleteField() } }, { merge: true })));
 await check("depois de desmarcar aceita de novo", assertSucceeds(book(anon)));
 await check("a outra data segue fechada", assertFails(book(anon, { date: LAST })));
+
+// Limite do próprio dia: mesmas regras com o 20 trocado pela hora atual (já passou) e pela seguinte (ainda não).
+const rulesText = readFileSync(process.argv[2], "utf8");
+const cutoff = ".hours() < 20)";
+await check("regra das 20h existe uma vez", (async () => { if (rulesText.split(cutoff).length !== 2) throw new Error("não achei a regra"); })());
+for (const [limit, accepts] of [[spHour, false], [spHour + 1, true]]) {
+  const other = await initializeTestEnvironment({
+    projectId: "demo-rh-reservas-limite-" + (accepts ? "antes" : "depois"),
+    firestore: { rules: rulesText.replace(cutoff, ".hours() < " + limit + ")"), host: "127.0.0.1", port: 8080 },
+  });
+  await other.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), "reservation_public/config"), { ...config, closedWeekdays: [] }); });
+  const visitor = other.unauthenticatedContext().firestore();
+  await check((accepts ? "antes" : "NÃO depois") + " do limite: reserva para hoje", (accepts ? assertSucceeds : assertFails)(book(visitor, { date: spDate(0) })));
+  await check((accepts ? "antes" : "depois") + " do limite: amanhã continua aberto", assertSucceeds(book(visitor, { date: spDate(1) })));
+  await other.cleanup();
+}
 
 await env.cleanup();
 console.log(`\n${ok} OK, ${fail} FALHOU`);

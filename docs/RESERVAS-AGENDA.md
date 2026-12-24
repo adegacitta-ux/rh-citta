@@ -140,6 +140,13 @@ Depois de publicar esta versão: rode `scripts/publicar-funcoes.sh` (funções) 
   integrar na main (o Hosting publica sozinho). Regras e função novas aceitam pedidos com e sem horário, então
   publicá-las antes não muda nada para o site atual.
 
+## Pedido para o próprio dia só até as 20h (24/12/2026)
+
+- A partir das 20h (horário de São Paulo) o site não aceita pedido para o mesmo dia; as outras datas continuam abertas.
+  À meia-noite o novo dia abre normalmente. Vale só para a página pública: a gestão continua lançando reserva manual a qualquer hora.
+- O horário está em dois lugares que precisam ser iguais: `SAME_DAY_CUTOFF_HOUR` (`reservas-publico.mjs`, o aviso na página) e
+  `reservationDateOk` (`firestore.rules`, a trava de verdade, que usa o relógio do servidor). As regras são publicadas à parte.
+
 ## Pedido a confirmar já aparece na agenda (20/12/2026)
 
 - Pedido do site ainda não confirmado entra na linha com **⏳ aguardando confirmação**
